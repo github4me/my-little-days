@@ -127,15 +127,18 @@ app.Use(async (context, next) =>
     context.Response.Headers.XContentTypeOptions = "nosniff";
     try
     {
+        var childApi = context.Request.Path.StartsWithSegments("/v3");
         var fullUpload = context.Request.Method == "POST" &&
-            (context.Request.Path == "/v2/families" || context.Request.Path.StartsWithSegments("/v2/families") &&
+            (context.Request.Path == "/v2/families" || context.Request.Path == "/v3/families" ||
+                (context.Request.Path.StartsWithSegments("/v2/families") ||
+                context.Request.Path.StartsWithSegments("/v3/families")) &&
                 context.Request.Path.Value!.EndsWith("/record-operations", StringComparison.Ordinal));
         var limit = fullUpload ? FullDomainValidation.MaxSeedBytes + 64 * 1024
             : context.Request.Path.StartsWithSegments("/v2") ? 128 * 1024 : 16 * 1024;
         var bodyLimit = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
         if (bodyLimit is { IsReadOnly: false }) bodyLimit.MaxRequestBodySize = limit;
         if (context.Request.ContentLength > limit) throw new ApiException(422, "invalid_input");
-        if ((context.Request.Path.StartsWithSegments("/v1") || context.Request.Path.StartsWithSegments("/v2")) &&
+        if ((childApi || context.Request.Path.StartsWithSegments("/v1") || context.Request.Path.StartsWithSegments("/v2")) &&
             context.RequestServices.GetRequiredService<RecoveryGate>().Blocked)
             throw new ApiException(503, "recovery_blocked");
         await next(context);
@@ -262,6 +265,7 @@ fullApi.MapPost("/families/{familyId:guid}/record-operations", (Guid familyId, H
     .WithFamilySyncDiagnostics(FamilySyncOperation.RecordWrite);
 fullApi.MapPost("/families/{familyId:guid}/profile", (Guid familyId, HttpContext context, FullProfileRequest request, FamilyService service, CancellationToken ct) =>
     service.UpdateFullProfile(PublicIdentityAdmission.Get(context), familyId, request, ct));
+app.MapFamilyChildren();
 app.Run();
 
 static async Task<IResult> FullCreation(HttpContext context, CreateFullFamilyRequest request, FamilyService service, CancellationToken ct)

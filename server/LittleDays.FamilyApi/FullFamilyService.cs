@@ -7,25 +7,50 @@ namespace LittleDays.FamilyApi;
 
 public sealed partial class FamilyService
 {
-    private sealed record SeedCommitReceipt(string SeedDigest);
-    public Task<CreateFullFamilyResult> CreateFullFamily(PilotIdentity user, CreateFullFamilyRequest request, CancellationToken ct)
+    private sealed record SeedCommitReceipt(string SeedDigest,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        ChildSeedReceipt[]? AdditionalChildren = null);
+    private sealed record PreparedChildSeed(Guid LocalId, FullDomainValidation.SeedData Data, string Digest);
+    public async Task<CreateFullFamilyResult> CreateFullFamily(PilotIdentity user, CreateFullFamilyRequest request, CancellationToken ct) =>
+        (await CreateFullFamilyCore(user, request, null, null, ct)).Primary;
+
+    public Task<CreateMultiChildFamilyResult> CreateMultiChildFamily(PilotIdentity user, CreateMultiChildFamilyRequest request, CancellationToken ct)
     {
-        // Bound/validate/hash caller data before taking the cross-family lifecycle
-        // barrier. Only authorization, receipt decisions and the commit need it.
+        if (request.ConsentRevision != "family-sharing-multi-child-v1" || request.AdditionalSeeds is not { Length: > 0 and <= 9 })
+            throw new ApiException(422, "invalid_input");
+        if (request.PrimarySeed.ValueKind != JsonValueKind.Object ||
+            request.AdditionalSeeds.Any(x => x is null || x.LocalChildId == Guid.Empty || x.Seed.ValueKind != JsonValueKind.Object) ||
+            request.AdditionalSeeds.Select(x => x.LocalChildId).Distinct().Count() != request.AdditionalSeeds.Length ||
+            Encoding.UTF8.GetByteCount(request.PrimarySeed.GetRawText()) + request.AdditionalSeeds.Sum(x => (long)Encoding.UTF8.GetByteCount(x.Seed.GetRawText())) >
+                FullDomainValidation.MaxSeedBytes) throw new ApiException(422, "invalid_input");
+        var additions = request.AdditionalSeeds.Select(x => new PreparedChildSeed(x.LocalChildId, FullDomainValidation.Seed(x.Seed), SeedDigest(x.Seed))).ToArray();
+        if (additions.Any(x => x.Data.InviteeEmails.Length != 0)) throw new ApiException(422, "invalid_input");
+        var primary = new CreateFullFamilyRequest(request.OperationId, "family-sharing-v1", request.PrimarySeed, request.DeclinePendingInvitations);
+        var hash = Fingerprint("create-family-with-children-v3", new
+        {
+            request.OperationId, request.ConsentRevision, request.DeclinePendingInvitations,
+            PrimaryDigest = SeedDigest(request.PrimarySeed),
+            Additional = additions.Select(x => new { x.LocalId, x.Digest })
+        });
+        return CreateFullFamilyCore(user, primary, additions, hash, ct);
+    }
+
+    private Task<CreateMultiChildFamilyResult> CreateFullFamilyCore(PilotIdentity user, CreateFullFamilyRequest request,
+        PreparedChildSeed[]? additions, string? multiHash, CancellationToken ct)
+    {
+        // Bound/validate/hash caller data before taking the cross-family lifecycle barrier.
         ValidateId(request.OperationId);
         if (request.ConsentRevision != "family-sharing-v1") Invalid();
         var seed = FullDomainValidation.Seed(request.Seed);
         if (seed.InviteeEmails.Contains(user.Email, StringComparer.Ordinal)) Invalid();
         // Keep existing durable receipts replayable for older clients that omit the new consent.
-        var hash = request.DeclinePendingInvitations
+        var hash = multiHash ?? (request.DeclinePendingInvitations
             ? Fingerprint("create-family-v2", request)
-            : Fingerprint("create-family-v2", new { request.OperationId, request.ConsentRevision, request.Seed });
-        var imported = seed.Entries.Select(x => NewRecord(Guid.Empty, "entry", x, user.ObjectId))
-            .Concat(seed.CareRecords.Select(x => NewRecord(Guid.Empty, "care", x, user.ObjectId)))
-            .Concat(seed.ExtraRecords.Select(x => NewRecord(Guid.Empty, "extra", x, user.ObjectId))).ToArray();
-        var storedBytes = imported.Sum(x => 2L * x.RecordJson.Length);
-        var responseBytes = imported.Sum(x => (long)Encoding.UTF8.GetByteCount(x.RecordJson));
-        var seedDigest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.Seed.GetRawText()))).ToLowerInvariant();
+            : Fingerprint("create-family-v2", new { request.OperationId, request.ConsentRevision, request.Seed }));
+        var imported = SeedRecords<FamilyRecordRow>(seed, user.ObjectId);
+        var importedChildren = additions?.Select(x => (x.LocalId, x.Data.Profile, x.Digest,
+            Records: SeedRecords<FamilyChildRecordRow>(x.Data, user.ObjectId))).ToArray();
+        var seedDigest = SeedDigest(request.Seed);
         return Transaction(async () =>
         {
             await RequireAccount(user, ct);
@@ -37,13 +62,22 @@ public sealed partial class FamilyService
                 var priorGrant = await RequireGrant(user, old.FamilyId, old.MembershipId, ct);
                 var priorFamily = await Family(old.FamilyId, ct);
                 RequireFullFamily(priorFamily);
-                return FamilyAvailability.RequireResponseBudget(new CreateFullFamilyResult(request.OperationId, priorFamily.Id, priorGrant.Id, config.Family.HistoryId, ReadResult<SeedCommitReceipt>(old).SeedDigest,
-                    await FullSnapshotData(priorFamily, priorGrant, ct)));
+                var saved = ReadResult<SeedCommitReceipt>(old);
+                var prior = new CreateFullFamilyResult(request.OperationId, priorFamily.Id, priorGrant.Id, config.Family.HistoryId,
+                    saved.SeedDigest, await FullSnapshotData(priorFamily, priorGrant, ct));
+                return additions is null ? new CreateMultiChildFamilyResult(FamilyAvailability.RequireResponseBudget(prior), [])
+                    : FamilyAvailability.RequireResponseBudget(new CreateMultiChildFamilyResult(prior, saved.AdditionalChildren ?? []));
             }
             if (await db.Memberships.AnyAsync(x => x.UserId == user.ObjectId && x.Active, ct))
                 throw new ApiException(409, "already_in_family");
             await CheckCreationCapacity(user, ct);
-            FamilyAvailability.RequireBudget(storedBytes, responseBytes, imported.Length, imported.Length);
+            if (importedChildren is not null)
+            {
+                if (!config.Children.AllowAdditionalChildren) throw new ApiException(409, "child_creation_disabled");
+                if (importedChildren.Length + 1 > config.Children.MaxChildren) throw new ApiException(409, "child_limit");
+                foreach (var item in importedChildren) RequireSeedBudget(item.Records);
+            }
+            RequireSeedBudget(imported);
             // Enforce the current policy only for a new commit. Older committed seeds
             // remain replayable through their durable receipt without re-uploading data.
             if (seed.InviteeEmails.Length >= config.Pilot.EffectiveMaxMembers)
@@ -76,14 +110,43 @@ public sealed partial class FamilyService
             foreach (var record in imported) { record.FamilyId = family.Id; db.FamilyRecords.Add(record); }
             foreach (var email in seed.InviteeEmails)
                 db.Invitations.Add(new InvitationRow { Id = Guid.NewGuid(), FamilyId = family.Id, Email = email, CreatedAt = Now, ExpiresAt = Now.AddDays(30) });
-            SaveReceipt(user, request.OperationId, family.Id, grant.Id, "create-family-v2", hash, new SeedCommitReceipt(seedDigest));
-            // Flush to obtain SQL rowversions, still under the same transaction as the
-            // family, profile, every imported record, invitations and durable receipt.
+            List<ChildSeedReceipt> childReceipts = [];
+            foreach (var item in importedChildren ?? [])
+            {
+                var child = NewChild(family.Id, item.Profile);
+                db.FamilyChildren.Add(child);
+                foreach (var record in item.Records)
+                {
+                    record.FamilyId = family.Id;
+                    record.ChildId = child.Id;
+                    db.FamilyChildRecords.Add(record);
+                }
+                childReceipts.Add(new(item.LocalId, child.Id, item.Digest));
+            }
+            var receipts = childReceipts.ToArray();
+            SaveReceipt(user, request.OperationId, family.Id, grant.Id, additions is null ? "create-family-v2" : "create-family-with-children-v3",
+                hash, new SeedCommitReceipt(seedDigest, additions is null ? null : receipts));
+            // Flush to obtain SQL rowversions, still under the same transaction as
+            // profiles, all imported records, invitations, and the durable receipt.
             await db.SaveChangesAsync(ct);
-            return FamilyAvailability.RequireResponseBudget(new CreateFullFamilyResult(request.OperationId, family.Id, grant.Id, config.Family.HistoryId, seedDigest,
-                await FullSnapshotData(family, grant, ct)));
+            var primary = new CreateFullFamilyResult(request.OperationId, family.Id, grant.Id, config.Family.HistoryId, seedDigest,
+                await FullSnapshotData(family, grant, ct));
+            return additions is null ? new CreateMultiChildFamilyResult(FamilyAvailability.RequireResponseBudget(primary), [])
+                : FamilyAvailability.RequireResponseBudget(new CreateMultiChildFamilyResult(primary, receipts));
         }, ct);
     }
+
+    private static string SeedDigest(JsonElement seed) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed.GetRawText()))).ToLowerInvariant();
+
+    private static T[] SeedRecords<T>(FullDomainValidation.SeedData seed, Guid userId) where T : FamilyRecordRow, new() =>
+        seed.Entries.Select(x => NewRecord<T>(Guid.Empty, "entry", x, userId))
+            .Concat(seed.CareRecords.Select(x => NewRecord<T>(Guid.Empty, "care", x, userId)))
+            .Concat(seed.ExtraRecords.Select(x => NewRecord<T>(Guid.Empty, "extra", x, userId))).ToArray();
+
+    private static void RequireSeedBudget(FamilyRecordRow[] imported) =>
+        FamilyAvailability.RequireBudget(imported.Sum(x => 2L * x.RecordJson.Length),
+            imported.Sum(x => (long)Encoding.UTF8.GetByteCount(x.RecordJson)), imported.Length, imported.Length);
 
     public async Task<FullFamilySnapshot> FullSnapshot(PilotIdentity user, Guid familyId, CancellationToken ct) =>
         (await ConditionalFullSnapshot(user, familyId, null, ct)).Snapshot!;
@@ -156,12 +219,21 @@ public sealed partial class FamilyService
         Guid? ReplacesOperationId, string? TimerCompletion);
     private sealed record RecordApplyOutcome(FeedReceipt? Receipt = null, string? Error = null);
 
-    public async Task<FeedReceipt> ApplyFullRecord(PilotIdentity user, Guid familyId, FullRecordOperation operation, CancellationToken ct)
+    public Task<FeedReceipt> ApplyFullRecord(PilotIdentity user, Guid familyId, FullRecordOperation operation, CancellationToken ct) =>
+        ApplyFullRecordCore(user, familyId, operation, null, ct);
+
+    private async Task<FeedReceipt> ApplyFullRecordCore(PilotIdentity user, Guid familyId, FullRecordOperation operation,
+        ChildScope? scope, CancellationToken ct)
     {
         var value = FullDomainValidation.Operation(operation);
         var collaborativeSave = RecordEditingPolicy.IsCollaborativeSave(operation);
         var firstDeleteWins = RecordEditingPolicy.IsFirstDeleteWins(operation);
-        var hash = Fingerprint("record-v2", new { familyId, operation });
+        var action = scope is null ? "record-v2" : "record-v3";
+        var conflictAction = scope is null ? "record-conflict-v2" : "record-conflict-v3";
+        string RequestHash(FullRecordOperation intent) => scope is null
+            ? Fingerprint(action, new { familyId, operation = intent })
+            : Fingerprint(action, new { familyId, childId = scope.Id, childEpoch = scope.Epoch, operation = intent });
+        var hash = RequestHash(operation);
         var json = value is null ? null : RecordJson(operation.Collection, value.Value);
         var outcome = await FamilyTransaction(familyId, async () =>
         {
@@ -169,11 +241,17 @@ public sealed partial class FamilyService
             if (operation.HistoryId != config.Family.HistoryId) throw new ApiException(409, "history_changed");
             var family = await Family(familyId, ct);
             RequireFullFamily(family);
+            var child = scope is null ? null : await ResolveChild(family, scope.Id, ct);
             var old = await Receipt(user, operation.OperationId, hash, ct);
             if (old is not null)
-                return old.Action == "record-conflict-v2"
+                return old.Action == conflictAction
                     ? new RecordApplyOutcome(Error: "record_changed")
                     : new RecordApplyOutcome(ReadResult<FeedReceipt>(old));
+            if (scope is not null)
+            {
+                RequireChildEpoch(family, child, scope.Epoch);
+                if (child?.ArchivedAt is not null) throw new ApiException(409, "child_archived");
+            }
             if (operation.Collection == "extra" && FullDomainValidation.IsExtraSingleton(operation.RecordId) && grant.Role != "owner")
                 throw new ApiException(403, "record_forbidden");
             if (operation.Kind != "delete") await CheckCapacity(familyId, ct);
@@ -182,7 +260,7 @@ public sealed partial class FamilyService
             {
                 var source = await db.Operations.SingleOrDefaultAsync(x =>
                     x.UserId == user.ObjectId && x.OperationId == replacedOperationId, ct);
-                if (source is null || source.Action != "record-conflict-v2" || source.FamilyId != familyId ||
+                if (source is null || source.Action != conflictAction || source.FamilyId != familyId ||
                     source.MembershipId != operation.MembershipId || source.HistoryId != operation.HistoryId)
                     throw new ApiException(409, "conflict_resolution_unavailable");
                 replacement = ReadResult<RecordConflictReceipt>(source);
@@ -196,27 +274,36 @@ public sealed partial class FamilyService
                     ReplacesOperationId = replacement.ReplacesOperationId,
                     TimerCompletion = replacement.TimerCompletion
                 };
-                var originalHash = Fingerprint("record-v2", new { familyId, operation = original });
+                var originalHash = RequestHash(original);
                 if (source.Fingerprint != originalHash)
                     throw new ApiException(409, "conflict_resolution_changed");
             }
             var idHash = RecordIdHash(operation.RecordId);
-            var row = await db.FamilyRecords.SingleOrDefaultAsync(x => x.FamilyId == familyId && x.Collection == operation.Collection && x.IdHash == idHash, ct);
+            var row = await ChildRecordQuery(familyId, child?.Id).SingleOrDefaultAsync(x => x.Collection == operation.Collection && x.IdHash == idHash, ct);
             if (firstDeleteWins && row?.Deleted == true)
             {
                 // A different member may already have deleted this ID. Acknowledge
                 // this intent durably without changing the first tombstone or actor.
-                var alreadyDeleted = new FeedReceipt(operation.OperationId, config.Family.HistoryId, Revision(family));
-                SaveReceipt(user, operation.OperationId, familyId, grant.Id, "record-v2", hash, alreadyDeleted);
+                var alreadyDeleted = new FeedReceipt(operation.OperationId, config.Family.HistoryId, ChildRevision(family, child));
+                SaveReceipt(user, operation.OperationId, familyId, grant.Id, action, hash, alreadyDeleted);
                 return new RecordApplyOutcome(alreadyDeleted);
             }
             if (operation.Kind == "create" && row is null)
             {
-                if (operation.Collection == "entry") await GuardActiveTimer(familyId, operation.RecordId, value!.Value, ct);
-                await CheckRecordBudget(familyId, null, json!, ct);
-                row = NewRecord(familyId, operation.Collection, value!.Value, user.ObjectId, json);
-                db.FamilyRecords.Add(row);
-                await QueueRecordPush(user, family, operation, value!.Value, ct);
+                if (operation.Collection == "entry") await GuardScopedTimer(familyId, child?.Id, operation.RecordId, value!.Value, ct);
+                await CheckRecordBudget(familyId, null, json!, ct, additionalChildId: child?.Id);
+                if (child is null)
+                {
+                    row = NewRecord(familyId, operation.Collection, value!.Value, user.ObjectId, json);
+                    db.FamilyRecords.Add(row);
+                    await QueueRecordPush(user, family, operation, value.Value, ct);
+                }
+                else
+                {
+                    var childRecord = NewRecord<FamilyChildRecordRow>(familyId, operation.Collection, value!.Value, user.ObjectId, json);
+                    childRecord.ChildId = child.Id;
+                    db.FamilyChildRecords.Add(childRecord);
+                }
             }
             else
             {
@@ -227,7 +314,7 @@ public sealed partial class FamilyService
                         CanOfferConflictReplacement(grant, user, row, operation, value.Value))
                     {
                         var currentVersion = Convert.ToBase64String(row.Version);
-                        SaveReceipt(user, operation.OperationId, familyId, grant.Id, "record-conflict-v2", hash,
+                        SaveReceipt(user, operation.OperationId, familyId, grant.Id, conflictAction, hash,
                             new RecordConflictReceipt(operation.BaseVersion!, currentVersion,
                                 operation.ReplacesOperationId, operation.TimerCompletion));
                         return new RecordApplyOutcome(Error: "record_changed");
@@ -248,16 +335,16 @@ public sealed partial class FamilyService
                 if (operation.Collection == "extra" && value is not null &&
                     previous.GetProperty("kind").GetString() != value.Value.GetProperty("kind").GetString()) Invalid();
                 if (operation.Collection == "entry" && value is not null)
-                    await GuardActiveTimer(familyId, operation.RecordId, value.Value, ct);
+                    await GuardScopedTimer(familyId, child?.Id, operation.RecordId, value.Value, ct);
                 var replacementJson = replacement is null || value is null ? null : ReplacementJson(previous, value.Value);
-                if (operation.Kind != "delete") await CheckRecordBudget(familyId, row, json!, ct, replacementJson);
+                if (operation.Kind != "delete") await CheckRecordBudget(familyId, row, json!, ct, replacementJson, additionalChildId: child?.Id);
                 var previousEditor = row.LastEditedBy;
                 row.LastEditedBy = user.ObjectId;
                 if (operation.Kind == "delete")
                 {
                     row.Deleted = true; row.RecordJson = "{}"; row.TimerEndedBy = null;
                     ClearConflictReplacement(row);
-                    if (operation.Collection == "entry") await CancelRecordPush(familyId, operation.RecordId, ct);
+                    if (child is null && operation.Collection == "entry") await CancelRecordPush(familyId, operation.RecordId, ct);
                 }
                 else
                 {
@@ -265,7 +352,7 @@ public sealed partial class FamilyService
                     {
                         var affectsPush = PushPolicy.Categories.Contains(previous.GetProperty("type").GetString()!) ||
                             PushPolicy.Categories.Contains(value!.Value.GetProperty("type").GetString()!);
-                        if (affectsPush && !JsonElement.DeepEquals(previous, value!.Value))
+                        if (child is null && affectsPush && !JsonElement.DeepEquals(previous, value!.Value))
                         {
                             // Replace unsent notices with the latest state/actor, including category
                             // changes. A replay or a logically unchanged save must not alert again.
@@ -288,9 +375,9 @@ public sealed partial class FamilyService
                 // A logically unchanged accepted update still consumes the base rowversion.
                 db.Entry(row).Property(x => x.LastEditedBy).IsModified = true;
             }
-            family.Revision++;
-            var result = new FeedReceipt(operation.OperationId, config.Family.HistoryId, Revision(family));
-            SaveReceipt(user, operation.OperationId, familyId, grant.Id, "record-v2", hash, result);
+            AdvanceChildRevision(family, child);
+            var result = new FeedReceipt(operation.OperationId, config.Family.HistoryId, ChildRevision(family, child));
+            SaveReceipt(user, operation.OperationId, familyId, grant.Id, action, hash, result);
             return new RecordApplyOutcome(result);
         }, ct);
         if (outcome.Error is not null) throw new ApiException(412, outcome.Error);
@@ -354,18 +441,26 @@ public sealed partial class FamilyService
         public long StoredBytes { get; set; }
     }
     private async Task CheckRecordBudget(Guid familyId, FamilyRecordRow? replaced, string? addedJson,
-        CancellationToken ct, string? addedAuditJson = null, bool includeFullResponse = true)
+        CancellationToken ct, string? addedAuditJson = null, bool includeFullResponse = true, Guid? additionalChildId = null)
     {
         // Aggregate in SQL before loading any record bodies. DATALENGTH of an LOB
         // does not require parsing/allocating its JSON in the API. Reject oversized
         // legacy data before the more costly UTF-8 response-size calculation.
-        var usage = await db.Database.SqlQuery<RecordUsage>($"""
-            SELECT COUNT(*) AS Records,
-                COALESCE(SUM(CASE WHEN Deleted = 0 THEN 1 ELSE 0 END), 0) AS LiveRecords,
-                COALESCE(SUM(CASE WHEN Deleted = 0 AND ConflictPreviousJson IS NOT NULL THEN 1 ELSE 0 END), 0) AS AuditRecords,
-                COALESCE(SUM(CONVERT(bigint, DATALENGTH(RecordJson)) + COALESCE(DATALENGTH(ConflictPreviousJson), 0)), 0) AS StoredBytes
-            FROM dbo.FamilyRecords WHERE FamilyId = {familyId}
-            """).SingleAsync(ct);
+        var usage = additionalChildId is Guid childId
+            ? await db.Database.SqlQuery<RecordUsage>($"""
+                SELECT COUNT(*) AS Records,
+                    COALESCE(SUM(CASE WHEN Deleted = 0 THEN 1 ELSE 0 END), 0) AS LiveRecords,
+                    COALESCE(SUM(CASE WHEN Deleted = 0 AND ConflictPreviousJson IS NOT NULL THEN 1 ELSE 0 END), 0) AS AuditRecords,
+                    COALESCE(SUM(CONVERT(bigint, DATALENGTH(RecordJson)) + COALESCE(DATALENGTH(ConflictPreviousJson), 0)), 0) AS StoredBytes
+                FROM dbo.FamilyChildRecords WHERE FamilyId = {familyId} AND ChildId = {childId}
+                """).SingleAsync(ct)
+            : await db.Database.SqlQuery<RecordUsage>($"""
+                SELECT COUNT(*) AS Records,
+                    COALESCE(SUM(CASE WHEN Deleted = 0 THEN 1 ELSE 0 END), 0) AS LiveRecords,
+                    COALESCE(SUM(CASE WHEN Deleted = 0 AND ConflictPreviousJson IS NOT NULL THEN 1 ELSE 0 END), 0) AS AuditRecords,
+                    COALESCE(SUM(CONVERT(bigint, DATALENGTH(RecordJson)) + COALESCE(DATALENGTH(ConflictPreviousJson), 0)), 0) AS StoredBytes
+                FROM dbo.FamilyRecords WHERE FamilyId = {familyId}
+                """).SingleAsync(ct);
         var stored = usage.StoredBytes - (replaced is null ? 0 : 2L *
             (replaced.RecordJson.Length + (replaced.ConflictPreviousJson?.Length ?? 0))) +
             (addedJson is null ? 0 : 2L * (addedJson.Length + (addedAuditJson?.Length ?? 0)));
@@ -389,21 +484,31 @@ public sealed partial class FamilyService
         // but its response is measured only after selecting sleep/feed rows.
         // Full snapshots and writes keep the existing complete-response checks.
         if (!includeFullResponse) return;
-        var jsonBytes = await db.Database.SqlQuery<long>($"""
-            SELECT COALESCE(SUM(CONVERT(bigint, DATALENGTH(CONVERT(varchar(max), RecordJson COLLATE Latin1_General_100_BIN2_UTF8)))), 0) AS Value
-            FROM dbo.FamilyRecords WHERE FamilyId = {familyId} AND Deleted = 0 AND Collection <> 'extra'
-            """).SingleAsync(ct);
+        var jsonBytes = additionalChildId is Guid nonExtraChildId
+            ? await db.Database.SqlQuery<long>($"""
+                SELECT COALESCE(SUM(CONVERT(bigint, DATALENGTH(CONVERT(varchar(max), RecordJson COLLATE Latin1_General_100_BIN2_UTF8)))), 0) AS Value
+                FROM dbo.FamilyChildRecords WHERE FamilyId = {familyId} AND ChildId = {nonExtraChildId} AND Deleted = 0 AND Collection <> 'extra'
+                """).SingleAsync(ct)
+            : await db.Database.SqlQuery<long>($"""
+                SELECT COALESCE(SUM(CONVERT(bigint, DATALENGTH(CONVERT(varchar(max), RecordJson COLLATE Latin1_General_100_BIN2_UTF8)))), 0) AS Value
+                FROM dbo.FamilyRecords WHERE FamilyId = {familyId} AND Deleted = 0 AND Collection <> 'extra'
+                """).SingleAsync(ct);
         // Older extras preserved raw JSON. Some Unicode characters are escaped
         // even by the relaxed encoder, so raw UTF-8 length is not a safe estimate.
         // This pass is bounded by the storage/count preflight above; new extras
         // are stored canonically, without inflating photo base64 '+' characters.
-        await foreach (var json in db.FamilyRecords.AsNoTracking().Where(x => x.FamilyId == familyId && !x.Deleted && x.Collection == "extra")
+        await foreach (var json in ChildRecordQuery(familyId, additionalChildId).AsNoTracking().Where(x => !x.Deleted && x.Collection == "extra")
             .Select(x => x.RecordJson).AsAsyncEnumerable().WithCancellation(ct))
             jsonBytes += FamilyAvailability.MeasureRecordResponse(json, diagnostics);
-        jsonBytes += await db.Database.SqlQuery<long>($"""
-            SELECT COALESCE(SUM(CONVERT(bigint, DATALENGTH(CONVERT(varchar(max), ConflictPreviousJson COLLATE Latin1_General_100_BIN2_UTF8)))), 0) AS Value
-            FROM dbo.FamilyRecords WHERE FamilyId = {familyId} AND Deleted = 0 AND ConflictPreviousJson IS NOT NULL
-            """).SingleAsync(ct);
+        jsonBytes += additionalChildId is Guid auditChildId
+            ? await db.Database.SqlQuery<long>($"""
+                SELECT COALESCE(SUM(CONVERT(bigint, DATALENGTH(CONVERT(varchar(max), ConflictPreviousJson COLLATE Latin1_General_100_BIN2_UTF8)))), 0) AS Value
+                FROM dbo.FamilyChildRecords WHERE FamilyId = {familyId} AND ChildId = {auditChildId} AND Deleted = 0 AND ConflictPreviousJson IS NOT NULL
+                """).SingleAsync(ct)
+            : await db.Database.SqlQuery<long>($"""
+                SELECT COALESCE(SUM(CONVERT(bigint, DATALENGTH(CONVERT(varchar(max), ConflictPreviousJson COLLATE Latin1_General_100_BIN2_UTF8)))), 0) AS Value
+                FROM dbo.FamilyRecords WHERE FamilyId = {familyId} AND Deleted = 0 AND ConflictPreviousJson IS NOT NULL
+                """).SingleAsync(ct);
         jsonBytes += (long)usage.AuditRecords * 256;
         jsonBytes -= replaced is null ? 0 : replaced.Collection == "extra"
             ? FamilyAvailability.MeasureRecordResponse(replaced.RecordJson, diagnostics) : Encoding.UTF8.GetByteCount(replaced.RecordJson);
@@ -415,9 +520,13 @@ public sealed partial class FamilyService
     }
 
     private static FamilyRecordRow NewRecord(Guid familyId, string collection, JsonElement value, Guid author, string? json = null)
+        => NewRecord<FamilyRecordRow>(familyId, collection, value, author, json);
+
+    private static T NewRecord<T>(Guid familyId, string collection, JsonElement value, Guid author, string? json = null)
+        where T : FamilyRecordRow, new()
     {
         var id = value.GetProperty("id").GetString()!;
-        return new()
+        return new T()
         {
             FamilyId = familyId,
             Collection = collection,

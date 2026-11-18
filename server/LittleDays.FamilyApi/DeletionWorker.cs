@@ -46,6 +46,8 @@ public sealed class DeletionProcessor(PilotDatabase db, PilotConfiguration confi
                 await db.SleepAiExchanges.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
                 await db.Feeds.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
                 await db.FamilyRecords.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
+                await db.FamilyChildRecords.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
+                await db.FamilyChildren.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
                 await db.Invitations.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
                 await db.OwnershipTransfers.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
                 // The closed family cannot create new receipts between batches.
@@ -122,14 +124,11 @@ public sealed class DeletionProcessor(PilotDatabase db, PilotConfiguration confi
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(x => x.RecordedBy, x => x.RecordedBy == job.UserId ? Guid.Empty : x.RecordedBy)
                         .SetProperty(x => x.LastEditedBy, x => x.LastEditedBy == job.UserId ? Guid.Empty : x.LastEditedBy), ct);
-                await db.FamilyRecords.Where(x => x.RecordedBy == job.UserId || x.LastEditedBy == job.UserId ||
-                        x.TimerEndedBy == job.UserId || x.ConflictReplacedBy == job.UserId || x.ConflictPreviousEditedBy == job.UserId)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(x => x.RecordedBy, x => x.RecordedBy == job.UserId ? Guid.Empty : x.RecordedBy)
-                        .SetProperty(x => x.LastEditedBy, x => x.LastEditedBy == job.UserId ? Guid.Empty : x.LastEditedBy)
-                        .SetProperty(x => x.TimerEndedBy, x => x.TimerEndedBy == job.UserId ? null : x.TimerEndedBy)
-                        .SetProperty(x => x.ConflictReplacedBy, x => x.ConflictReplacedBy == job.UserId ? Guid.Empty : x.ConflictReplacedBy)
-                        .SetProperty(x => x.ConflictPreviousEditedBy, x => x.ConflictPreviousEditedBy == job.UserId ? Guid.Empty : x.ConflictPreviousEditedBy), ct);
+                var childRecords = AttributedRecords(db.FamilyChildRecords, job.UserId);
+                await db.FamilyChildren.Where(child => childRecords.Any(record => record.FamilyId == child.FamilyId && record.ChildId == child.Id))
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Revision, x => x.Revision + 1), ct);
+                await AnonymizeRecords(AttributedRecords(db.FamilyRecords, job.UserId), job.UserId, ct);
+                await AnonymizeRecords(childRecords, job.UserId, ct);
                 await db.Invitations.Where(x => x.RecipientUserId == job.UserId || emails.Contains(x.Email)).ExecuteDeleteAsync(ct);
                 await db.OwnershipTransfers.Where(x => x.FromUserId == job.UserId || x.ToUserId == job.UserId).ExecuteDeleteAsync(ct);
                 if (await db.Operations.AnyAsync(x => x.UserId == job.UserId, ct))
@@ -180,6 +179,18 @@ public sealed class DeletionProcessor(PilotDatabase db, PilotConfiguration confi
             !await db.Families.AnyAsync(x => x.DeletedAt != null && x.PurgedAt == null, ct) &&
             !await db.AccountDeletions.AnyAsync(x => x.Status != "completed", ct);
     }
+
+    private static IQueryable<T> AttributedRecords<T>(IQueryable<T> records, Guid userId) where T : FamilyRecordRow =>
+        records.Where(x => x.RecordedBy == userId || x.LastEditedBy == userId || x.TimerEndedBy == userId ||
+            x.ConflictReplacedBy == userId || x.ConflictPreviousEditedBy == userId);
+
+    private static Task<int> AnonymizeRecords<T>(IQueryable<T> records, Guid userId, CancellationToken ct) where T : FamilyRecordRow =>
+        records.ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.RecordedBy, x => x.RecordedBy == userId ? Guid.Empty : x.RecordedBy)
+            .SetProperty(x => x.LastEditedBy, x => x.LastEditedBy == userId ? Guid.Empty : x.LastEditedBy)
+            .SetProperty(x => x.TimerEndedBy, x => x.TimerEndedBy == userId ? null : x.TimerEndedBy)
+            .SetProperty(x => x.ConflictReplacedBy, x => x.ConflictReplacedBy == userId ? Guid.Empty : x.ConflictReplacedBy)
+            .SetProperty(x => x.ConflictPreviousEditedBy, x => x.ConflictPreviousEditedBy == userId ? Guid.Empty : x.ConflictPreviousEditedBy), ct);
 
     private async Task<bool> DrainOperationReceipts(Func<Task<int>> deleteBatch, CancellationToken ct)
     {

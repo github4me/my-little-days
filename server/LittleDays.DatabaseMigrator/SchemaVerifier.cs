@@ -18,7 +18,7 @@ internal static class SchemaVerifier
         "0007_TimerEndAttribution.sql", "0008_WidenPushLocale.sql",
         "0009_ConflictReplacementAudit.sql", "0010_DurableSleepAiJobs.sql",
         "0011_SleepAiFailedOutputDiagnostics.sql", "0012_SleepAiAutomaticFailedOutputCapture.sql",
-        "0013_SleepAiFailureFields.sql", "0014_SleepAiExchangeCapture.sql"
+        "0013_SleepAiFailureFields.sql", "0014_SleepAiExchangeCapture.sql", "0015_FamilyChildren.sql"
     ];
 
     internal static int Version(IEnumerable<string> applied) => applied
@@ -34,7 +34,8 @@ internal static class SchemaVerifier
         VerifyForeignKeys(factory, tables);
         VerifyChecks(factory, version, tables);
         VerifyTriggers(factory, version, tables);
-        if (version >= 6) VerifyTimerColumn(factory);
+        if (version >= 6) VerifyTimerColumn(factory, "FamilyRecords");
+        if (version >= 15) VerifyTimerColumn(factory, "FamilyChildRecords");
     }
 
     private sealed record Index(string Table, string Name, string[] Keys, bool Unique = false,
@@ -150,6 +151,29 @@ internal static class SchemaVerifier
             expected[("SleepAiExchanges", "ProviderRequestId")] = new(167, 200, Nullable: true);
             expected[("SleepAiExchanges", "Outcome")] = new(167, 32);
             expected[("SleepAiExchanges", "DurationMs")] = new(62, 8);
+        }
+        if (version >= 15)
+        {
+            foreach (var name in new[] { "FamilyId", "Id", "Epoch" })
+                expected[("FamilyChildren", name)] = new(36, 16);
+            expected[("FamilyChildren", "Name")] = new(231, 200);
+            expected[("FamilyChildren", "BirthDate")] = new(231, 20);
+            expected[("FamilyChildren", "Sex")] = new(231, 22);
+            expected[("FamilyChildren", "Revision")] = new(127, 8);
+            expected[("FamilyChildren", "ArchivedAt")] = new(43, 10, 34, 7, true);
+            expected[("FamilyChildren", "ProfileVersion")] = new(189, 8);
+            foreach (var name in new[] { "FamilyId", "ChildId", "RecordedBy", "LastEditedBy" })
+                expected[("FamilyChildRecords", name)] = new(36, 16);
+            foreach (var name in new[] { "TimerEndedBy", "ConflictReplacedBy", "ConflictPreviousEditedBy" })
+                expected[("FamilyChildRecords", name)] = new(36, 16, Nullable: true);
+            expected[("FamilyChildRecords", "ConflictReplacedAt")] = new(43, 10, 34, 7, true);
+            expected[("FamilyChildRecords", "ConflictPreviousJson")] = new(231, 2048, Nullable: true);
+            expected[("FamilyChildRecords", "Collection")] = new(167, 5);
+            expected[("FamilyChildRecords", "IdHash")] = new(167, 64);
+            expected[("FamilyChildRecords", "Id")] = new(231, 256);
+            expected[("FamilyChildRecords", "RecordJson")] = new(231, -1);
+            expected[("FamilyChildRecords", "Deleted")] = new(104, 1);
+            expected[("FamilyChildRecords", "Version")] = new(189, 8);
         }
         using var command = factory();
         command.CommandText = """
@@ -299,6 +323,17 @@ internal static class SchemaVerifier
                 new("SleepAiExchanges", "IX_SleepAiExchanges_MembershipId", ["MembershipId"]),
                 new("SleepAiExchanges", "IX_SleepAiExchanges_HistoryEpoch", ["HistoryEpoch"])
             ]);
+        if (version >= 15)
+            indexes.AddRange([
+                new("FamilyChildren", "PK_FamilyChildren", ["FamilyId", "Id"], true, Primary: true),
+                new("FamilyChildRecords", "PK_FamilyChildRecords", ["FamilyId", "ChildId", "Collection", "IdHash"], true, Primary: true),
+                new("FamilyChildRecords", "IX_FamilyChildRecords_ActiveTimer", ["FamilyId", "ChildId", "ActiveTimerKind"]),
+                new("FamilyChildRecords", "IX_FamilyChildRecords_RecordedBy", ["RecordedBy"]),
+                new("FamilyChildRecords", "IX_FamilyChildRecords_LastEditedBy", ["LastEditedBy"]),
+                new("FamilyChildRecords", "IX_FamilyChildRecords_TimerEndedBy", ["TimerEndedBy"], Filter: "TimerEndedBy IS NOT NULL"),
+                new("FamilyChildRecords", "IX_FamilyChildRecords_ConflictReplacedBy", ["ConflictReplacedBy"], Filter: "ConflictReplacedBy IS NOT NULL"),
+                new("FamilyChildRecords", "IX_FamilyChildRecords_ConflictPreviousEditedBy", ["ConflictPreviousEditedBy"], Filter: "ConflictPreviousEditedBy IS NOT NULL")
+            ]);
         return indexes;
     }
 
@@ -357,8 +392,14 @@ internal static class SchemaVerifier
 
     private static void VerifyForeignKeys(Func<IDbCommand> factory, HashSet<string> tables)
     {
-        var expected = new HashSet<string>(new[] { "Feeds", "Invitations", "Memberships", "Operations", "OwnershipTransfers", "FamilyRecords", "FamilyOperationCounts" }
-            .Where(tables.Contains).Select(table => table + ".FK_" + table + "_Families_FamilyId"), StringComparer.Ordinal);
+        var expected = new[] { "Feeds", "Invitations", "Memberships", "Operations", "OwnershipTransfers", "FamilyRecords", "FamilyOperationCounts", "FamilyChildren" }
+            .Where(tables.Contains).ToDictionary(table => (table, $"FK_{table}_Families_FamilyId", 1),
+                _ => ("Families", "FamilyId", "Id"));
+        if (tables.Contains("FamilyChildRecords"))
+        {
+            expected.Add(("FamilyChildRecords", "FK_FamilyChildRecords_FamilyChildren", 1), ("FamilyChildren", "FamilyId", "FamilyId"));
+            expected.Add(("FamilyChildRecords", "FK_FamilyChildRecords_FamilyChildren", 2), ("FamilyChildren", "ChildId", "Id"));
+        }
         using var command = factory();
         command.CommandText = """
             SELECT t.name, fk.name, fk.is_disabled, fk.is_not_trusted, fk.is_not_for_replication,
@@ -377,13 +418,13 @@ internal static class SchemaVerifier
             var table = rows.GetString(0);
             if (!tables.Contains(table)) continue;
             var name = rows.GetString(1);
-            if (!expected.Remove(table + "." + name) || rows.GetBoolean(2) || rows.GetBoolean(3) || rows.GetBoolean(4) ||
+            var ordinal = Convert.ToInt32(rows.GetValue(9));
+            if (!expected.Remove((table, name, ordinal), out var target) || rows.GetBoolean(2) || rows.GetBoolean(3) || rows.GetBoolean(4) ||
                 Convert.ToInt32(rows.GetValue(5)) != 0 || Convert.ToInt32(rows.GetValue(6)) != 0 || rows.GetString(7) != "dbo" ||
-                rows.GetString(8) != "Families" || Convert.ToInt32(rows.GetValue(9)) != 1 ||
-                rows.GetString(10) != "FamilyId" || rows.GetString(11) != "Id")
+                (rows.GetString(8), rows.GetString(10), rows.GetString(11)) != target)
                 Fail(table, name, "foreign key columns, actions or trusted/enabled state differ");
         }
-        if (expected.Count != 0) throw new InvalidOperationException("Schema verification failed: missing foreign key dbo." + expected.First() + ".");
+        if (expected.Count != 0) throw new InvalidOperationException("Schema verification failed: missing foreign key " + expected.First().Key + ".");
     }
 
     private static void VerifyChecks(Func<IDbCommand> factory, int version, HashSet<string> tables)
@@ -458,6 +499,14 @@ internal static class SchemaVerifier
             expected["SleepAiExchanges.CK_SleepAiExchanges_Outcome"] = "Outcome IN ('dispatching','response_received','http_error','transport_error','cancelled','response_read_failed')";
             expected["SleepAiExchanges.CK_SleepAiExchanges_Retention"] = "ExpiresAt = DATEADD(day,7,StartedAt)";
         }
+        if (version >= 15)
+        {
+            expected["FamilyChildren.CK_FamilyChildren_Id"] = "Id <> FamilyId";
+            expected["FamilyChildren.CK_FamilyChildren_Sex"] = "Sex IN ('male','female','unspecified')";
+            expected["FamilyChildren.CK_FamilyChildren_Revision"] = "Revision >= 1";
+            foreach (var name in new[] { "Collection", "Json", "ConflictReplacement" })
+                expected[$"FamilyChildRecords.CK_FamilyChildRecords_{name}"] = expected[$"FamilyRecords.CK_FamilyRecords_{name}"];
+        }
         using var command = factory();
         command.CommandText = """
             SELECT t.name, cc.name, cc.definition, cc.is_disabled, cc.is_not_trusted, cc.is_not_for_replication
@@ -477,10 +526,10 @@ internal static class SchemaVerifier
         if (expected.Count != 0) throw new InvalidOperationException("Schema verification failed: missing check dbo." + expected.First().Key + ".");
     }
 
-    private static void VerifyTimerColumn(Func<IDbCommand> factory)
+    private static void VerifyTimerColumn(Func<IDbCommand> factory, string table)
     {
         using var command = factory();
-        command.CommandText = "SELECT system_type_id, max_length, is_persisted, definition FROM sys.computed_columns WHERE object_id=OBJECT_ID('dbo.FamilyRecords') AND name='ActiveTimerKind'";
+        command.CommandText = $"SELECT system_type_id, max_length, is_persisted, definition FROM sys.computed_columns WHERE object_id=OBJECT_ID('dbo.{table}') AND name='ActiveTimerKind'";
         using var rows = command.ExecuteReader();
         // This approved CASE uses only AND predicates, no arithmetic/OR. SQL adds
         // grouping parentheses; removing them here cannot change its precedence.
@@ -488,7 +537,7 @@ internal static class SchemaVerifier
         const string expected = "CONVERT(varchar(5), CASE WHEN Deleted = 0 AND Collection = 'entry' AND JSON_VALUE(RecordJson, '$.type') = 'sleep' AND JSON_VALUE(RecordJson, '$.end') IS NULL THEN 'sleep' WHEN Deleted = 0 AND Collection = 'entry' AND JSON_VALUE(RecordJson, '$.type') = 'feed' AND JSON_VALUE(RecordJson, '$.feedRunning') = 'true' THEN 'feed' END)";
         if (!rows.Read() || Convert.ToInt32(rows.GetValue(0)) != 167 || Convert.ToInt32(rows.GetValue(1)) != 5 ||
             !rows.GetBoolean(2) || Canonical(rows.GetString(3)) != Canonical(expected))
-            Fail("FamilyRecords", "ActiveTimerKind", "persisted computed timer definition differs");
+            Fail(table, "ActiveTimerKind", "persisted computed timer definition differs");
     }
 
     private static void Fail(string table, string name, string reason) =>

@@ -18,6 +18,12 @@ public sealed class FamilySettings
     public bool EnforceSingleActiveTimers { get; set; }
 }
 
+public sealed class FamilyChildrenSettings
+{
+    public bool AllowAdditionalChildren { get; set; }
+    public int MaxChildren { get; set; } = 5;
+}
+
 public sealed class PilotIdentity
 {
     public Guid ObjectId { get; set; }
@@ -45,6 +51,7 @@ public sealed record PilotConfiguration(EntraSettings Entra, FamilySettings Fami
     // Direct constructors support isolated fixtures; deployed configuration must choose its mode.
     public PublicIdentitySettings Admission { get; init; } = new() { Mode = "Static" };
     public PushSettings Push { get; init; } = new();
+    public FamilyChildrenSettings Children { get; init; } = new();
 
     public static PilotConfiguration Load(IConfiguration configuration)
     {
@@ -52,6 +59,9 @@ public sealed record PilotConfiguration(EntraSettings Entra, FamilySettings Fami
         var family = configuration.GetSection("Family").Get<FamilySettings>() ?? new();
         var pilot = configuration.GetSection("Pilot").Get<PilotSettings>() ?? new();
         var admission = PublicIdentitySettings.Load(configuration);
+        var children = configuration.GetSection("FamilyChildren").Get<FamilyChildrenSettings>() ?? new();
+        if (children.MaxChildren is < 2 or > 10)
+            throw new InvalidOperationException("FamilyChildren:MaxChildren must be between 2 and 10.");
         if (entra.TenantId == Guid.Empty || entra.Audience == Guid.Empty || entra.MobileClientId == Guid.Empty ||
             family.HistoryId == Guid.Empty || !Uri.TryCreate(family.PublicBaseUrl, UriKind.Absolute, out var uri) ||
             uri.Scheme != "https" || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
@@ -77,7 +87,7 @@ public sealed record PilotConfiguration(EntraSettings Entra, FamilySettings Fami
             pilot.Identities.Select(x => x.Email).Distinct(StringComparer.Ordinal).Count() != pilot.Identities.Length)
             throw new InvalidOperationException("Pilot object IDs and recipient emails must be unique.");
         family.PublicBaseUrl = uri.GetLeftPart(UriPartial.Authority);
-        return new(entra, family, pilot) { Admission = admission, Push = PushSettings.Load(configuration) };
+        return new(entra, family, pilot) { Admission = admission, Push = PushSettings.Load(configuration), Children = children };
     }
 
     public PilotIdentity Admit(ClaimsPrincipal principal)

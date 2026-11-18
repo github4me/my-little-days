@@ -33,7 +33,7 @@ public sealed class SleepAiExchangeMigrationTests
     [Fact]
     public void FullCaptureMigrationIsAdditiveAndVerifiesSevenDayRetentionAndIndexes()
     {
-        var scripts = MigrationRunner.Scripts(); var script = scripts.Last();
+        var scripts = MigrationRunner.Scripts().Take(14).ToArray(); var script = scripts.Last();
         Assert.Equal("0014_SleepAiExchangeCapture.sql", script.Name);
         Assert.Equal(14, SchemaVerifier.Version(scripts.Select(x => x.Name)));
         Assert.Contains("ALTER TABLE dbo.SleepAiJobs ADD ExchangeHistoryEpoch uniqueidentifier NULL", script.Contents);
@@ -50,12 +50,13 @@ public sealed class SleepAiExchangeMigrationTests
         db.Runner(scripts: MigrationRunner.Scripts().Take(13).ToArray()).Apply();
         const string insert = "INSERT dbo.SleepAiJobs(UserId,Id,ConsentGeneration,InputRevision,RequestHash,State,RequestNow,CreatedAt,UpdatedAt,ExpiresAt,Runs) VALUES(NEWID(),NEWID(),NEWID(),REPLICATE('a',64),REPLICATE('b',64),'queued',SYSUTCDATETIME(),SYSUTCDATETIME(),SYSUTCDATETIME(),DATEADD(day,1,SYSUTCDATETIME()),0)";
         await db.Execute(insert);
-        Assert.Single(db.Runner().Pending()); db.Runner().Apply();
+        var upgrade = db.Runner(scripts: MigrationRunner.Scripts().Take(14).ToArray());
+        Assert.Single(upgrade.Pending()); upgrade.Apply();
         await db.Execute(insert);
         Assert.Equal(2, await db.Count("SELECT COUNT(*) FROM dbo.SleepAiJobs WHERE ExchangeHistoryEpoch IS NULL"));
         Assert.Equal(0, await db.Count("SELECT COUNT(*) FROM dbo.SleepAiExchanges"));
         Assert.Equal(4, await db.Count("SELECT COUNT(*) FROM sys.database_permissions WHERE grantee_principal_id=DATABASE_PRINCIPAL_ID('family_pilot_runtime') AND major_id=OBJECT_ID('dbo.SleepAiExchanges') AND state='G' AND permission_name IN ('SELECT','INSERT','UPDATE','DELETE')"));
-        Assert.Empty(db.Runner().Pending()); db.Runner().Apply(); Assert.Empty(db.Runner().Pending());
+        Assert.Empty(upgrade.Pending()); upgrade.Apply(); Assert.Empty(upgrade.Pending());
         Assert.Equal(14, await db.Count("SELECT COUNT(*) FROM dbo.DatabaseMigrations"));
     }
 

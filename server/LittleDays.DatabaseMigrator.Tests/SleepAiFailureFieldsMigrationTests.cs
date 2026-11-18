@@ -68,6 +68,6 @@ public sealed class SleepAiFailureFieldsMigrationTests
     {
         await using var db = await TestDatabase.Create(); db.Runner().Apply(); await db.Execute(mutation);
         Assert.Contains("Schema verification failed", Assert.ThrowsAny<Exception>(() => db.Runner().Pending()).ToString());
-        Assert.Equal(14, await db.Count("SELECT COUNT(*) FROM dbo.DatabaseMigrations"));
+        Assert.Equal(MigrationRunner.Scripts().Count, await db.Count("SELECT COUNT(*) FROM dbo.DatabaseMigrations"));
     }
 }

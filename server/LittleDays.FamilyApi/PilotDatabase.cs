@@ -9,6 +9,8 @@ public sealed partial class PilotDatabase(DbContextOptions<PilotDatabase> option
     public DbSet<InvitationRow> Invitations => Set<InvitationRow>();
     public DbSet<FeedRow> Feeds => Set<FeedRow>();
     public DbSet<FamilyRecordRow> FamilyRecords => Set<FamilyRecordRow>();
+    public DbSet<FamilyChildRow> FamilyChildren => Set<FamilyChildRow>();
+    public DbSet<FamilyChildRecordRow> FamilyChildRecords => Set<FamilyChildRecordRow>();
     public DbSet<OperationRow> Operations => Set<OperationRow>();
     public DbSet<FamilyOperationCountRow> FamilyOperationCounts => Set<FamilyOperationCountRow>();
     public DbSet<OwnershipTransferRow> OwnershipTransfers => Set<OwnershipTransferRow>();
@@ -18,6 +20,7 @@ public sealed partial class PilotDatabase(DbContextOptions<PilotDatabase> option
     {
         ConfigurePush(model);
         ConfigureSleepAiJobs(model);
+        ConfigureFamilyChildren(model);
         model.Entity<FamilyRow>(entity =>
         {
             entity.HasKey(x => x.Id);
@@ -225,7 +228,7 @@ public sealed class FamilyOperationCountRow
     public long ReceiptCount { get; set; }
 }
 
-public sealed class FamilyRecordRow
+public class FamilyRecordRow
 {
     public Guid FamilyId { get; set; }
     public string Collection { get; set; } = "entry";
