@@ -152,12 +152,14 @@ public static partial class FullDomainValidation
         if (operation.ReplacesOperationId is Guid replacement &&
             (replacement == Guid.Empty || replacement == operation.OperationId || operation.Kind != "update" || operation.Collection != "entry")) Invalid();
         if (operation.TimerCompletion is not null &&
-            (operation.TimerCompletion is not ("sleep" or "feed") || operation.Kind != "update" || operation.Collection != "entry")) Invalid();
+            (operation.TimerCompletion is not ("sleep" or "feed") || operation.Collection != "entry" ||
+             (operation.Kind != "update" && !(operation.Kind == "delete" && operation.TimerCompletion == "sleep")))) Invalid();
+        if (operation.ObservedSleepStartId is not null && (operation.Kind != "create" || operation.Collection != "entry")) Invalid();
         if (operation.Kind == "delete")
         {
             if (operation.Entry is not null || operation.CareRecord is not null || operation.ExtraRecord is not null ||
                 operation.Collection == "extra" && IsExtraSingleton(operation.RecordId) ||
-                operation.ReplacesOperationId is not null || operation.TimerCompletion is not null) Invalid();
+                operation.ReplacesOperationId is not null) Invalid();
             return null;
         }
         var value = operation.Collection switch { "entry" => operation.Entry, "care" => operation.CareRecord, _ => operation.ExtraRecord };
@@ -168,6 +170,7 @@ public static partial class FullDomainValidation
         else if (operation.Collection == "care") CareRecord(value!.Value);
         else ExtraRecord(value!.Value);
         if (Property(value!.Value, "id").GetString() != operation.RecordId) Invalid();
+        if (operation.ObservedSleepStartId is not null && PushPolicy.ActiveTimer(value.Value) != "sleep") Invalid();
         if (operation.ReplacesOperationId is not null &&
             Property(value.Value, "type").GetString() is not ("feed" or "sleep")) Invalid();
         if (operation.TimerCompletion is { } timer &&

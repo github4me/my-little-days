@@ -18,7 +18,8 @@ internal static class SchemaVerifier
         "0007_TimerEndAttribution.sql", "0008_WidenPushLocale.sql",
         "0009_ConflictReplacementAudit.sql", "0010_DurableSleepAiJobs.sql",
         "0011_SleepAiFailedOutputDiagnostics.sql", "0012_SleepAiAutomaticFailedOutputCapture.sql",
-        "0013_SleepAiFailureFields.sql", "0014_SleepAiExchangeCapture.sql", "0015_FamilyChildren.sql"
+        "0013_SleepAiFailureFields.sql", "0014_SleepAiExchangeCapture.sql", "0015_FamilyChildren.sql",
+        "0016_SleepStartControl.sql"
     ];
 
     internal static int Version(IEnumerable<string> applied) => applied
@@ -53,6 +54,11 @@ internal static class SchemaVerifier
             [("Feeds", "Version")] = new(189, 8),
             [("Feeds", "Amount")] = new(106, 5, 7, 2)
         };
+        if (version >= 16)
+        {
+            expected[("Families", "SleepStartId")] = new(36, 16, Nullable: true);
+            expected[("FamilyChildren", "SleepStartId")] = new(36, 16, Nullable: true);
+        }
         if (legacyStage >= 3)
         {
             expected[("Families", "ProfileVersion")] = new(189, 8);

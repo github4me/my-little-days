@@ -160,6 +160,7 @@ public sealed partial class FamilyService
         public Guid? FamilyId { get; set; }
         public int? SchemaVersion { get; set; }
         public long? Revision { get; set; }
+        public Guid? SleepStartId { get; set; }
         public Guid? MembershipId { get; set; }
         public string? Role { get; set; }
     }
@@ -172,7 +173,8 @@ public sealed partial class FamilyService
         // account deletion, missing/deleted family or inactive grant, then schema.
         var authority = await db.Database.SqlQuery<SleepFeedAuthority>($"""
             SELECT CAST(CASE WHEN EXISTS(SELECT 1 FROM dbo.AccountDeletions WHERE UserId = {user.ObjectId}) THEN 1 ELSE 0 END AS bit) AS AccountDeleted,
-                family.Id AS FamilyId, family.SchemaVersion, family.Revision, grantRow.Id AS MembershipId, grantRow.Role
+                family.Id AS FamilyId, family.SchemaVersion, family.Revision, family.SleepStartId,
+                grantRow.Id AS MembershipId, grantRow.Role
             FROM (SELECT 1 AS Anchor) anchorRow
             LEFT JOIN dbo.Families family ON family.Id = {familyId} AND family.DeletedAt IS NULL
             LEFT JOIN dbo.Memberships grantRow ON grantRow.FamilyId = family.Id AND grantRow.UserId = {user.ObjectId} AND grantRow.Active = 1
@@ -184,7 +186,7 @@ public sealed partial class FamilyService
         var revision = authority.Revision!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         // An opaque strong tag binds every field affecting the scoped envelope.
         // It is never logged, and cannot authorize a request or replace a grant.
-        var scope = $"sleep-feed1:{familyId:D}:{user.ObjectId:D}:{config.Family.HistoryId:D}:{authority.MembershipId:D}:{authority.Role}:{revision}";
+        var scope = $"sleep-feed1:sleep-control1:{familyId:D}:{user.ObjectId:D}:{config.Family.HistoryId:D}:{authority.MembershipId:D}:{authority.Role}:{revision}";
         var etag = $"\"sleep-feed1-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)))}\"";
         if (ifNoneMatch is { Length: <= 512 } && ifNoneMatch == etag)
             return new ConditionalSnapshot<SleepFeedSnapshot>(etag, null);
@@ -199,7 +201,8 @@ public sealed partial class FamilyService
             .Select(row => new SharedEntry(ReadRecord(row), Convert.ToBase64String(row.Version),
                 row.RecordedBy, row.LastEditedBy, row.TimerEndedBy, ReadReplacement(row))).ToArray();
         return new ConditionalSnapshot<SleepFeedSnapshot>(etag, FamilyAvailability.RequireResponseBudget(new SleepFeedSnapshot(1,
-            familyId, user.ObjectId, authority.MembershipId.Value, config.Family.HistoryId, authority.Role!, revision, entries), diagnostics));
+            familyId, user.ObjectId, authority.MembershipId.Value, config.Family.HistoryId, authority.Role!, revision,
+            entries, authority.SleepStartId ?? Guid.Empty), diagnostics));
     }, ct);
 
     public Task<ConditionalSnapshot<FullFamilySnapshot>> ConditionalFullSnapshot(PilotIdentity user, Guid familyId, string? ifNoneMatch, CancellationToken ct, int careSchemaVersion = 2) => FamilyTransaction(familyId, async () =>
@@ -210,7 +213,7 @@ public sealed partial class FamilyService
         await ExpireInvitations(family, ct);
         // The capability is current host configuration, not part of a family's
         // data revision. A gate change must invalidate a cached enabled result.
-        var etag = $"\"v2-extras1-care{careSchemaVersion}-watch{(config.Family.EnforceSingleActiveTimers ? 1 : 0)}-cross-timer1-replace1-collab2:{config.Family.HistoryId:D}:{Revision(family)}:{grant.Id:D}\"";
+        var etag = $"\"v2-extras1-care{careSchemaVersion}-watch{(config.Family.EnforceSingleActiveTimers ? 1 : 0)}-cross-timer1-replace1-collab2-sleep-control1:{config.Family.HistoryId:D}:{Revision(family)}:{grant.Id:D}\"";
         if (ifNoneMatch == etag) return new ConditionalSnapshot<FullFamilySnapshot>(etag, null);
         return new ConditionalSnapshot<FullFamilySnapshot>(etag, (await FullSnapshotData(family, grant, ct, expire: false)).ForCareSchema(careSchemaVersion));
     }, ct);
@@ -226,6 +229,9 @@ public sealed partial class FamilyService
         ChildScope? scope, CancellationToken ct)
     {
         var value = FullDomainValidation.Operation(operation);
+        var startsSleep = operation.Kind == "create" && operation.Collection == "entry" &&
+            value is { } start && PushPolicy.ActiveTimer(start) == "sleep";
+        var finishesSleep = operation.TimerCompletion == "sleep";
         var collaborativeSave = RecordEditingPolicy.IsCollaborativeSave(operation);
         var firstDeleteWins = RecordEditingPolicy.IsFirstDeleteWins(operation);
         var action = scope is null ? "record-v2" : "record-v3";
@@ -280,6 +286,28 @@ public sealed partial class FamilyService
             }
             var idHash = RecordIdHash(operation.RecordId);
             var row = await ChildRecordQuery(familyId, child?.Id).SingleOrDefaultAsync(x => x.Collection == operation.Collection && x.IdHash == idHash, ct);
+            RecordApplyOutcome IgnoreSleepAction()
+            {
+                var ignored = new FeedReceipt(operation.OperationId, config.Family.HistoryId,
+                    ChildRevision(family, child), SleepActionIgnored: true);
+                SaveReceipt(user, operation.OperationId, familyId, grant.Id, action, hash, ignored);
+                return new RecordApplyOutcome(ignored);
+            }
+            if (operation.ObservedSleepStartId is Guid observedSleepStartId &&
+                (observedSleepStartId != SleepStartId(family, child) ||
+                 row is { Deleted: false } && ReadRecord(row).GetProperty("type").GetString() == "sleep" ||
+                 await HasOtherActiveSleep(familyId, child?.Id, idHash, ct)))
+                return IgnoreSleepAction();
+            if (finishesSleep && row is not null)
+            {
+                if (row.Deleted) return IgnoreSleepAction();
+                var sleep = ReadRecord(row);
+                if (sleep.GetProperty("type").GetString() != "sleep")
+                    throw new ApiException(412, "record_changed");
+                if (sleep.TryGetProperty("end", out _)) return IgnoreSleepAction();
+                if (operation.Kind == "delete" && row.RecordedBy != user.ObjectId)
+                    throw new ApiException(403, "record_forbidden");
+            }
             if (firstDeleteWins && row?.Deleted == true)
             {
                 // A different member may already have deleted this ID. Acknowledge
@@ -290,7 +318,8 @@ public sealed partial class FamilyService
             }
             if (operation.Kind == "create" && row is null)
             {
-                if (operation.Collection == "entry") await GuardScopedTimer(familyId, child?.Id, operation.RecordId, value!.Value, ct);
+                if (operation.Collection == "entry" && operation.ObservedSleepStartId is null)
+                    await GuardScopedTimer(familyId, child?.Id, operation.RecordId, value!.Value, ct);
                 await CheckRecordBudget(familyId, null, json!, ct, additionalChildId: child?.Id);
                 if (child is null)
                 {
@@ -303,6 +332,11 @@ public sealed partial class FamilyService
                     var childRecord = NewRecord<FamilyChildRecordRow>(familyId, operation.Collection, value!.Value, user.ObjectId, json);
                     childRecord.ChildId = child.Id;
                     db.FamilyChildRecords.Add(childRecord);
+                }
+                if (startsSleep)
+                {
+                    if (child is null) family.SleepStartId = operation.OperationId;
+                    else child.SleepStartId = operation.OperationId;
                 }
             }
             else
@@ -327,7 +361,8 @@ public sealed partial class FamilyService
                 var completionKind = replacement?.TimerCompletion ?? (collaborativeSave ? operation.TimerCompletion : null);
                 var competingTimerReplacement = completionKind is not null && value is not null &&
                     IsCompetingTimerCompletion(previous, value.Value, completionKind);
-                if (operation.TimerCompletion is not null && replacement is null && !timerCompletion && !competingTimerReplacement) Invalid();
+                if (operation.Kind != "delete" && operation.TimerCompletion is not null &&
+                    replacement is null && !timerCompletion && !competingTimerReplacement) Invalid();
                 if (grant.Role != "owner" && row.RecordedBy != user.ObjectId &&
                     !collaborativeSave && operation.Kind != "delete" &&
                     !(timerCompletion && IsPureTimerCompletion(previous, value!.Value)) && !competingTimerReplacement)
@@ -429,7 +464,7 @@ public sealed partial class FamilyService
             records.Where(x => x.Collection == "extra").OrderBy(x => x.Id, StringComparer.Ordinal)
                 .Select(x => new SharedExtraRecord(ReadRecord(x), Convert.ToBase64String(x.Version), x.RecordedBy, x.LastEditedBy)).ToArray(),
             config.Family.EnforceSingleActiveTimers, CrossMemberTimerCompletionEnabled: true,
-            ConflictReplacementEnabled: true, CollaborativeEditingEnabled: true);
+            ConflictReplacementEnabled: true, CollaborativeEditingEnabled: true, SleepStartId: SleepStartId(family, null));
         return FamilyAvailability.RequireResponseBudget(snapshot, diagnostics);
     }
 

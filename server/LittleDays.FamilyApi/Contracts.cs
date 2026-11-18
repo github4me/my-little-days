@@ -27,7 +27,8 @@ public sealed record FamilySnapshot(FamilySummary Family, Guid HistoryId, string
     FamilyMember[] Members, FamilyInvitation[] Invitations, SharedFeed[] Feeds, OwnershipTransfer? OwnershipTransfer);
 public sealed record FeedOperation(Guid OperationId, Guid RecordId, Guid MembershipId, Guid HistoryId,
     string Kind, string? BaseVersion, SharedFeedInput? Feed);
-public sealed record FeedReceipt(Guid OperationId, Guid HistoryId, string Revision);
+public sealed record FeedReceipt(Guid OperationId, Guid HistoryId, string Revision,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SleepActionIgnored = false);
 public sealed record FullFamilyCapabilities(int SchemaVersion, string[] RecordKinds, int MaxSeedBytes,
     int ExtrasSchemaVersion = 1, int CareSchemaVersion = 2, bool ConflictReplacementEnabled = true,
     bool CollaborativeEditingEnabled = true);
@@ -40,7 +41,7 @@ public sealed record SharedEntry(JsonElement Entry, string Version, Guid Recorde
     Guid? EndedBy = null, SharedRecordReplacement? Replacement = null);
 /// <summary>Authoritative live sleep/feed records for one account and current family grant; not a full family snapshot.</summary>
 public sealed record SleepFeedSnapshot(int SchemaVersion, Guid FamilyId, Guid UserId, Guid MembershipId,
-    Guid HistoryId, string Role, string Revision, SharedEntry[] Entries);
+    Guid HistoryId, string Role, string Revision, SharedEntry[] Entries, Guid SleepStartId = default);
 public sealed record SharedCareRecord(JsonElement Record, string Version, Guid RecordedBy, Guid LastEditedBy);
 public sealed record SharedExtraRecord(JsonElement Record, string Version, Guid RecordedBy, Guid LastEditedBy);
 public sealed record FullFamilySnapshot(int SchemaVersion, FullFamilyProfile Profile,
@@ -48,7 +49,7 @@ public sealed record FullFamilySnapshot(int SchemaVersion, FullFamilyProfile Pro
     FamilyMember[] Members, FamilyInvitation[] Invitations, SharedFeed[] Feeds, OwnershipTransfer? OwnershipTransfer,
     int ExtrasSchemaVersion = 1, SharedExtraRecord[]? ExtraRecords = null, bool WatchRecordingEnabled = false,
     int CareSchemaVersion = 2, bool CrossMemberTimerCompletionEnabled = false,
-    bool ConflictReplacementEnabled = false, bool CollaborativeEditingEnabled = false)
+    bool ConflictReplacementEnabled = false, bool CollaborativeEditingEnabled = false, Guid SleepStartId = default)
 {
     // Legacy apps reject new care kinds. Omit them from the old representation,
     // never relabel them or delete the underlying records. Existing per-record
@@ -66,7 +67,8 @@ public sealed record FullRecordOperation(Guid OperationId, string RecordId, Guid
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? ExtraRecord = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReplacesOperationId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimerCompletion = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EditPolicy = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EditPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ObservedSleepStartId = null);
 public sealed record FullProfileRequest(Guid OperationId, Guid? MembershipId, Guid? HistoryId,
     string BaseVersion, JsonElement Profile) : IGrantContext;
 public sealed record CreateFamilyRequest(Guid OperationId, string BabyName);

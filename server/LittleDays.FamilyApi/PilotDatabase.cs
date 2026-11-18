@@ -135,6 +135,7 @@ public sealed partial class PilotDatabase(DbContextOptions<PilotDatabase> option
 public sealed class FamilyRow
 {
     public Guid Id { get; set; }
+    public Guid? SleepStartId { get; set; }
     public string BabyName { get; set; } = "";
     public long Revision { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

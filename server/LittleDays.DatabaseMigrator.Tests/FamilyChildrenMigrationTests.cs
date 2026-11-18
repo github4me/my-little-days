@@ -19,7 +19,7 @@ public sealed class FamilyChildrenMigrationTests
         const string legacy = "SELECT CHECKSUM_AGG(BINARY_CHECKSUM(FamilyId,IdHash,Id,RecordJson,Deleted,Version)) FROM dbo.FamilyRecords";
         var before = await db.Count(legacy);
         var upgrade = db.Runner();
-        Assert.Equal("0015_FamilyChildren.sql", Assert.Single(upgrade.Pending()));
+        Assert.Equal(["0015_FamilyChildren.sql", "0016_SleepStartControl.sql"], upgrade.Pending());
         upgrade.Apply();
         Assert.Equal(before, await db.Count(legacy));
         Assert.Empty(upgrade.Pending());
@@ -37,6 +37,7 @@ public sealed class FamilyChildrenMigrationTests
             """);
         Assert.Equal(2, await db.Count("SELECT COUNT(*) FROM dbo.FamilyRecords"));
         Assert.Equal(0, await db.Count("SELECT COUNT(*) FROM dbo.FamilyChildRecords"));
+        Assert.Equal(1, await db.Count("SELECT COUNT(*) FROM dbo.Families WHERE SleepStartId IS NULL"));
     }
 
     [SqlFact]

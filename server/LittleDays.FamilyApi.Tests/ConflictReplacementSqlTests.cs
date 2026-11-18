@@ -100,20 +100,22 @@ public sealed class ConflictReplacementSqlTests(SqlFixture sql) : IClassFixture<
     }
 
     [SqlFact]
-    public async Task AnyActiveMemberMayResolveOnlyTheirCompetingTimerCompletion()
+    public async Task LaterSleepCompletionCannotReplaceTheFirstCompletion()
     {
         var setup = await Setup();
         await setup.Apply(setup.Caregiver, Create(setup, setup.CaregiverGrant,
             Sleep("shared-sleep", "2026-09-21T10:00:00Z")));
         var active = await setup.Entry("shared-sleep");
-        await setup.Apply(setup.Owner, Update(setup, setup.OwnerGrant, active,
+        var first = await setup.Apply(setup.Owner, Update(setup, setup.OwnerGrant, active,
             Sleep("shared-sleep", "2026-09-21T10:00:00Z", "2026-09-21T10:30:00Z"),
             timerCompletion: "sleep"));
 
         var unrelated = Update(setup, setup.OtherGrant, active,
             Sleep("shared-sleep", "2026-09-21T10:00:00Z", "2026-09-21T10:40:00Z", "Changed note"),
             timerCompletion: "sleep");
-        await Error("record_changed", 412, () => setup.Apply(setup.Other, unrelated));
+        var ignored = await setup.Apply(setup.Other, unrelated);
+        Assert.True(ignored.SleepActionIgnored);
+        Assert.Equal(first.Revision, ignored.Revision);
         var current = await setup.Entry("shared-sleep");
         await Error("conflict_resolution_unavailable", 409, () => setup.Apply(setup.Other,
             unrelated with
@@ -126,23 +128,16 @@ public sealed class ConflictReplacementSqlTests(SqlFixture sql) : IClassFixture<
         var competing = Update(setup, setup.OtherGrant, active,
             Sleep("shared-sleep", "2026-09-21T10:00:00Z", "2026-09-21T10:40:00Z"),
             timerCompletion: "sleep");
-        await Error("record_changed", 412, () => setup.Apply(setup.Other, competing));
-        current = await setup.Entry("shared-sleep");
-        await setup.Apply(setup.Other, competing with
-        {
-            OperationId = Guid.NewGuid(),
-            BaseVersion = current.Version,
-            ReplacesOperationId = competing.OperationId
-        });
+        var later = await setup.Apply(setup.Other, competing);
+        Assert.True(later.SleepActionIgnored);
+        Assert.Equal(first.Revision, later.Revision);
 
-        var replaced = await setup.Entry("shared-sleep");
-        Assert.Equal("2026-09-21T10:40:00Z", replaced.Entry.GetProperty("end").GetString());
-        Assert.Equal(setup.Caregiver.ObjectId, replaced.RecordedBy);
-        Assert.Equal(setup.Other.ObjectId, replaced.EndedBy);
-        Assert.Equal(setup.Other.ObjectId, replaced.Replacement!.ReplacedBy);
-        Assert.Equal(setup.Owner.ObjectId, replaced.Replacement.PreviousEditedBy);
-        Assert.Equal(DateTimeOffset.Parse("2026-09-21T10:30:00Z"),
-            replaced.Replacement.PreviousEntry.End);
+        var saved = await setup.Entry("shared-sleep");
+        Assert.Equal("2026-09-21T10:30:00Z", saved.Entry.GetProperty("end").GetString());
+        Assert.Equal("", saved.Entry.GetProperty("note").GetString());
+        Assert.Equal(setup.Caregiver.ObjectId, saved.RecordedBy);
+        Assert.Equal(setup.Owner.ObjectId, saved.EndedBy);
+        Assert.Null(saved.Replacement);
     }
 
     private async Task<ReplacementSetup> Setup()

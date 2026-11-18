@@ -55,11 +55,21 @@ public sealed class FamilyChildrenSqlTests(SqlFixture sql) : IClassFixture<SqlFi
             """{"id":"timer-2","type":"sleep","start":"2026-09-01T12:05:00+10:00","note":""}"""));
         await Code("active_timer_conflict", () => s.Call(x => x.ApplyChildRecord(s.Owner, family.FamilyId, child.Id, ForChild(child, secondTimer), default)));
         var running = await Read(s, family, child.Id);
+        Assert.Equal(inBoth[0].OperationId, (await Read(s, family, primary.Id)).Child.SleepStartId);
+        Assert.Equal(inBoth[1].OperationId, running.Child.SleepStartId);
         await Code("active_timer_conflict", () => Archive(s, family, running.Child, true));
         var finished = ForChild(child, timer with { OperationId = Guid.NewGuid(), Kind = "update", BaseVersion = Assert.Single(running.Entries).Version,
             TimerCompletion = "sleep", Entry = FullDomainTests.Json(
                 """{"id":"timer","type":"sleep","start":"2026-09-01T12:00:00.123+10:00","end":"2026-09-01T12:33:00+10:00","note":""}""") });
         var committed = await s.Call(x => x.ApplyChildRecord(s.Owner, family.FamilyId, child.Id, finished, default));
+        var lateStop = await s.Call(x => x.ApplyChildRecord(s.Owner, family.FamilyId, child.Id,
+            ForChild(child, finished.Operation with { OperationId = Guid.NewGuid() }), default));
+        var lateStart = await s.Call(x => x.ApplyChildRecord(s.Owner, family.FamilyId, child.Id,
+            ForChild(child, secondTimer with { OperationId = Guid.NewGuid(), ObservedSleepStartId = Guid.Empty }), default));
+        Assert.True(lateStop.SleepActionIgnored);
+        Assert.True(lateStart.SleepActionIgnored);
+        Assert.Equal(committed.Revision, lateStop.Revision);
+        Assert.Equal(committed.Revision, lateStart.Revision);
         var archived = await Archive(s, family, (await Read(s, family, child.Id)).Child, true);
         Assert.NotNull(archived.ArchivedAt);
         Assert.Equal(s.Owner.ObjectId, Assert.Single((await Read(s, family, child.Id)).Entries).EndedBy);

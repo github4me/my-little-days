@@ -6,6 +6,77 @@ namespace LittleDays.FamilyApi.Tests;
 public sealed class TimerCompletionSqlTests(SqlFixture sql) : IClassFixture<SqlFixture>
 {
     [SqlFact]
+    public async Task ConcurrentSleepButtonsKeepFirstCommitAndIgnoreDelayedStartAfterEnding()
+    {
+        var setup = await Setup(enforceSingleActiveTimers: true);
+        var before = await setup.Snapshot();
+        var ownerStart = Create(setup, setup.OwnerGrant, Sleep("owner-start", "2026-09-19T10:00:10Z"))
+            with { ObservedSleepStartId = before.SleepStartId };
+        var caregiverStart = Create(setup, setup.CaregiverGrant, Sleep("caregiver-start", "2026-09-19T10:00:00Z"))
+            with { ObservedSleepStartId = before.SleepStartId };
+        var starts = await Task.WhenAll(setup.Apply(setup.Owner, ownerStart), setup.Apply(setup.Caregiver, caregiverStart));
+        var start = Assert.Single(starts, receipt => !receipt.SleepActionIgnored);
+        var ignoredStart = Assert.Single(starts, receipt => receipt.SleepActionIgnored);
+        Assert.Equal(start.Revision, ignoredStart.Revision);
+        var running = await setup.Snapshot();
+        Assert.Equal(start.OperationId, running.SleepStartId);
+        var active = Assert.Single(running.Entries);
+        var id = active.Entry.GetProperty("id").GetString()!;
+        var recordedStart = active.Entry.GetProperty("start").GetString()!;
+        var ownerEnd = Update(setup, setup.OwnerGrant, active, Sleep(id, recordedStart, "2026-09-19T10:40:00Z"))
+            with { TimerCompletion = "sleep", EditPolicy = RecordEditingPolicy.LastServerSaveWins };
+        var caregiverEnd = Update(setup, setup.CaregiverGrant, active, Sleep(id, recordedStart, "2026-09-19T10:42:00Z"))
+            with { TimerCompletion = "sleep", EditPolicy = RecordEditingPolicy.LastServerSaveWins };
+        var ends = await Task.WhenAll(setup.Apply(setup.Owner, ownerEnd), setup.Apply(setup.Caregiver, caregiverEnd));
+        var endWinner = Assert.Single(ends, receipt => !receipt.SleepActionIgnored);
+        Assert.Equal(endWinner.Revision, Assert.Single(ends, receipt => receipt.SleepActionIgnored).Revision);
+        var completed = await setup.Entry(id);
+        var ownerWon = endWinner.OperationId == ownerEnd.OperationId;
+        Assert.Equal(ownerWon ? "2026-09-19T10:40:00Z" : "2026-09-19T10:42:00Z", completed.Entry.GetProperty("end").GetString());
+        Assert.Equal(ownerWon ? setup.Owner.ObjectId : setup.Caregiver.ObjectId, completed.EndedBy);
+
+        var delayed = await setup.Apply(setup.Owner, ownerStart with { OperationId = Guid.NewGuid(), RecordId = "stale-start",
+            Entry = Sleep("stale-start", "2026-09-19T10:00:05Z") });
+        Assert.True(delayed.SleepActionIgnored);
+        Assert.Equal(endWinner.Revision, delayed.Revision);
+        Assert.Equal(completed.Version, (await setup.Entry(id)).Version);
+        var winningStartWasOwner = ownerStart.OperationId == start.OperationId;
+        Assert.Equal(ignoredStart, await setup.Apply(winningStartWasOwner ? setup.Caregiver : setup.Owner,
+            winningStartWasOwner ? caregiverStart : ownerStart));
+
+        var later = await setup.Apply(setup.Owner, Create(setup, setup.OwnerGrant, Sleep("new-intent", "2026-09-19T10:43:00Z"))
+            with { ObservedSleepStartId = start.OperationId });
+        Assert.False(later.SleepActionIgnored);
+        Assert.Equal(2, (await setup.Snapshot()).Entries.Length);
+    }
+
+    [SqlFact]
+    public async Task ShortSleepDiscardCompetesWithWakeWithoutDeletingACompletedRecord()
+    {
+        var setup = await Setup(enforceSingleActiveTimers: true);
+        await setup.Apply(setup.Owner, Create(setup, setup.OwnerGrant, Sleep("ended-first", "2026-09-19T11:00:00Z")));
+        var active = await setup.Entry("ended-first");
+        var wake = Update(setup, setup.CaregiverGrant, active, Sleep("ended-first", "2026-09-19T11:00:00Z", "2026-09-19T11:02:00Z"))
+            with { TimerCompletion = "sleep", EditPolicy = RecordEditingPolicy.LastServerSaveWins };
+        await setup.Apply(setup.Caregiver, wake);
+        var discard = Delete(setup, setup.OwnerGrant, active)
+            with { TimerCompletion = "sleep", EditPolicy = RecordEditingPolicy.FirstDeleteWins };
+        Assert.True((await setup.Apply(setup.Owner, discard)).SleepActionIgnored);
+        Assert.Equal("2026-09-19T11:02:00Z", (await setup.Entry("ended-first")).Entry.GetProperty("end").GetString());
+
+        await setup.Apply(setup.Owner, Create(setup, setup.OwnerGrant, Sleep("discarded-first", "2026-09-19T11:03:00Z")));
+        var shortActive = await setup.Entry("discarded-first");
+        var discardFirst = Delete(setup, setup.OwnerGrant, shortActive)
+            with { TimerCompletion = "sleep", EditPolicy = RecordEditingPolicy.FirstDeleteWins };
+        Assert.False((await setup.Apply(setup.Owner, discardFirst)).SleepActionIgnored);
+        var wakeLate = Update(setup, setup.CaregiverGrant, shortActive,
+            Sleep("discarded-first", "2026-09-19T11:03:00Z", "2026-09-19T11:04:00Z"))
+            with { TimerCompletion = "sleep", EditPolicy = RecordEditingPolicy.LastServerSaveWins };
+        Assert.True((await setup.Apply(setup.Caregiver, wakeLate)).SleepActionIgnored);
+        Assert.DoesNotContain((await setup.Snapshot()).Entries, row => row.Entry.GetProperty("id").GetString() == "discarded-first");
+    }
+
+    [SqlFact]
     public async Task ActiveMemberCanFinishAnotherMembersSleepAndAttributionSurvivesLaterEdits()
     {
         var setup = await Setup();

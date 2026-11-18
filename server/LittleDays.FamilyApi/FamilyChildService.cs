@@ -147,7 +147,7 @@ public sealed partial class FamilyService
                     """).AsNoTracking().ToArrayAsync(ct);
             return FamilyAvailability.RequireResponseBudget(new FamilyChildSleepFeedSnapshot(1, family.Id, user.ObjectId, grant.Id,
                 config.Family.HistoryId, grant.Role, info.Id, info.Epoch, info.Revision,
-                records.OrderBy(x => x.Id, StringComparer.Ordinal).Select(ChildEntry).ToArray()), diagnostics);
+                records.OrderBy(x => x.Id, StringComparer.Ordinal).Select(ChildEntry).ToArray(), info.SleepStartId), diagnostics);
         }, ct);
 
     private Task<ConditionalSnapshot<T>> ReadChild<T>(PilotIdentity user, Guid familyId, Guid childId, string representation,
@@ -159,7 +159,7 @@ public sealed partial class FamilyService
             RequireFullFamily(family);
             var child = await ResolveChild(family, childId, ct);
             var info = DescribeChild(family, child);
-            var scope = $"{representation}:1:{familyId:D}:{user.ObjectId:D}:{grant.Id:D}:{grant.Role}:{config.Family.HistoryId:D}:{info.Id:D}:{info.Epoch:D}:{info.Revision}";
+            var scope = $"{representation}:1:sleep-control1:{familyId:D}:{user.ObjectId:D}:{grant.Id:D}:{grant.Role}:{config.Family.HistoryId:D}:{info.Id:D}:{info.Epoch:D}:{info.Revision}";
             var etag = $"\"{representation}-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)))}\"";
             return new ConditionalSnapshot<T>(etag, ifNoneMatch == etag ? default : await project(family, child, grant, info));
         }, ct);
@@ -170,7 +170,7 @@ public sealed partial class FamilyService
         if (request.Operation is null) throw new ApiException(422, "invalid_input");
         ValidateChildOperation(childId, request.ChildId, request.ChildEpoch, request.Operation.OperationId);
         var saved = await ApplyFullRecordCore(user, familyId, request.Operation, new ChildScope(childId, request.ChildEpoch), ct);
-        return new(childId, request.ChildEpoch, saved.OperationId, saved.HistoryId, saved.Revision);
+        return new(childId, request.ChildEpoch, saved.OperationId, saved.HistoryId, saved.Revision, saved.SleepActionIgnored);
     }
 
     private async Task<FamilyChildRow?> ResolveChild(FamilyRow family, Guid childId, CancellationToken ct) =>
@@ -208,9 +208,12 @@ public sealed partial class FamilyService
 
     private static FamilyChild DescribeChild(FamilyRow family, FamilyChildRow? child) => child is null
         ? new(family.Id, family.Id, true, new(family.BabyName, family.BabyBirthDate ?? "", family.BabySex),
-            Convert.ToBase64String(family.ProfileVersion), Revision(family), null)
+            Convert.ToBase64String(family.ProfileVersion), Revision(family), null, SleepStartId(family, null))
         : new(child.Id, child.Epoch, false, new(child.Name, child.BirthDate, child.Sex), Convert.ToBase64String(child.ProfileVersion),
-            ChildRevision(family, child), child.ArchivedAt);
+            ChildRevision(family, child), child.ArchivedAt, SleepStartId(family, child));
+
+    private static Guid SleepStartId(FamilyRow family, FamilyChildRow? child) =>
+        (child is null ? family.SleepStartId : child.SleepStartId) ?? Guid.Empty;
 
     private static string ChildRevision(FamilyRow family, FamilyChildRow? child) =>
         child?.Revision.ToString(CultureInfo.InvariantCulture) ?? Revision(family);
@@ -233,6 +236,15 @@ public sealed partial class FamilyService
         }
         if (PushPolicy.ActiveTimer(value) is { } kind && await AnyChildTimer(familyId, additional, kind, RecordIdHash(recordId), ct))
             throw new ApiException(409, "active_timer_conflict");
+    }
+
+    private async Task<bool> HasOtherActiveSleep(Guid familyId, Guid? childId, string exceptHash, CancellationToken ct)
+    {
+        if (childId is Guid additional) return await AnyChildTimer(familyId, additional, "sleep", exceptHash, ct);
+        return await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS Value FROM dbo.FamilyRecords
+            WHERE FamilyId={familyId} AND ActiveTimerKind='sleep' AND IdHash<>{exceptHash}
+            """).SingleAsync(ct) > 0;
     }
 
     private async Task<bool> AnyChildTimer(Guid familyId, Guid childId, string? kind, string? exceptHash, CancellationToken ct)

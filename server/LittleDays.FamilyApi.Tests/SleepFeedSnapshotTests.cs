@@ -48,7 +48,7 @@ public sealed class SleepFeedSnapshotTests(SqlFixture sql) : IClassFixture<SqlFi
         var entry = new SharedEntry(FullDomainTests.Entries()[3], "AAAAAAAAAAE=", author, editor, editor, replacement);
         var snapshot = new SleepFeedSnapshot(1, Guid.NewGuid(), editor, Guid.NewGuid(), Guid.NewGuid(), "caregiver", "42", [entry]);
         var json = JsonSerializer.SerializeToElement(snapshot, FamilyAvailability.SnapshotJson);
-        Assert.Equal(["entries", "familyId", "historyId", "membershipId", "revision", "role", "schemaVersion", "userId"],
+        Assert.Equal(["entries", "familyId", "historyId", "membershipId", "revision", "role", "schemaVersion", "sleepStartId", "userId"],
             json.EnumerateObject().Select(property => property.Name).Order().ToArray());
         Assert.Equal(1, json.GetProperty("schemaVersion").GetInt32());
         Assert.Equal(snapshot.FamilyId, json.GetProperty("familyId").GetGuid());
@@ -57,6 +57,7 @@ public sealed class SleepFeedSnapshotTests(SqlFixture sql) : IClassFixture<SqlFi
         Assert.Equal(snapshot.HistoryId, json.GetProperty("historyId").GetGuid());
         Assert.Equal("caregiver", json.GetProperty("role").GetString());
         Assert.Equal("42", json.GetProperty("revision").GetString());
+        Assert.Equal(Guid.Empty, json.GetProperty("sleepStartId").GetGuid());
         var record = Assert.Single(json.GetProperty("entries").EnumerateArray());
         Assert.Equal("AAAAAAAAAAE=", record.GetProperty("version").GetString());
         Assert.Equal(author, record.GetProperty("recordedBy").GetGuid());

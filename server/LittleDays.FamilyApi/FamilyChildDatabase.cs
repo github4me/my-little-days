@@ -7,6 +7,7 @@ public sealed class FamilyChildRow
     public Guid FamilyId { get; set; }
     public Guid Id { get; set; }
     public Guid Epoch { get; set; }
+    public Guid? SleepStartId { get; set; }
     public string Name { get; set; } = "";
     public string BirthDate { get; set; } = "";
     public string Sex { get; set; } = "unspecified";
