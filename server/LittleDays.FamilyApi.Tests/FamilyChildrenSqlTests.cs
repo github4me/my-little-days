@@ -83,6 +83,65 @@ public sealed class FamilyChildrenSqlTests(SqlFixture sql) : IClassFixture<SqlFi
     }
 
     [SqlFact]
+    public async Task PrimaryArchivePreservesLegacyReadsAndReceiptsAndFencesNewWrites()
+    {
+        var (s, family, member, child) = await Setup();
+        await Archive(s, family, child, true);
+        var primary = (await Read(s, family, family.FamilyId)).Child;
+        var record = family.Snapshot.Entries[0];
+        var applied = Change(family, family.Snapshot.Family, record, "keep first save");
+        var firstReceipt = await s.Call(x => x.ApplyFullRecord(s.Owner, family.FamilyId, applied, default));
+        var timer = Entry(family, family.Snapshot.Family, FullDomainTests.Json(
+            """{"id":"primary-timer","type":"sleep","start":"2026-09-01T12:00:00+10:00","note":""}"""));
+        await s.Call(x => x.ApplyChildRecord(s.Owner, family.FamilyId, primary.Id, ForChild(primary, timer), default));
+        var running = await Read(s, family, primary.Id);
+        await Code("active_timer_conflict", () => Archive(s, family, running.Child, true));
+        var stop = timer with { OperationId = Guid.NewGuid(), Kind = "update", TimerCompletion = "sleep",
+            BaseVersion = running.Entries.Single(x => Id(x.Entry) == timer.RecordId).Version,
+            Entry = FullDomainTests.Json("""{"id":"primary-timer","type":"sleep","start":"2026-09-01T12:00:00+10:00","end":"2026-09-01T12:20:00+10:00","note":""}""") };
+        var done = ForChild(primary, stop);
+        var wakeReceipt = await s.Call(x => x.ApplyChildRecord(s.Owner, family.FamilyId, primary.Id, done, default));
+        var before = await Read(s, family, primary.Id);
+        var request = new ArchiveFamilyChildRequest(Guid.NewGuid(), family.MembershipId, family.HistoryId,
+            primary.Id, before.Child.Epoch, before.Child.ProfileVersion, true);
+        await Code("forbidden", () => s.Call(x => x.ArchiveChild(s.Caregiver, family.FamilyId, primary.Id,
+            request with { OperationId = Guid.NewGuid(), MembershipId = member.MembershipId }, default)));
+        var archived = await s.Call(x => x.ArchiveChild(s.Owner, family.FamilyId, primary.Id, request, default));
+        Assert.Equal(archived, await s.Call(x => x.ArchiveChild(s.Owner, family.FamilyId, primary.Id, request, default)));
+        Assert.Equal(primary.Id, archived.Id);
+        Assert.NotEqual(primary.Epoch, archived.Epoch);
+        Assert.NotNull(archived.ArchivedAt);
+        var directory = await s.Call(x => x.Children(s.Owner, family.FamilyId, default));
+        Assert.True(directory.CanArchivePrimary);
+        Assert.All(directory.Children, item => Assert.NotNull(item.ArchivedAt));
+        Assert.False((await s.Call(x => x.Children(s.Caregiver, family.FamilyId, default))).CanArchivePrimary);
+
+        var legacyView = await s.Call(x => x.FullSnapshot(s.Caregiver, family.FamilyId, default));
+        Assert.Equal(before.Entries.Select(x => (Id(x.Entry), x.Version)), legacyView.Entries.Select(x => (Id(x.Entry), x.Version)));
+        Assert.Equal(firstReceipt, await s.Call(x => x.ApplyFullRecord(s.Owner, family.FamilyId, applied, default)));
+        Assert.Equal(wakeReceipt, await s.Call(x => x.ApplyChildRecord(s.Owner, family.FamilyId, primary.Id, done, default)));
+        var retry = applied with { OperationId = Guid.NewGuid() };
+        await Code("child_archived", () => s.Call(x => x.ApplyFullRecord(s.Owner, family.FamilyId, retry, default)));
+        var legacyProfile = new FullProfileRequest(Guid.NewGuid(), family.MembershipId, family.HistoryId, archived.ProfileVersion,
+            FullDomainTests.Json("""{"name":"Restored primary","birthDate":"","sex":"unspecified"}"""));
+        await Code("child_archived", () => s.Call(x => x.UpdateFullProfile(s.Owner, family.FamilyId, legacyProfile, default)));
+        await Code("child_archived", () => s.Call(x => x.ApplyChildRecord(s.Owner, family.FamilyId, primary.Id,
+            ForChild(archived, retry), default)));
+
+        var restored = await Archive(s, family, archived, false);
+        Assert.Null(restored.ArchivedAt);
+        Assert.Equal(primary.Id, restored.Id);
+        Assert.NotEqual(archived.Epoch, restored.Epoch);
+        await Code("child_epoch_changed", () => s.Call(x => x.ApplyChildRecord(s.Owner, family.FamilyId, primary.Id,
+            ForChild(primary, retry), default)));
+        await s.Call(x => x.ApplyFullRecord(s.Owner, family.FamilyId, retry, default));
+        var currentProfileVersion = (await Read(s, family, primary.Id)).Child.ProfileVersion;
+        await s.Call(x => x.UpdateFullProfile(s.Owner, family.FamilyId,
+            legacyProfile with { BaseVersion = currentProfileVersion }, default));
+        Assert.Equal("Restored primary", (await Read(s, family, primary.Id)).Child.Profile.Name);
+    }
+
+    [SqlFact]
     public async Task ChildScopeRetainsLastSaveFirstDeleteAndOriginalAttribution()
     {
         var (s, family, member, child) = await Setup();
@@ -141,6 +200,35 @@ public sealed class FamilyChildrenSqlTests(SqlFixture sql) : IClassFixture<SqlFi
         await Code("operation_reused", () => s.Call(x => x.CreateMultiChildFamily(s.Owner, request with
             { AdditionalSeeds = [new(Guid.NewGuid(), seed)] }, default)));
         Assert.Equal(2, (await s.Call(x => x.Children(s.Owner, imported.Primary.FamilyId, default))).Children.Length);
+    }
+
+    [SqlFact]
+    public async Task DirectoryAdvertisesOnlyChildPhotoVersionsAndReminderPresence()
+    {
+        var (s, family, member, child) = await Setup();
+        var photo = FullDomainTests.Json("""{"id":"avatar","kind":"avatar","dataUrl":"data:image/jpeg;base64,/9j/AA=="}""");
+        var reminder = FullDomainTests.Json("""
+            {"id":"feed-reminder","kind":"reminder","settings":{"kind":"feed","mode":"after-feed",
+                "title":"Feed","minutes":30,"dailyTime":"","silent":true}}
+            """);
+        foreach (var record in new[] { photo, reminder })
+        {
+            var operation = new FullRecordOperation(Guid.NewGuid(), Id(record), family.MembershipId, family.HistoryId,
+                "create", "extra", null, null, null, ExtraRecord: record);
+            await s.Call(x => x.ApplyChildRecord(s.Owner, family.FamilyId, child.Id, ForChild(child, operation), default));
+        }
+        var directory = await s.Call(x => x.Children(s.Caregiver, family.FamilyId, default));
+        var listed = directory.Children.Single(item => item.Id == child.Id);
+        Assert.True(listed.HasReminders);
+        Assert.NotNull(listed.AvatarVersion);
+        Assert.Null(directory.Children.Single(item => item.IsPrimary).AvatarVersion);
+        var inherited = await s.Call(x => x.ChildAvatar(s.Caregiver, family.FamilyId, child.Id, default));
+        Assert.Equal(child.Id, inherited.ChildId);
+        Assert.Equal(member.MembershipId, inherited.MembershipId);
+        Assert.Equal(listed.AvatarVersion, inherited.Avatar!.Version);
+        Assert.Equal(photo.GetProperty("dataUrl").GetString(), inherited.Avatar.Record.GetProperty("dataUrl").GetString());
+        await Archive(s, family, listed, true);
+        await Code("child_archived", () => s.Call(x => x.ChildAvatar(s.Caregiver, family.FamilyId, child.Id, default)));
     }
 
     [SqlFact]

@@ -25,6 +25,8 @@ public sealed record SleepPredictionJobCapabilities(bool Enabled, string Consent
 {
     public int RemainingDaySchemaVersion { get; init; } = 3;
     public string RemainingDayConsentVersion { get; init; } = SleepAiValidation.WholeDayConsentVersion;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ChildScopeVersion { get; init; }
     // Kept for old clients; no separate diagnostic opt-in is required.
     public string DiagnosticsConsentVersion { get; init; } = SleepAiFailureCapture.ConsentVersion;
     public int DiagnosticsRetentionDays { get; init; } = 7;
@@ -47,7 +49,7 @@ public static class SleepAiJobPolicy
         "ai_timeout" or "ai_invalid_response" or "ai_provider_busy" or "ai_provider_unavailable" or
         "ai_hourly_limit" or "ai_daily_limit" or "ai_busy" or "prediction_day_changed" or
         "account_deleted" or "membership_revoked" or "membership_changed" or "history_changed" or
-        "ai_consent_revoked" or "recovery_blocked" => code,
+        "ai_consent_revoked" or "recovery_blocked" or "child_not_found" or "child_archived" or "child_epoch_changed" => code,
         _ => "ai_provider_unavailable"
     };
 }

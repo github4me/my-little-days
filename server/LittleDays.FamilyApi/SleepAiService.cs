@@ -18,6 +18,7 @@ public sealed class SleepAiOptions
     // snapshot; allow only this reviewed exception, not arbitrary moving aliases.
     public const string SelectedModel = "gpt-6-luna";
     public bool Enabled { get; set; }
+    public bool ChildScopesEnabled { get; set; }
     public bool ChildDataProcessingApproved { get; set; }
     public bool ZeroDataRetentionApproved { get; set; }
     // Operator evidence must establish an actual enforced spending ceiling, not a budget alert.
@@ -356,6 +357,8 @@ public sealed class SleepAiService(IOptions<SleepAiOptions> options, ISleepAiAcc
 
     public async Task<SleepPredictionResponse> PredictAsync(PilotIdentity user, SleepPredictionRequest request, CancellationToken ct)
     {
+        if (request.ChildId is not null && !options.Value.ChildScopesEnabled)
+            throw new ApiException(503, "ai_provider_unavailable");
         var bounds = SleepAiValidation.ValidateRequest(request, clock.GetUtcNow());
         failures?.StartMetadata();
         return await PredictCore(user, request, bounds, null, ct);
@@ -484,9 +487,7 @@ public sealed class SleepAiService(IOptions<SleepAiOptions> options, ISleepAiAcc
             using var timing = diagnostics?.Start(SleepAiStage.Access, attempt);
             try
             {
-                // Durable jobs recheck the authoritative account/grant/history,
-                // lease and revocation together. Do not repeat the same access
-                // queries in a separate transaction immediately beforehand.
+                // A durable job reauthorizes its grant, child, lease and consent together.
                 if (authorizeJob is not null) await authorizeJob(token);
                 else await access.AuthorizeAsync(user, request, token);
                 timing?.Complete();

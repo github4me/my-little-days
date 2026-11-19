@@ -20,10 +20,40 @@ public sealed partial class FamilyService
             var family = await Family(familyId, ct);
             RequireFullFamily(family);
             var additional = await db.FamilyChildren.AsNoTracking().Where(x => x.FamilyId == familyId).OrderBy(x => x.Id).ToArrayAsync(ct);
+            var children = additional.Select(child => DescribeChild(family, child)).ToArray();
+            if (children.Any(child => child.ArchivedAt is null))
+            {
+                var extras = await db.FamilyChildRecords.FromSqlInterpolated($"""
+                    SELECT * FROM dbo.FamilyChildRecords WHERE FamilyId={familyId} AND Collection='extra' AND Deleted=0
+                      AND JSON_VALUE(RecordJson, '$.kind') IN ('avatar','reminder')
+                    """).AsNoTracking().Select(x => new { x.ChildId, x.Id, x.Version }).ToArrayAsync(ct);
+                var groups = extras.ToLookup(x => x.ChildId);
+                children = children.Select(child =>
+                {
+                    if (child.ArchivedAt is not null) return child;
+                    var records = groups[child.Id];
+                    var avatar = records.SingleOrDefault(x => x.Id == "avatar");
+                    return child with { AvatarVersion = avatar is null ? null : Convert.ToBase64String(avatar.Version),
+                        HasReminders = records.Any(x => x.Id != "avatar") };
+                }).ToArray();
+            }
             return new FamilyChildDirectory(1, familyId, user.ObjectId, grant.Id, config.Family.HistoryId, grant.Role,
                 grant.Role == "owner" && config.Children.AllowAdditionalChildren && additional.Length + 1 < config.Children.MaxChildren,
-                config.Children.MaxChildren, [DescribeChild(family, null), .. additional.Select(x => DescribeChild(family, x))]);
+                config.Children.MaxChildren, [DescribeChild(family, null), .. children],
+                CanArchivePrimary: grant.Role == "owner");
         }, ct);
+
+    public async Task<FamilyChildAvatar> ChildAvatar(PilotIdentity user, Guid familyId, Guid childId, CancellationToken ct) =>
+        (await ReadChild(user, familyId, childId, "child-avatar", null,
+            async (family, child, grant, info) =>
+            {
+                RequireActiveChild(family, child);
+                var hash = RecordIdHash("avatar");
+                var record = await ChildRecordQuery(familyId, child?.Id).AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.Collection == "extra" && x.IdHash == hash && !x.Deleted, ct);
+                return new FamilyChildAvatar(1, familyId, user.ObjectId, grant.Id, config.Family.HistoryId, grant.Role, childId, info.Epoch,
+                    record is null ? null : new(ReadRecord(record), Convert.ToBase64String(record.Version), record.RecordedBy, record.LastEditedBy));
+            }, ct)).Snapshot!;
 
     public Task<FamilyChild> CreateChild(PilotIdentity user, Guid familyId, CreateFamilyChildRequest request, CancellationToken ct)
     {
@@ -65,7 +95,7 @@ public sealed partial class FamilyService
             var child = await ResolveChild(family, childId, ct);
             if (await Receipt(user, request.OperationId, hash, ct) is not null) return DescribeChild(family, child);
             RequireChildEpoch(family, child, request.ChildEpoch);
-            if (child?.ArchivedAt is not null) throw new ApiException(409, "child_archived");
+            RequireActiveChild(family, child);
             if (DescribeChild(family, child).ProfileVersion != request.BaseVersion) throw new ApiException(412, "profile_changed");
             await CheckCapacity(familyId, ct);
             if (child is null)
@@ -97,18 +127,28 @@ public sealed partial class FamilyService
             RequireContext(request, grant);
             var family = await Family(familyId, ct);
             RequireFullFamily(family);
-            var child = await ResolveChild(family, childId, ct) ?? throw new ApiException(409, "primary_child_required");
+            var child = await ResolveChild(family, childId, ct);
             if (await Receipt(user, request.OperationId, hash, ct) is not null) return DescribeChild(family, child);
             RequireChildEpoch(family, child, request.ChildEpoch);
             if (DescribeChild(family, child).ProfileVersion != request.BaseVersion) throw new ApiException(412, "profile_changed");
             await CheckCapacity(familyId, ct);
-            if (request.Archived != (child.ArchivedAt is not null))
+            if (request.Archived != (ChildArchivedAt(family, child) is not null))
             {
-                if (request.Archived && await AnyChildTimer(familyId, childId, null, null, ct))
+                if (request.Archived && await HasActiveChildTimer(familyId, child?.Id, ct))
                     throw new ApiException(409, "active_timer_conflict");
-                child.ArchivedAt = request.Archived ? Now : null;
-                child.Epoch = Guid.NewGuid();
-                child.Revision++;
+                var archivedAt = request.Archived ? Now : (DateTimeOffset?)null;
+                var epoch = Guid.NewGuid();
+                if (child is null)
+                {
+                    family.PrimaryChildArchivedAt = archivedAt;
+                    family.PrimaryChildEpoch = epoch;
+                }
+                else
+                {
+                    child.ArchivedAt = archivedAt;
+                    child.Epoch = epoch;
+                }
+                AdvanceChildRevision(family, child);
             }
             SaveReceipt(user, request.OperationId, familyId, grant.Id, "archive-child-v3", hash, new OkResult());
             await db.SaveChangesAsync(ct);
@@ -197,7 +237,18 @@ public sealed partial class FamilyService
 
     private static void RequireChildEpoch(FamilyRow family, FamilyChildRow? child, Guid epoch)
     {
-        if ((child?.Epoch ?? family.Id) != epoch) throw new ApiException(409, "child_epoch_changed");
+        if (ChildEpoch(family, child) != epoch) throw new ApiException(409, "child_epoch_changed");
+    }
+
+    private static Guid ChildEpoch(FamilyRow family, FamilyChildRow? child) =>
+        child?.Epoch ?? family.PrimaryChildEpoch ?? family.Id;
+
+    private static DateTimeOffset? ChildArchivedAt(FamilyRow family, FamilyChildRow? child) =>
+        child is null ? family.PrimaryChildArchivedAt : child.ArchivedAt;
+
+    private static void RequireActiveChild(FamilyRow family, FamilyChildRow? child)
+    {
+        if (ChildArchivedAt(family, child) is not null) throw new ApiException(409, "child_archived");
     }
 
     private static FamilyChildRow NewChild(Guid familyId, FullFamilyProfile profile) => new()
@@ -207,8 +258,8 @@ public sealed partial class FamilyService
     };
 
     private static FamilyChild DescribeChild(FamilyRow family, FamilyChildRow? child) => child is null
-        ? new(family.Id, family.Id, true, new(family.BabyName, family.BabyBirthDate ?? "", family.BabySex),
-            Convert.ToBase64String(family.ProfileVersion), Revision(family), null, SleepStartId(family, null))
+        ? new(family.Id, ChildEpoch(family, null), true, new(family.BabyName, family.BabyBirthDate ?? "", family.BabySex),
+            Convert.ToBase64String(family.ProfileVersion), Revision(family), family.PrimaryChildArchivedAt, SleepStartId(family, null))
         : new(child.Id, child.Epoch, false, new(child.Name, child.BirthDate, child.Sex), Convert.ToBase64String(child.ProfileVersion),
             ChildRevision(family, child), child.ArchivedAt, SleepStartId(family, child));
 
@@ -244,6 +295,15 @@ public sealed partial class FamilyService
         return await db.Database.SqlQuery<int>($"""
             SELECT COUNT(*) AS Value FROM dbo.FamilyRecords
             WHERE FamilyId={familyId} AND ActiveTimerKind='sleep' AND IdHash<>{exceptHash}
+            """).SingleAsync(ct) > 0;
+    }
+
+    private async Task<bool> HasActiveChildTimer(Guid familyId, Guid? childId, CancellationToken ct)
+    {
+        if (childId is Guid additional) return await AnyChildTimer(familyId, additional, null, null, ct);
+        return await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS Value FROM dbo.FamilyRecords
+            WHERE FamilyId={familyId} AND ActiveTimerKind IS NOT NULL
             """).SingleAsync(ct) > 0;
     }
 

@@ -213,7 +213,7 @@ public sealed partial class FamilyService
         await ExpireInvitations(family, ct);
         // The capability is current host configuration, not part of a family's
         // data revision. A gate change must invalidate a cached enabled result.
-        var etag = $"\"v2-extras1-care{careSchemaVersion}-watch{(config.Family.EnforceSingleActiveTimers ? 1 : 0)}-cross-timer1-replace1-collab2-sleep-control1:{config.Family.HistoryId:D}:{Revision(family)}:{grant.Id:D}\"";
+        var etag = $"\"v2-extras1-care{careSchemaVersion}-watch{(config.Family.EnforceSingleActiveTimers ? 1 : 0)}-cross-timer1-replace1-collab2-sleep-control1-children1:{config.Family.HistoryId:D}:{Revision(family)}:{grant.Id:D}\"";
         if (ifNoneMatch == etag) return new ConditionalSnapshot<FullFamilySnapshot>(etag, null);
         return new ConditionalSnapshot<FullFamilySnapshot>(etag, (await FullSnapshotData(family, grant, ct, expire: false)).ForCareSchema(careSchemaVersion));
     }, ct);
@@ -253,11 +253,8 @@ public sealed partial class FamilyService
                 return old.Action == conflictAction
                     ? new RecordApplyOutcome(Error: "record_changed")
                     : new RecordApplyOutcome(ReadResult<FeedReceipt>(old));
-            if (scope is not null)
-            {
-                RequireChildEpoch(family, child, scope.Epoch);
-                if (child?.ArchivedAt is not null) throw new ApiException(409, "child_archived");
-            }
+            if (scope is not null) RequireChildEpoch(family, child, scope.Epoch);
+            RequireActiveChild(family, child);
             if (operation.Collection == "extra" && FullDomainValidation.IsExtraSingleton(operation.RecordId) && grant.Role != "owner")
                 throw new ApiException(403, "record_forbidden");
             if (operation.Kind != "delete") await CheckCapacity(familyId, ct);
@@ -431,6 +428,7 @@ public sealed partial class FamilyService
         var hash = Fingerprint("profile-v2", new { familyId, request });
         var old = await Receipt(user, request.OperationId, hash, ct);
         if (old is not null) return Summary(family, grant);
+        RequireActiveChild(family, null);
         await CheckCapacity(familyId, ct);
         if (Convert.ToBase64String(family.ProfileVersion) != request.BaseVersion) throw new ApiException(412, "profile_changed");
         family.BabyName = profile.Name;
@@ -464,7 +462,8 @@ public sealed partial class FamilyService
             records.Where(x => x.Collection == "extra").OrderBy(x => x.Id, StringComparer.Ordinal)
                 .Select(x => new SharedExtraRecord(ReadRecord(x), Convert.ToBase64String(x.Version), x.RecordedBy, x.LastEditedBy)).ToArray(),
             config.Family.EnforceSingleActiveTimers, CrossMemberTimerCompletionEnabled: true,
-            ConflictReplacementEnabled: true, CollaborativeEditingEnabled: true, SleepStartId: SleepStartId(family, null));
+            ConflictReplacementEnabled: true, CollaborativeEditingEnabled: true, SleepStartId: SleepStartId(family, null),
+            ChildDirectorySchemaVersion: 1);
         return FamilyAvailability.RequireResponseBudget(snapshot, diagnostics);
     }
 

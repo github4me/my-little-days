@@ -7,11 +7,12 @@ public sealed record FamilyChildrenCapabilities(int MultiChildSchemaVersion, boo
 
 /// <summary>Stable child identity, profile and synchronization metadata.</summary>
 public sealed record FamilyChild(Guid Id, Guid Epoch, bool IsPrimary, FullFamilyProfile Profile, string ProfileVersion,
-    string Revision, DateTimeOffset? ArchivedAt, Guid SleepStartId = default);
+    string Revision, DateTimeOffset? ArchivedAt, Guid SleepStartId = default,
+    string? AvatarVersion = null, bool HasReminders = false);
 
 /// <summary>The authorized grant and its complete child directory, without record bodies.</summary>
 public sealed record FamilyChildDirectory(int SchemaVersion, Guid FamilyId, Guid UserId, Guid MembershipId, Guid HistoryId,
-    string Role, bool CanAddChild, int MaxChildren, FamilyChild[] Children);
+    string Role, bool CanAddChild, int MaxChildren, FamilyChild[] Children, bool CanArchivePrimary = false);
 
 /// <summary>All current records for one child, with original writer and version information.</summary>
 public sealed record FamilyChildSnapshot(int SchemaVersion, Guid FamilyId, Guid UserId, Guid MembershipId, Guid HistoryId,
@@ -21,6 +22,10 @@ public sealed record FamilyChildSnapshot(int SchemaVersion, Guid FamilyId, Guid 
 public sealed record FamilyChildSleepFeedSnapshot(int SchemaVersion, Guid FamilyId, Guid UserId, Guid MembershipId, Guid HistoryId,
     string Role, Guid ChildId, Guid ChildEpoch, string Revision, SharedEntry[] Entries, Guid SleepStartId = default);
 
+/// <summary>A single child portrait with its authorized family, child and lifecycle scope.</summary>
+public sealed record FamilyChildAvatar(int SchemaVersion, Guid FamilyId, Guid UserId, Guid MembershipId, Guid HistoryId,
+    string Role, Guid ChildId, Guid ChildEpoch, SharedExtraRecord? Avatar);
+
 /// <summary>Create an additional child for the active owner's family.</summary>
 public sealed record CreateFamilyChildRequest(Guid OperationId, Guid? MembershipId, Guid? HistoryId, JsonElement Profile) : IGrantContext;
 
@@ -28,7 +33,7 @@ public sealed record CreateFamilyChildRequest(Guid OperationId, Guid? Membership
 public sealed record UpdateFamilyChildRequest(Guid OperationId, Guid? MembershipId, Guid? HistoryId, Guid ChildId,
     Guid ChildEpoch, string BaseVersion, JsonElement Profile) : IGrantContext;
 
-/// <summary>Archive or restore an additional child, preserving all records.</summary>
+/// <summary>Archive or restore a child, preserving all records.</summary>
 public sealed record ArchiveFamilyChildRequest(Guid OperationId, Guid? MembershipId, Guid? HistoryId, Guid ChildId,
     Guid ChildEpoch, string BaseVersion, [property: System.Text.Json.Serialization.JsonRequired] bool Archived) : IGrantContext;
 

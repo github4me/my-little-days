@@ -73,6 +73,8 @@ public sealed class SleepAiJobRow
     public Guid? FamilyId { get; set; }
     public Guid? MembershipId { get; set; }
     public Guid? HistoryId { get; set; }
+    public Guid? ChildId { get; set; }
+    public Guid? ChildEpoch { get; set; }
     public string InputRevision { get; set; } = "";
     public string RequestHash { get; set; } = "";
     public string State { get; set; } = "queued";

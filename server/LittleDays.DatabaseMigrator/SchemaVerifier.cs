@@ -19,7 +19,7 @@ internal static class SchemaVerifier
         "0009_ConflictReplacementAudit.sql", "0010_DurableSleepAiJobs.sql",
         "0011_SleepAiFailedOutputDiagnostics.sql", "0012_SleepAiAutomaticFailedOutputCapture.sql",
         "0013_SleepAiFailureFields.sql", "0014_SleepAiExchangeCapture.sql", "0015_FamilyChildren.sql",
-        "0016_SleepStartControl.sql"
+        "0016_SleepStartControl.sql", "0017_PrimaryChildArchive.sql", "0018_SleepAiChildScope.sql"
     ];
 
     internal static int Version(IEnumerable<string> applied) => applied
@@ -58,6 +58,16 @@ internal static class SchemaVerifier
         {
             expected[("Families", "SleepStartId")] = new(36, 16, Nullable: true);
             expected[("FamilyChildren", "SleepStartId")] = new(36, 16, Nullable: true);
+        }
+        if (version >= 17)
+        {
+            expected[("Families", "PrimaryChildEpoch")] = new(36, 16, Nullable: true);
+            expected[("Families", "PrimaryChildArchivedAt")] = new(43, 10, 34, 7, true);
+        }
+        if (version >= 18)
+        {
+            expected[("SleepAiJobs", "ChildId")] = new(36, 16, Nullable: true);
+            expected[("SleepAiJobs", "ChildEpoch")] = new(36, 16, Nullable: true);
         }
         if (legacyStage >= 3)
         {
@@ -513,6 +523,13 @@ internal static class SchemaVerifier
             foreach (var name in new[] { "Collection", "Json", "ConflictReplacement" })
                 expected[$"FamilyChildRecords.CK_FamilyChildRecords_{name}"] = expected[$"FamilyRecords.CK_FamilyRecords_{name}"];
         }
+        if (version >= 18)
+            expected["SleepAiJobs.CK_SleepAiJobs_ChildScope"] = """
+                (ChildId IS NULL AND ChildEpoch IS NULL)
+                OR (ChildId IS NOT NULL AND ChildEpoch IS NOT NULL AND FamilyId IS NOT NULL
+                    AND ChildId <> '00000000-0000-0000-0000-000000000000'
+                    AND ChildEpoch <> '00000000-0000-0000-0000-000000000000')
+                """;
         using var command = factory();
         command.CommandText = """
             SELECT t.name, cc.name, cc.definition, cc.is_disabled, cc.is_not_trusted, cc.is_not_for_replication

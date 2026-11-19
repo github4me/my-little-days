@@ -26,7 +26,7 @@ public sealed class SleepAiJobSqlTests(SqlFixture sql) : IClassFixture<SqlFixtur
         public Task<SleepPredictionJobResponse> Enqueue(CreateSleepPredictionJobRequest request, CancellationToken ct = default) => Store(x => x.Enqueue(Scenario.Owner, request, ct));
         public Task<SleepPredictionJobResponse> Get(Guid id) => Store(x => x.Get(Scenario.Owner, id, default));
         public Task<SleepAiJobClaim?> Claim() => Store(x => x.Claim(default));
-        public SleepPredictionResponse Result(SleepAiJobClaim claim) => new(2, claim.Request.InputRevision, "insufficient_data", Clock.Now,
+        public SleepPredictionResponse Result(SleepAiJobClaim claim) => new(claim.Request.SchemaVersion, claim.Request.InputRevision, "insufficient_data", Clock.Now,
             SleepAiValidation.ValidateRequest(claim.Request, claim.Request.Now).TodayEnd, []);
         public Task<bool> Complete(SleepAiJobClaim claim) => Store(x => x.Complete(claim, Result(claim), null, default));
         public async Task<IAsyncDisposable> Reserve(PilotDatabase db, Guid? user = null) => await new SleepAiAttemptStore(db,
@@ -39,6 +39,45 @@ public sealed class SleepAiJobSqlTests(SqlFixture sql) : IClassFixture<SqlFixtur
             await db.SleepAiRevocations.Where(x => users.Contains(x.UserId)).ExecuteDeleteAsync();
             await db.SleepAiAttempts.Where(x => users.Contains(x.UserId)).ExecuteDeleteAsync();
         }
+    }
+
+    [SqlFact]
+    public async Task ChildJobsRemainSeparateAndArchiveFencesAClaimAndItsOldEpoch()
+    {
+        await using var s = new Setup(sql);
+        var scenario = s.Scenario;
+        var family = await scenario.Call(x => x.CreateFullFamily(scenario.Owner,
+            new(Guid.NewGuid(), "family-sharing-v1", FullDomainTests.Seed()), default));
+        scenario.Config.Children.AllowAdditionalChildren = true;
+        var profile = FullDomainTests.Json("""{"name":"Child","birthDate":"2025-11-19","sex":"unspecified"}""");
+        var a = await scenario.Call(x => x.CreateChild(scenario.Owner, family.FamilyId,
+            new(Guid.NewGuid(), family.MembershipId, family.HistoryId, profile), default));
+        var b = await scenario.Call(x => x.CreateChild(scenario.Owner, family.FamilyId,
+            new(Guid.NewGuid(), family.MembershipId, family.HistoryId, profile), default));
+        var initial = SleepAiJobTests.Request(s.Clock.Now);
+        var aJob = initial with { Request = initial.Request with
+            { SchemaVersion = 3, FamilyId = family.FamilyId, MembershipId = family.MembershipId, HistoryId = family.HistoryId,
+                ChildId = a.Id, ChildEpoch = a.Epoch } };
+        Assert.Equal("ai_provider_unavailable", (await Assert.ThrowsAsync<ApiException>(() => s.Enqueue(aJob))).Code);
+        s.Options.ChildScopesEnabled = true;
+        await s.Enqueue(aJob);
+        var aClaim = Assert.IsType<SleepAiJobClaim>(await s.Claim());
+        Assert.Equal(a.Id, aClaim.Request.ChildId);
+        var bJob = aJob with { OperationId = Guid.NewGuid(), Request = aJob.Request with { ChildId = b.Id, ChildEpoch = b.Epoch } };
+        await s.Enqueue(bJob);
+        Assert.Equal("running", (await s.Get(aJob.OperationId)).Status);
+        var archived = await scenario.Call(x => x.ArchiveChild(scenario.Owner, family.FamilyId, a.Id,
+            new(Guid.NewGuid(), family.MembershipId, family.HistoryId, a.Id, a.Epoch, a.ProfileVersion, true), default));
+        Assert.False(await s.Complete(aClaim));
+        Assert.Equal("child_archived", (await Assert.ThrowsAsync<ApiException>(() => s.Get(aJob.OperationId))).Code);
+        await scenario.Call(x => x.ArchiveChild(scenario.Owner, family.FamilyId, a.Id,
+            new(Guid.NewGuid(), family.MembershipId, family.HistoryId, a.Id, archived.Epoch, archived.ProfileVersion, false), default));
+        Assert.Equal("child_epoch_changed", (await Assert.ThrowsAsync<ApiException>(() => s.Enqueue(aJob))).Code);
+        Assert.Equal("child_epoch_changed", (await Assert.ThrowsAsync<ApiException>(() => s.Get(aJob.OperationId))).Code);
+        var bClaim = Assert.IsType<SleepAiJobClaim>(await s.Claim());
+        Assert.Equal(bJob.OperationId, bClaim.JobId);
+        Assert.True(await s.Complete(bClaim));
+        Assert.Equal("completed", (await s.Get(bJob.OperationId)).Status);
     }
 
     [SqlFact]

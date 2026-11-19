@@ -6,7 +6,8 @@ public static class SleepAiEndpoints
     public static RouteGroupBuilder MapSleepPredictions(this RouteGroupBuilder api)
     {
         api.MapGet("/sleep-prediction-jobs/capabilities", (Microsoft.Extensions.Options.IOptions<SleepAiOptions> options) =>
-            TypedResults.Ok(new SleepPredictionJobCapabilities(options.Value.IsAvailable, SleepAiJobPolicy.ConsentVersion)))
+            TypedResults.Ok(new SleepPredictionJobCapabilities(options.Value.IsAvailable, SleepAiJobPolicy.ConsentVersion)
+            { ChildScopeVersion = options.Value.ChildScopesEnabled ? 1 : 0 }))
             .WithName("SleepPredictionJobCapabilities");
         api.MapPost("/sleep-prediction-jobs", async (HttpContext context, SleepAiJobStore store, SleepAiDiagnostics diagnostics, CancellationToken ct) =>
         {

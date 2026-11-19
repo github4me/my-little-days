@@ -14,10 +14,6 @@ internal static class FamilyChildEndpoints
         });
         api.MapGet("/capabilities", (FamilyService service) => service.ChildCapabilities())
             .WithName("GetFamilyChildrenCapabilities").WithSummary("Read multi-child availability");
-        api.MapPost("/families", async (HttpContext context, CreateMultiChildFamilyRequest request, FamilyService service, CancellationToken ct) =>
-            Results.Json(await service.CreateMultiChildFamily(PublicIdentityAdmission.Get(context), request, ct), FamilyAvailability.SnapshotJson))
-            .RequireRateLimiting("sensitive").WithName("CreateMultiChildFamily").WithSummary("Create a family with reviewed child data");
-
         var children = api.MapGroup("/families/{familyId:guid}/children");
         children.MapGet("", (Guid familyId, HttpContext context, FamilyService service, CancellationToken ct) =>
             service.Children(PublicIdentityAdmission.Get(context), familyId, ct))
@@ -45,6 +41,10 @@ internal static class FamilyChildEndpoints
             .WithFamilySyncDiagnostics(FamilySyncOperation.SleepFeedSnapshot)
             .WithName("GetFamilyChildSleepFeedSnapshot").WithSummary("Read sleep and feeding records for one child")
             .Produces<FamilyChildSleepFeedSnapshot>().Produces(StatusCodes.Status304NotModified);
+        children.MapGet("/{childId:guid}/avatar", (Guid familyId, Guid childId, HttpContext context, FamilyService service, CancellationToken ct) =>
+            service.ChildAvatar(PublicIdentityAdmission.Get(context), familyId, childId, ct))
+            .WithName("GetFamilyChildAvatar").WithSummary("Read the portrait for one active child")
+            .Produces<FamilyChildAvatar>().Produces(403).Produces(404).Produces(409);
         children.MapPost("/{childId:guid}/record-operations", (Guid familyId, Guid childId, HttpContext context, FamilyChildRecordOperation request,
             FamilyService service, CancellationToken ct) =>
             service.ApplyChildRecord(PublicIdentityAdmission.Get(context), familyId, childId, request, ct))

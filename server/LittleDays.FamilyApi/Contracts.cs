@@ -49,7 +49,8 @@ public sealed record FullFamilySnapshot(int SchemaVersion, FullFamilyProfile Pro
     FamilyMember[] Members, FamilyInvitation[] Invitations, SharedFeed[] Feeds, OwnershipTransfer? OwnershipTransfer,
     int ExtrasSchemaVersion = 1, SharedExtraRecord[]? ExtraRecords = null, bool WatchRecordingEnabled = false,
     int CareSchemaVersion = 2, bool CrossMemberTimerCompletionEnabled = false,
-    bool ConflictReplacementEnabled = false, bool CollaborativeEditingEnabled = false, Guid SleepStartId = default)
+    bool ConflictReplacementEnabled = false, bool CollaborativeEditingEnabled = false, Guid SleepStartId = default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ChildDirectorySchemaVersion = 0)
 {
     // Legacy apps reject new care kinds. Omit them from the old representation,
     // never relabel them or delete the underlying records. Existing per-record

@@ -14,6 +14,10 @@ public sealed record SleepPredictionRequest
     public required Guid? FamilyId { get; init; }
     public required Guid? MembershipId { get; init; }
     public required Guid? HistoryId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ChildId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ChildEpoch { get; init; }
     public required int AgeDays { get; init; }
     public required string TimeZone { get; init; }
     public required DateTimeOffset Now { get; init; }
@@ -176,6 +180,9 @@ public static class SleepAiValidation
             Math.Abs((request.Now - serverNow).TotalMinutes) > 5) Invalid();
         var context = new[] { request.FamilyId, request.MembershipId, request.HistoryId };
         if (context.Any(x => x == Guid.Empty) || context.Any(x => x is null) && context.Any(x => x is not null)) Invalid();
+        if ((request.ChildId is null) != (request.ChildEpoch is null) ||
+            request.ChildId == Guid.Empty || request.ChildEpoch == Guid.Empty ||
+            request.ChildId is not null && (request.FamilyId is null || request.SchemaVersion != 3)) Invalid();
         TimeZoneInfo zone;
         try
         {

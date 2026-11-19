@@ -22,13 +22,15 @@ public sealed class SleepAiJobStore(PilotDatabase db, FamilyService family, Reco
     private static PilotIdentity Identity(Guid id) => new() { ObjectId = id, Email = "" };
     private static string Serialize<T>(T value) => JsonSerializer.Serialize(value, SleepAiJson.Options);
     private Task<bool> Authorize(PilotIdentity user, SleepAiJobRow row, CancellationToken ct) =>
-        family.AuthorizeSleepPredictionCore(user, row.FamilyId, row.MembershipId, row.HistoryId, ct);
+        family.AuthorizeSleepPredictionCore(user, row.FamilyId, row.MembershipId, row.HistoryId, ct, row.ChildId, row.ChildEpoch);
 
     public Task<SleepPredictionJobResponse> Enqueue(PilotIdentity user, CreateSleepPredictionJobRequest value, CancellationToken ct)
     {
         CheckRecovery();
         if (!options.Value.IsAvailable) throw new ApiException(503, "ai_provider_unavailable");
         if (value.Request is null) throw new ApiException(422, "invalid_input");
+        if (value.Request.ChildId is not null && !options.Value.ChildScopesEnabled)
+            throw new ApiException(503, "ai_provider_unavailable");
         // Validate structure before serializing. For existing immutable operations,
         // replay is legal even after the original five-minute admission window.
         SleepAiJobPolicy.Validate(value, value.Request.Now);
@@ -38,7 +40,8 @@ public sealed class SleepAiJobStore(PilotDatabase db, FamilyService family, Reco
         return family.SleepAiTransaction(async () =>
         {
             CheckRecovery();
-            await family.AuthorizeSleepPredictionCore(user, value.Request.FamilyId, value.Request.MembershipId, value.Request.HistoryId, ct);
+            await family.AuthorizeSleepPredictionCore(user, value.Request.FamilyId, value.Request.MembershipId, value.Request.HistoryId, ct,
+                value.Request.ChildId, value.Request.ChildEpoch);
             await CheckRevoked(user.ObjectId, value.OperationId, value.ConsentGeneration, ct);
             var old = await db.SleepAiJobs.FindAsync([user.ObjectId, value.OperationId], ct);
             if (old is not null)
@@ -52,6 +55,7 @@ public sealed class SleepAiJobStore(PilotDatabase db, FamilyService family, Reco
             // completed plans remain readable as the next request's prior plan.
             var pending = await db.SleepAiJobs.Where(x => x.UserId == user.ObjectId &&
                 x.ConsentGeneration == value.ConsentGeneration && x.FamilyId == value.Request.FamilyId &&
+                x.ChildId == value.Request.ChildId && x.ChildEpoch == value.Request.ChildEpoch &&
                 (x.State == "queued" || x.State == "running")).ToArrayAsync(ct);
             var obsolete = pending.Any(x => x.RequestNow > value.Request.Now);
             if (!obsolete)
@@ -62,6 +66,7 @@ public sealed class SleepAiJobStore(PilotDatabase db, FamilyService family, Reco
             {
                 UserId = user.ObjectId, Id = value.OperationId, ConsentGeneration = value.ConsentGeneration,
                 FamilyId = value.Request.FamilyId, MembershipId = value.Request.MembershipId, HistoryId = value.Request.HistoryId,
+                ChildId = value.Request.ChildId, ChildEpoch = value.Request.ChildEpoch,
                 InputRevision = value.Request.InputRevision, RequestHash = hash, RequestNow = value.Request.Now,
                 CreatedAt = Now, UpdatedAt = Now, ExpiresAt = bounds.TodayEnd,
                 RequestJson = obsolete ? null : json, State = obsolete ? "cancelled" : "queued",
@@ -87,6 +92,7 @@ public sealed class SleepAiJobStore(PilotDatabase db, FamilyService family, Reco
         {
             UserId = x.UserId, Id = x.Id, ConsentGeneration = x.ConsentGeneration,
             FamilyId = x.FamilyId, MembershipId = x.MembershipId, HistoryId = x.HistoryId,
+            ChildId = x.ChildId, ChildEpoch = x.ChildEpoch,
             InputRevision = x.InputRevision, State = x.State, RequestNow = x.RequestNow,
             CreatedAt = x.CreatedAt, UpdatedAt = x.UpdatedAt, ExpiresAt = x.ExpiresAt,
             LeaseId = x.LeaseId, LeaseUntil = x.LeaseUntil, ErrorCode = x.ErrorCode,

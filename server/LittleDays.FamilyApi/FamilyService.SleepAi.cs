@@ -27,18 +27,41 @@ public sealed partial class FamilyService
     // Authorizes client-projected data without creating a family, copying its
     // records to SQL, or holding a lifecycle lock over an external AI request.
     public Task<bool> AuthorizeSleepPrediction(PilotIdentity user, SleepPredictionRequest request, CancellationToken ct) =>
-        ReadTransaction(() => AuthorizeSleepPredictionCore(user, request.FamilyId, request.MembershipId, request.HistoryId, ct), ct);
+        ReadTransaction(() => AuthorizeSleepPredictionCore(user, request.FamilyId, request.MembershipId, request.HistoryId, ct,
+            request.ChildId, request.ChildEpoch), ct);
 
-    internal async Task<bool> AuthorizeSleepPredictionCore(PilotIdentity user, Guid? familyId, Guid? membershipId, Guid? historyId, CancellationToken ct)
+    internal async Task<bool> AuthorizeSleepPredictionCore(PilotIdentity user, Guid? familyId, Guid? membershipId, Guid? historyId,
+        CancellationToken ct, Guid? childId = null, Guid? childEpoch = null)
     {
         var context = new[] { familyId, membershipId, historyId };
-        if (context.Any(x => x == Guid.Empty) || context.Any(x => x is null) && context.Any(x => x is not null))
+        if (context.Any(x => x == Guid.Empty) || context.Any(x => x is null) && context.Any(x => x is not null) ||
+            (childId is null) != (childEpoch is null) || childId == Guid.Empty || childEpoch == Guid.Empty ||
+            childId is not null && familyId is null)
             throw new ApiException(422, "invalid_input");
         await RequireAccount(user, ct);
         if (familyId is Guid family)
         {
             if (historyId != config.Family.HistoryId) throw new ApiException(409, "history_changed");
-            await RequireGrant(user, family, membershipId, ct);
+            var grant = await (from member in db.Memberships.AsNoTracking()
+                join familyRow in db.Families.AsNoTracking() on member.FamilyId equals familyRow.Id
+                where member.UserId == user.ObjectId && member.FamilyId == family && member.Active && familyRow.DeletedAt == null
+                select new { member.Id, familyRow.PrimaryChildArchivedAt, familyRow.PrimaryChildEpoch }).SingleOrDefaultAsync(ct)
+                ?? throw new ApiException(403, "membership_revoked");
+            if (grant.Id != membershipId) throw new ApiException(409, "membership_changed");
+            if (childId is null || childId == family)
+            {
+                if (grant.PrimaryChildArchivedAt is not null) throw new ApiException(409, "child_archived");
+                if (childEpoch is not null && childEpoch != (grant.PrimaryChildEpoch ?? family))
+                    throw new ApiException(409, "child_epoch_changed");
+            }
+            else
+            {
+                var child = await db.FamilyChildren.AsNoTracking().Where(x => x.Id == childId && x.FamilyId == family)
+                    .Select(x => new { x.Epoch, x.ArchivedAt }).SingleOrDefaultAsync(ct)
+                    ?? throw new ApiException(404, "child_not_found");
+                if (child.ArchivedAt is not null) throw new ApiException(409, "child_archived");
+                if (child.Epoch != childEpoch) throw new ApiException(409, "child_epoch_changed");
+            }
         }
         return true;
     }

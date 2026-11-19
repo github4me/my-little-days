@@ -19,7 +19,7 @@ public sealed class FamilyChildrenMigrationTests
         const string legacy = "SELECT CHECKSUM_AGG(BINARY_CHECKSUM(FamilyId,IdHash,Id,RecordJson,Deleted,Version)) FROM dbo.FamilyRecords";
         var before = await db.Count(legacy);
         var upgrade = db.Runner();
-        Assert.Equal(["0015_FamilyChildren.sql", "0016_SleepStartControl.sql"], upgrade.Pending());
+        Assert.Equal(["0015_FamilyChildren.sql", "0016_SleepStartControl.sql", "0017_PrimaryChildArchive.sql", "0018_SleepAiChildScope.sql"], upgrade.Pending());
         upgrade.Apply();
         Assert.Equal(before, await db.Count(legacy));
         Assert.Empty(upgrade.Pending());
@@ -38,6 +38,33 @@ public sealed class FamilyChildrenMigrationTests
         Assert.Equal(2, await db.Count("SELECT COUNT(*) FROM dbo.FamilyRecords"));
         Assert.Equal(0, await db.Count("SELECT COUNT(*) FROM dbo.FamilyChildRecords"));
         Assert.Equal(1, await db.Count("SELECT COUNT(*) FROM dbo.Families WHERE SleepStartId IS NULL"));
+    }
+
+    [SqlFact]
+    public async Task PrimaryArchiveMigrationRetainsOriginalProfileAndRecordVersions()
+    {
+        await using var db = await TestDatabase.Create();
+        db.Runner(scripts: MigrationRunner.Scripts().Take(16).ToArray()).Apply();
+        await db.Execute("""
+            DECLARE @a uniqueidentifier='11111111-1111-1111-1111-111111111111';
+            INSERT dbo.Families(Id,BabyName,Revision,CreatedAt,SchemaVersion,SleepStartId)
+            VALUES(@a,N'Synthetic primary',7,SYSUTCDATETIME(),2,NEWID());
+            INSERT dbo.FamilyRecords(FamilyId,Collection,IdHash,Id,RecordJson,RecordedBy,LastEditedBy,Deleted)
+            VALUES(@a,'entry',REPLICATE('a',64),'legacy',N'{}',NEWID(),NEWID(),1);
+            """);
+        const string profile = "SELECT BINARY_CHECKSUM(Id,BabyName,Revision,ProfileVersion,SleepStartId) FROM dbo.Families";
+        const string record = "SELECT BINARY_CHECKSUM(FamilyId,IdHash,Version,Deleted) FROM dbo.FamilyRecords";
+        var before = (await db.Count(profile), await db.Count(record));
+        var upgrade = db.Runner();
+        Assert.Equal(["0017_PrimaryChildArchive.sql", "0018_SleepAiChildScope.sql"], upgrade.Pending());
+        upgrade.Apply();
+        Assert.Empty(upgrade.Pending());
+        upgrade.Apply();
+        Assert.Empty(upgrade.Pending());
+        Assert.Equal(before, (await db.Count(profile), await db.Count(record)));
+        Assert.Equal(1, await db.Count("""
+            SELECT COUNT(*) FROM dbo.Families WHERE PrimaryChildEpoch IS NULL AND PrimaryChildArchivedAt IS NULL
+            """));
     }
 
     [SqlFact]
