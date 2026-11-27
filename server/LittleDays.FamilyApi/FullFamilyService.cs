@@ -10,7 +10,7 @@ public sealed partial class FamilyService
     private sealed record SeedCommitReceipt(string SeedDigest,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         ChildSeedReceipt[]? AdditionalChildren = null);
-    private sealed record PreparedChildSeed(Guid LocalId, FullDomainValidation.SeedData Data, string Digest);
+    private sealed record PreparedChildSeed(Guid LocalId, FullDomainValidation.SeedData Data, string Digest, bool Archived);
     public async Task<CreateFullFamilyResult> CreateFullFamily(PilotIdentity user, CreateFullFamilyRequest request, CancellationToken ct) =>
         (await CreateFullFamilyCore(user, request, null, null, ct)).Primary;
 
@@ -23,14 +23,15 @@ public sealed partial class FamilyService
             request.AdditionalSeeds.Select(x => x.LocalChildId).Distinct().Count() != request.AdditionalSeeds.Length ||
             Encoding.UTF8.GetByteCount(request.PrimarySeed.GetRawText()) + request.AdditionalSeeds.Sum(x => (long)Encoding.UTF8.GetByteCount(x.Seed.GetRawText())) >
                 FullDomainValidation.MaxSeedBytes) throw new ApiException(422, "invalid_input");
-        var additions = request.AdditionalSeeds.Select(x => new PreparedChildSeed(x.LocalChildId, FullDomainValidation.Seed(x.Seed), SeedDigest(x.Seed))).ToArray();
+        var additions = request.AdditionalSeeds.Select(x => new PreparedChildSeed(x.LocalChildId, FullDomainValidation.Seed(x.Seed), SeedDigest(x.Seed), x.Archived)).ToArray();
         if (additions.Any(x => x.Data.InviteeEmails.Length != 0)) throw new ApiException(422, "invalid_input");
         var primary = new CreateFullFamilyRequest(request.OperationId, "family-sharing-v1", request.PrimarySeed, request.DeclinePendingInvitations);
         var hash = Fingerprint("create-family-with-children-v3", new
         {
             request.OperationId, request.ConsentRevision, request.DeclinePendingInvitations,
             PrimaryDigest = SeedDigest(request.PrimarySeed),
-            Additional = additions.Select(x => new { x.LocalId, x.Digest })
+            // The hidden state is part of the reviewed intent: a retry that flips it is a different request.
+            Additional = additions.Select(x => new { x.LocalId, x.Digest, x.Archived })
         });
         return CreateFullFamilyCore(user, primary, additions, hash, ct);
     }
@@ -48,7 +49,7 @@ public sealed partial class FamilyService
             ? Fingerprint("create-family-v2", request)
             : Fingerprint("create-family-v2", new { request.OperationId, request.ConsentRevision, request.Seed }));
         var imported = SeedRecords<FamilyRecordRow>(seed, user.ObjectId);
-        var importedChildren = additions?.Select(x => (x.LocalId, x.Data.Profile, x.Digest,
+        var importedChildren = additions?.Select(x => (x.LocalId, x.Data.Profile, x.Digest, x.Archived,
             Records: SeedRecords<FamilyChildRecordRow>(x.Data, user.ObjectId))).ToArray();
         var seedDigest = SeedDigest(request.Seed);
         return Transaction(async () =>
@@ -114,6 +115,8 @@ public sealed partial class FamilyService
             foreach (var item in importedChildren ?? [])
             {
                 var child = NewChild(family.Id, item.Profile);
+                // A child hidden on the creator's device stays hidden for the family.
+                if (item.Archived) child.ArchivedAt = Now;
                 db.FamilyChildren.Add(child);
                 foreach (var record in item.Records)
                 {

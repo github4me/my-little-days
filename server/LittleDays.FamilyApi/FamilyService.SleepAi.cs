@@ -45,12 +45,16 @@ public sealed partial class FamilyService
             var grant = await (from member in db.Memberships.AsNoTracking()
                 join familyRow in db.Families.AsNoTracking() on member.FamilyId equals familyRow.Id
                 where member.UserId == user.ObjectId && member.FamilyId == family && member.Active && familyRow.DeletedAt == null
-                select new { member.Id, familyRow.PrimaryChildArchivedAt, familyRow.PrimaryChildEpoch }).SingleOrDefaultAsync(ct)
+                select new { member.Id, familyRow.PrimaryChildArchivedAt, familyRow.PrimaryChildDeletedAt, familyRow.PrimaryChildEpoch })
+                .SingleOrDefaultAsync(ct)
                 ?? throw new ApiException(403, "membership_revoked");
             if (grant.Id != membershipId) throw new ApiException(409, "membership_changed");
             if (childId is null || childId == family)
             {
-                if (grant.PrimaryChildArchivedAt is not null) throw new ApiException(409, "child_archived");
+                // A deleted original child stays fenced even if an older API
+                // build cleared its archive time.
+                if (grant.PrimaryChildArchivedAt is not null || grant.PrimaryChildDeletedAt is not null)
+                    throw new ApiException(409, "child_archived");
                 if (childEpoch is not null && childEpoch != (grant.PrimaryChildEpoch ?? family))
                     throw new ApiException(409, "child_epoch_changed");
             }

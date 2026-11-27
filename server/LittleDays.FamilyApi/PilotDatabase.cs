@@ -11,6 +11,7 @@ public sealed partial class PilotDatabase(DbContextOptions<PilotDatabase> option
     public DbSet<FamilyRecordRow> FamilyRecords => Set<FamilyRecordRow>();
     public DbSet<FamilyChildRow> FamilyChildren => Set<FamilyChildRow>();
     public DbSet<FamilyChildRecordRow> FamilyChildRecords => Set<FamilyChildRecordRow>();
+    public DbSet<FamilyDeletedChildRow> FamilyDeletedChildren => Set<FamilyDeletedChildRow>();
     public DbSet<OperationRow> Operations => Set<OperationRow>();
     public DbSet<FamilyOperationCountRow> FamilyOperationCounts => Set<FamilyOperationCountRow>();
     public DbSet<OwnershipTransferRow> OwnershipTransfers => Set<OwnershipTransferRow>();
@@ -138,6 +139,7 @@ public sealed class FamilyRow
     public Guid? SleepStartId { get; set; }
     public Guid? PrimaryChildEpoch { get; set; }
     public DateTimeOffset? PrimaryChildArchivedAt { get; set; }
+    public DateTimeOffset? PrimaryChildDeletedAt { get; set; }
     public string BabyName { get; set; } = "";
     public long Revision { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

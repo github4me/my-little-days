@@ -11,7 +11,15 @@ public sealed partial class FamilyService
     private sealed record ChildCreationReceipt(Guid ChildId);
     private sealed record ChildScope(Guid Id, Guid Epoch);
 
-    public FamilyChildrenCapabilities ChildCapabilities() => new(1, config.Children.AllowAdditionalChildren, config.Children.MaxChildren);
+    // Released apps reject an empty profile name in both the V2 snapshot and the
+    // V3 directory. A deleted original child therefore keeps the app's own neutral
+    // default name; no personal profile data remains.
+    internal const string DeletedChildName = "Baby";
+
+    // CanImportChildren tells an app that this build serves POST /v3/families.
+    // An older build reports CanAddChild alone and has no such route.
+    public FamilyChildrenCapabilities ChildCapabilities() => new(1, config.Children.AllowAdditionalChildren, config.Children.MaxChildren,
+        config.Children.AllowChildDeletion, config.Children.AllowAdditionalChildren);
 
     public Task<FamilyChildDirectory> Children(PilotIdentity user, Guid familyId, CancellationToken ct) =>
         FamilyTransaction(familyId, async () =>
@@ -37,10 +45,18 @@ public sealed partial class FamilyService
                         HasReminders = records.Any(x => x.Id != "avatar") };
                 }).ToArray();
             }
+            // Opaque markers only. Clients use them as positive evidence before
+            // discarding a removed child's cached data; mere absence is not enough.
+            var deleted = await db.FamilyDeletedChildren.AsNoTracking().Where(x => x.FamilyId == familyId)
+                .OrderBy(x => x.ChildId).Select(x => x.ChildId).ToArrayAsync(ct);
             return new FamilyChildDirectory(1, familyId, user.ObjectId, grant.Id, config.Family.HistoryId, grant.Role,
-                grant.Role == "owner" && config.Children.AllowAdditionalChildren && additional.Length + 1 < config.Children.MaxChildren,
+                grant.Role == "owner" && config.Children.AllowAdditionalChildren && additional.Length + 1 < config.Children.MaxChildren &&
+                    deleted.Length < FamilyAvailability.MaxDeletedChildren,
                 config.Children.MaxChildren, [DescribeChild(family, null), .. children],
-                CanArchivePrimary: grant.Role == "owner");
+                // A deleted original child cannot be restored, so older apps must not offer it.
+                CanArchivePrimary: grant.Role == "owner" && family.PrimaryChildDeletedAt is null,
+                CanDeleteChild: grant.Role == "owner" && config.Children.AllowChildDeletion,
+                DeletedChildIds: deleted);
         }, ct);
 
     public async Task<FamilyChildAvatar> ChildAvatar(PilotIdentity user, Guid familyId, Guid childId, CancellationToken ct) =>
@@ -71,6 +87,10 @@ public sealed partial class FamilyService
                 return DescribeChild(family, await RequireAdditionalChild(familyId, ReadResult<ChildCreationReceipt>(old).ChildId, ct));
             if (!config.Children.AllowAdditionalChildren) throw new ApiException(409, "child_creation_disabled");
             if (await db.FamilyChildren.CountAsync(x => x.FamilyId == familyId, ct) + 1 >= config.Children.MaxChildren)
+                throw new ApiException(409, "child_limit");
+            // Deleted children free their place, but the marker list every member
+            // reads must stay bounded across repeated create and delete cycles.
+            if (await db.FamilyDeletedChildren.CountAsync(x => x.FamilyId == familyId, ct) >= FamilyAvailability.MaxDeletedChildren)
                 throw new ApiException(409, "child_limit");
             await CheckCapacity(familyId, ct);
             var child = NewChild(familyId, profile);
@@ -129,6 +149,8 @@ public sealed partial class FamilyService
             RequireFullFamily(family);
             var child = await ResolveChild(family, childId, ct);
             if (await Receipt(user, request.OperationId, hash, ct) is not null) return DescribeChild(family, child);
+            // Deletion is permanent: neither direction of archive may reopen the profile.
+            if (child is null && family.PrimaryChildDeletedAt is not null) throw new ApiException(409, "child_deleted");
             RequireChildEpoch(family, child, request.ChildEpoch);
             if (DescribeChild(family, child).ProfileVersion != request.BaseVersion) throw new ApiException(412, "profile_changed");
             await CheckCapacity(familyId, ct);
@@ -153,6 +175,80 @@ public sealed partial class FamilyService
             SaveReceipt(user, request.OperationId, familyId, grant.Id, "archive-child-v3", hash, new OkResult());
             await db.SaveChangesAsync(ct);
             return DescribeChild(family, child);
+        }, ct);
+    }
+
+    public Task<FamilyChildDeletion> DeleteChild(PilotIdentity user, Guid familyId, Guid childId, DeleteFamilyChildRequest request, CancellationToken ct)
+    {
+        ValidateChildOperation(childId, request.ChildId, request.ChildEpoch, request.OperationId, request.BaseVersion);
+        var hash = Fingerprint("delete-child-v3", new { familyId, request });
+        return FamilyTransaction(familyId, async () =>
+        {
+            var grant = await RequireOwner(user, familyId, ct);
+            RequireContext(request, grant);
+            var family = await Family(familyId, ct);
+            RequireFullFamily(family);
+            // Read the receipt before resolving the child: after a committed
+            // deletion an additional child's row no longer exists.
+            if (await Receipt(user, request.OperationId, hash, ct) is { } old) return ReadResult<FamilyChildDeletion>(old);
+            if (!config.Children.AllowChildDeletion) throw new ApiException(409, "child_deletion_disabled");
+            if (childId == family.Id && family.PrimaryChildDeletedAt is not null) throw new ApiException(409, "child_deleted");
+            var child = await ResolveChild(family, childId, ct);
+            RequireChildEpoch(family, child, request.ChildEpoch);
+            if (DescribeChild(family, child).ProfileVersion != request.BaseVersion) throw new ApiException(412, "profile_changed");
+            // A family always keeps one child profile, hidden or shown. The deleted
+            // original's placeholder is not a child. The family lock makes the count exact.
+            if ((family.PrimaryChildDeletedAt is null ? 1 : 0) + await db.FamilyChildren.CountAsync(x => x.FamilyId == familyId, ct) <= 1)
+                throw new ApiException(409, "last_child");
+            // A hidden child cannot have a running timer. An active child must be
+            // settled first, exactly as for archive, so no member loses a live timer.
+            if (ChildArchivedAt(family, child) is null && await HasActiveChildTimer(familyId, child?.Id, ct))
+                throw new ApiException(409, "active_timer_conflict");
+            var deletedAt = Now;
+            // Optional AI data is not family history. Remove the deleted scope's
+            // payloads synchronously; the emptied job row expires on its own.
+            var jobs = child is null
+                ? db.SleepAiJobs.Where(x => x.FamilyId == familyId && (x.ChildId == null || x.ChildId == familyId))
+                : db.SleepAiJobs.Where(x => x.FamilyId == familyId && x.ChildId == childId);
+            await jobs.ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.State, "cancelled").SetProperty(x => x.RequestJson, (string?)null)
+                .SetProperty(x => x.ResultJson, (string?)null).SetProperty(x => x.ErrorCode, (string?)null)
+                .SetProperty(x => x.LeaseId, (Guid?)null).SetProperty(x => x.LeaseUntil, (DateTimeOffset?)null)
+                .SetProperty(x => x.UpdatedAt, deletedAt), ct);
+            // Diagnostic copies outlive their job and carry no child scope. Without
+            // record-level provenance, erase every copy held for this family.
+            await db.SleepAiFailedOutputs.Where(x => x.FamilyId == familyId).ExecuteDeleteAsync(ct);
+            await db.SleepAiExchanges.Where(x => x.FamilyId == familyId).ExecuteDeleteAsync(ct);
+            if (child is null)
+            {
+                await db.FamilyRecords.Where(x => x.FamilyId == familyId).ExecuteDeleteAsync(ct);
+                // Notification events exist only for the original child's records.
+                await db.PushDeliveries.Where(delivery => db.FamilyNotificationEvents
+                    .Any(e => e.Id == delivery.EventId && e.FamilyId == familyId)).ExecuteDeleteAsync(ct);
+                await db.FamilyNotificationEvents.Where(x => x.FamilyId == familyId).ExecuteDeleteAsync(ct);
+                await db.NotificationSummaryBuckets.Where(x => x.FamilyId == familyId && (x.State == "pending" || x.State == "leased"))
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.State, "cancelled"), ct);
+                family.BabyName = DeletedChildName;
+                family.BabyBirthDate = null;
+                family.BabySex = "unspecified";
+                family.SleepStartId = null;
+                // The archive marker keeps every existing guard, the V2 routes and
+                // the previous API version rejecting writes to the removed profile.
+                family.PrimaryChildDeletedAt = deletedAt;
+                family.PrimaryChildArchivedAt = deletedAt;
+                family.PrimaryChildEpoch = Guid.NewGuid();
+                AdvanceChildRevision(family, null);
+            }
+            else
+            {
+                await db.FamilyChildRecords.Where(x => x.FamilyId == familyId && x.ChildId == childId).ExecuteDeleteAsync(ct);
+                db.FamilyChildren.Remove(child);
+                db.FamilyDeletedChildren.Add(new FamilyDeletedChildRow { FamilyId = familyId, ChildId = childId, DeletedAt = deletedAt });
+            }
+            var result = new FamilyChildDeletion(childId, deletedAt);
+            SaveReceipt(user, request.OperationId, familyId, grant.Id, "delete-child-v3", hash, result);
+            await db.SaveChangesAsync(ct);
+            return result;
         }, ct);
     }
 
@@ -243,8 +339,11 @@ public sealed partial class FamilyService
     private static Guid ChildEpoch(FamilyRow family, FamilyChildRow? child) =>
         child?.Epoch ?? family.PrimaryChildEpoch ?? family.Id;
 
+    // The deletion marker is authoritative on its own. The previous API build
+    // does not know it and could clear the archive time of a deleted original
+    // child during a rollback; every guard and the directory must still fence it.
     private static DateTimeOffset? ChildArchivedAt(FamilyRow family, FamilyChildRow? child) =>
-        child is null ? family.PrimaryChildArchivedAt : child.ArchivedAt;
+        child is null ? family.PrimaryChildArchivedAt ?? family.PrimaryChildDeletedAt : child.ArchivedAt;
 
     private static void RequireActiveChild(FamilyRow family, FamilyChildRow? child)
     {
@@ -259,7 +358,8 @@ public sealed partial class FamilyService
 
     private static FamilyChild DescribeChild(FamilyRow family, FamilyChildRow? child) => child is null
         ? new(family.Id, ChildEpoch(family, null), true, new(family.BabyName, family.BabyBirthDate ?? "", family.BabySex),
-            Convert.ToBase64String(family.ProfileVersion), Revision(family), family.PrimaryChildArchivedAt, SleepStartId(family, null))
+            Convert.ToBase64String(family.ProfileVersion), Revision(family), ChildArchivedAt(family, null), SleepStartId(family, null),
+            DeletedAt: family.PrimaryChildDeletedAt)
         : new(child.Id, child.Epoch, false, new(child.Name, child.BirthDate, child.Sex), Convert.ToBase64String(child.ProfileVersion),
             ChildRevision(family, child), child.ArchivedAt, SleepStartId(family, child));
 

@@ -49,11 +49,28 @@ public sealed class FamilySyncDiagnosticsTests
         Assert.Equal(9.5d, row["SqlCommandsMs"]);
         Assert.All(logs.Exceptions, Assert.Null);
         Assert.All(logs.Levels, level => Assert.Equal(LogLevel.Information, level));
-        Assert.All(row.Where(pair => pair.Key != "{OriginalFormat}" && pair.Key != "Operation"),
+        Assert.Equal("none", row["LookupReason"]);
+        Assert.All(row.Where(pair => pair.Key is not ("{OriginalFormat}" or "Operation" or "LookupReason")),
             pair => Assert.True(pair.Value is int or double, pair.Key));
         Assert.DoesNotContain("Request", string.Join(',', row.Keys));
         Assert.DoesNotContain("Id", string.Join(',', row.Keys));
         Assert.DoesNotContain("SqlText", string.Join(',', row.Keys));
+    }
+
+    [Theory]
+    [InlineData(FamilySyncOperation.Me, "family_open", "family_open")]
+    [InlineData(FamilySyncOperation.Me, null, "unknown")]
+    [InlineData(FamilySyncOperation.Me, "private@example.invalid", "unknown")]
+    [InlineData(FamilySyncOperation.Me, "manual,private@example.invalid", "unknown")]
+    [InlineData(FamilySyncOperation.RecordWrite, "manual", "none")]
+    public void IdentityLookupLogsOnlyFixedReasons(FamilySyncOperation operation, string? supplied, string expected)
+    {
+        var logs = new Logs();
+        var diagnostics = new FamilySyncDiagnostics(logs, TimeProvider.System);
+        diagnostics.Start(operation, supplied);
+        diagnostics.Complete(200);
+        Assert.Equal(expected, Assert.Single(logs.Events)["LookupReason"]);
+        Assert.DoesNotContain("private@example.invalid", logs.Text);
     }
 
     [Fact]

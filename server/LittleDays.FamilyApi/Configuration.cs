@@ -21,6 +21,8 @@ public sealed class FamilySettings
 public sealed class FamilyChildrenSettings
 {
     public bool AllowAdditionalChildren { get; set; }
+    // Permanent deletion is irreversible, so it stays off until explicitly enabled.
+    public bool AllowChildDeletion { get; set; }
     public int MaxChildren { get; set; } = 5;
 }
 

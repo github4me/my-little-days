@@ -14,6 +14,16 @@ internal static class FamilyChildEndpoints
         });
         api.MapGet("/capabilities", (FamilyService service) => service.ChildCapabilities())
             .WithName("GetFamilyChildrenCapabilities").WithSummary("Read multi-child availability");
+        // V3 callers always understand care schema 2, so no header negotiation applies here.
+        api.MapPost("/families", async (HttpContext context, CreateMultiChildFamilyRequest request, FamilyService service, CancellationToken ct) =>
+        {
+            var result = await service.CreateMultiChildFamily(PublicIdentityAdmission.Get(context), request, ct);
+            return Results.Json(result with { Primary = result.Primary with { Snapshot = result.Primary.Snapshot.ForCareSchema(2) } },
+                FamilyAvailability.SnapshotJson);
+        })
+            .RequireRateLimiting("sensitive").WithName("CreateFamilyWithChildren")
+            .WithSummary("Create a family from every reviewed child on the device")
+            .Produces<CreateMultiChildFamilyResult>();
         var children = api.MapGroup("/families/{familyId:guid}/children");
         children.MapGet("", (Guid familyId, HttpContext context, FamilyService service, CancellationToken ct) =>
             service.Children(PublicIdentityAdmission.Get(context), familyId, ct))
@@ -29,6 +39,10 @@ internal static class FamilyChildEndpoints
             FamilyService service, CancellationToken ct) =>
             service.ArchiveChild(PublicIdentityAdmission.Get(context), familyId, childId, request, ct))
             .RequireRateLimiting("sensitive").WithName("ArchiveFamilyChild").WithSummary("Archive or restore a child's records");
+        children.MapPost("/{childId:guid}/delete", (Guid familyId, Guid childId, HttpContext context, DeleteFamilyChildRequest request,
+            FamilyService service, CancellationToken ct) =>
+            service.DeleteChild(PublicIdentityAdmission.Get(context), familyId, childId, request, ct))
+            .RequireRateLimiting("sensitive").WithName("DeleteFamilyChild").WithSummary("Permanently delete a child and its records");
         children.MapGet("/{childId:guid}/snapshot", async (Guid familyId, Guid childId, HttpContext context, FamilyService service, CancellationToken ct) =>
             Conditional(context, await service.ConditionalChildSnapshot(PublicIdentityAdmission.Get(context), familyId, childId,
                 context.Request.Headers.IfNoneMatch.ToString(), ct)))

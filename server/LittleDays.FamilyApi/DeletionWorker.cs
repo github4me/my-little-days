@@ -48,6 +48,7 @@ public sealed class DeletionProcessor(PilotDatabase db, PilotConfiguration confi
                 await db.FamilyRecords.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
                 await db.FamilyChildRecords.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
                 await db.FamilyChildren.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
+                await db.FamilyDeletedChildren.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
                 await db.Invitations.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
                 await db.OwnershipTransfers.Where(x => x.FamilyId == family.Id).ExecuteDeleteAsync(ct);
                 // The closed family cannot create new receipts between batches.

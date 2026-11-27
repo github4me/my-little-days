@@ -1,5 +1,184 @@
 # Family-sharing API contract
 
+## Child-scoped family API
+
+The V3 child API uses the same admitted account, active family grant, recovery
+gate and server history as V2. It supports families with the V2 full-history
+schema. The primary child's ID and initial epoch are the family's immutable ID.
+Its data continues to live in the legacy profile and records. The epoch changes
+on archive and restore. V1 and V2 keep their original envelopes, receipt
+fingerprints and history.
+
+| Route | Contract |
+| --- | --- |
+| `GET /v3/capabilities` | Multi-child schema version `1`, creation switch and capacity. From the 26 November 2026 implementation it also reports `canDeleteChild` and `canImportChildren`. |
+| `POST /v3/families` | Creates one family from every child profile on the creator's device. Implemented 26 November 2026, not deployed. |
+| `GET /v3/families/{familyId}/children` | Active grant, original child and siblings. Each child has a profile, version, record revision, epoch and optional archive time. Active siblings also report the portrait version and whether they have reminder rules. `canArchivePrimary` advertises the owner's ability to archive and restore the original profile. |
+| `POST /v3/families/{familyId}/children` | Owner creates one child. An identical retry returns the same child. |
+| `GET /v3/families/{familyId}/children/{childId}/snapshot` | All live entry, care and extra records for the specified child. |
+| `GET /v3/families/{familyId}/children/{childId}/sleep-feed-snapshot` | Live feed and sleep entries for that child only. |
+| `GET /v3/families/{familyId}/children/{childId}/avatar` | One active child's portrait, bound to the requester, membership, history, child ID and epoch. The app fetches a sibling's portrait when its directory version changes. |
+| `POST /v3/families/{familyId}/children/{childId}/record-operations` | Envelope `{childId, childEpoch, operation}`. The nested operation uses the V2 fields and policy markers. The receipt echoes the requested child and epoch. |
+| `POST /v3/families/{familyId}/children/{childId}/profile` | Owner changes a profile using its current opaque `baseVersion`. |
+| `POST /v3/families/{familyId}/children/{childId}/archive` | Owner submits an explicit boolean `archived` and the current child epoch and profile version. |
+| `POST /v3/families/{familyId}/children/{childId}/delete` | Owner permanently deletes one child, hidden or not, with `{operationId, membershipId, historyId, childId, childEpoch, baseVersion}`. Returns `{childId, deletedAt}`. Implemented 26 November 2026, not deployed. |
+
+V3 write paths require matching child IDs in path and body when the body names
+a child. They verify family membership and history before acknowledging a
+receipt. Operation IDs bind to the original child and epoch through their
+request fingerprint. Existing V2 outbox items must still use V2 on retry.
+Both snapshot ETags bind to the grant, child, epoch and representation.
+Authorization runs before a possible 304. An archived child keeps readable
+history. With the staged `0017` API, an owner can archive any child, including
+the last active child. Archive is rejected while that child has an active timer. Archive and restore
+renew the epoch. A committed operation can still be acknowledged under the same
+grant. An uncommitted V3 old-epoch operation fails and cannot change records
+after restore. V2 keeps reading the original child and rejects newly submitted
+record or profile writes with `409 child_archived` while that profile is
+archived. V2 clients omit the epoch, so their original write rules resume after
+restore. They never target a different child.
+
+### Permanent child deletion (26 November 2026 implementation, not deployed)
+
+Only the family owner can delete a child, and only while
+`FamilyChildren__AllowChildDeletion=true`. The switch defaults to `false`, which
+returns `409 child_deletion_disabled`. `GET /v3/capabilities` and the directory
+advertise `canDeleteChild`; the directory value is true only for the owner. The
+app shows Remove only when the directory advertises it. Any other member
+receives `403 forbidden`. The request body is strict: it must contain exactly
+the six documented fields.
+
+The request names the child, its current epoch and its current profile version.
+A stale epoch returns `409 child_epoch_changed` and a stale profile version
+returns `412 profile_changed`. A visible child with a running timer returns
+`409 active_timer_conflict`. A hidden child can be deleted without restoring it.
+A family always keeps one child profile: deleting the only remaining child,
+hidden or shown, returns `409 last_child` and changes nothing. The deleted
+original child's placeholder does not count as a child. The app does not offer
+Remove for the last child. Added 27 November 2026.
+An identical retry returns the stored result, including after the child's rows
+are gone, so the receipt is checked before the child is resolved.
+
+Deletion happens in one family transaction and is not reversible:
+
+- **Additional child:** its records and its child row are deleted, and a
+  tombstone holding only the family ID, child ID and time is written. The
+  directory stops listing the child and reports its ID in `deletedChildIds`.
+  Later requests for that child return `404 child_not_found`. A deleted child
+  no longer counts toward `FamilyChildren__MaxChildren`. To keep the list every
+  member reads bounded, adding a child returns `409 child_limit` once a family
+  holds 50 tombstones.
+- **Original child:** all legacy records of the family are deleted and the
+  profile becomes the neutral default (`Baby`, no birth date, `unspecified`).
+  The name is never blank, because every released app and the server reject an
+  empty name. The entry stays in the directory with both `archivedAt` and
+  `deletedAt` set and a new epoch, because released apps require a primary
+  entry. It can never be restored: archive and restore return
+  `409 child_deleted`, as does a second deletion with a new operation ID, and
+  the directory stops advertising `canArchivePrimary`. V1 and V2 reads return
+  no records, and V2 writes keep returning `409 child_archived`. The original
+  child still occupies its slot. Pending notification summaries and stored
+  notification events for the family are removed.
+- **Both:** sleep AI jobs for that child scope are cancelled and their request
+  and result payloads are erased. Captured AI exchanges and failed outputs
+  carry no child scope, so every copy held for the family is deleted.
+  Operation receipts are retained. They hold IDs, versions and digests, not
+  record content.
+
+The deletion marker is authoritative on its own. Every guard also rejects a
+deleted original child whose archive time is missing, which is the state an
+older API build would leave if it restored that profile during a rollback.
+Records written through an older build in that window would remain stored, so
+do not roll the API back to a build that predates this change once any
+original child has been deleted.
+
+Apps erase their own copy only on positive evidence. The owner's phone waits
+for the confirmed response and a fresh directory. Every other member's phone
+erases the cached history and any unsent records for a child when a verified
+directory names it in `deletedChildIds` or marks the original child with
+`deletedAt`. A phone that is offline keeps its copy until it next syncs.
+Database backups keep deleted rows until their normal retention expires.
+Released apps that predate this change show a deleted additional child as
+gone and a deleted original child as a hidden child named Baby with no records.
+On 26 November 2026 the unmodified 0.2.14 (104) and 0.2.15 (107) app sources
+were run against these response shapes; the harness and results are in
+`work/child-delete-compat-20261126/`. No existing request, V1 or V2 response,
+receipt fingerprint or ETag scope changed, and with the switch off the only
+visible difference is `canDeleteChild: false` and `deletedChildIds: []`.
+
+Run `0019_FamilyChildDeletion.sql` before deploying the API. It adds one
+nullable column and one tombstone table and changes no existing row.
+
+### Creating a family from several children (26 November 2026 implementation, not deployed)
+
+A device can hold several personal child profiles. `POST /v3/families` creates
+one family from all of them in a single transaction, or creates nothing.
+
+- **Request** (strict JSON): `operationId`, `consentRevision` exactly
+  `family-sharing-multi-child-v1`, `primarySeed`, `additionalSeeds` as one to
+  nine `{localChildId, seed, archived}` items, and `declinePendingInvitations`.
+  Every seed has the single-child seed format. Only `primarySeed` may carry
+  invitee emails.
+- **Response:** `{primary, additionalChildren}`. `primary` is the result the
+  single-child route returns, always with care schema 2. `additionalChildren`
+  lists `{localChildId, childId, seedDigest}` in request order. Each digest is
+  the lowercase SHA-256 of that seed's JSON text exactly as sent.
+- **Which child is which:** the app sends its first visible child as
+  `primarySeed`. That child becomes the family's original child, which every
+  app version can read. Every other profile is an additional seed. A profile
+  hidden on the device is sent with `archived: true` and stays hidden for the
+  family. The device's original profile has no UUID, so when it is sent as an
+  additional seed it uses the fixed identifier
+  `00000000-0000-4000-8000-000000000001`.
+- **Errors:** `409 child_creation_disabled` while
+  `FamilyChildren__AllowAdditionalChildren=false`, `409 child_limit` when the
+  children exceed `FamilyChildren__MaxChildren`, `422 running_timers` when any
+  child has a running timer, `422 invalid_input` for a malformed request or
+  more than 32 MiB of seeds in total, plus the existing `already_in_family` and
+  `invitation_decline_consent_required`. An identical retry returns the same
+  family, child IDs and digests. Changing any seed or hidden flag under the
+  same operation ID returns `409 operation_reused`.
+- **Capability:** the app uses this route only when `GET /v3/capabilities`
+  reports `canImportChildren: true`. The service deployed on 19 November 2026
+  reports `canAddChild` but has no such route, so the new flag is how an app
+  tells the two apart.
+
+The app never uploads a child that was not reviewed. Review lists every child,
+including hidden ones, and the consent names how many profiles are uploaded.
+Before the request is sent, and again when a saved request is resumed after a
+restart, the app rebuilds every seed from storage and stops with
+`owner_source_changed` if any child, hidden flag or the set of children
+differs. It clears personal data only after the response acknowledges every
+child with the expected digest and a fresh authorized snapshot is installed.
+
+`POST /v2/families` is unchanged and is still used when the device holds
+exactly one child profile, whichever one that is. A device with no visible
+child cannot start a family until one is shown again.
+
+Joining a family still requires at most the original profile on the device,
+because joining replaces local data without uploading it. A device whose only
+profile was permanently removed has nothing to replace and may join.
+
+Closing a family purges all child records and deletion tombstones. Account deletion anonymizes shared
+attribution and retains records and tombstones for remaining members. The
+backend does not generate legacy record push events for additional children.
+When AI job capabilities report `childScopeVersion: 1`, schema 3 predictions
+may carry both `childId` and `childEpoch` alongside the family grant. Jobs
+reauthorize that pair at enqueue, claim, poll and publication. Unscoped legacy
+jobs address the original family profile. Widget and Watch usage remains bound
+to the original profile. Client adoption and native extensions are separate
+phases.
+
+Run `0015_FamilyChildren.sql` before deploying the new API. The default
+`FamilyChildren__AllowAdditionalChildren=false` blocks new children and new
+multi-child imports while preserving reads, existing record sync and retries.
+`FamilyChildren__MaxChildren` defaults to `5` including the primary and archived
+children. The accepted range is `2` to `10`.
+
+The staged primary-archive API also requires DbUp `0017_PrimaryChildArchive.sql`.
+Its two nullable columns store the original profile's lifecycle state without
+rewriting existing records or moving them into the additional-child table.
+
 Current full-history schema is version 2, with shared extras schema version 1. Transport is authenticated HTTPS JSON with camel-case names. See [server configuration](../server/README.md#configuration-and-admission), [Azure setup](AZURE-FAMILY-SETUP.md) and [shared extras](FAMILY-EXTRAS.md). Version-1 bottle-only families remain separate; their original scope is documented in the [pilot contract](FAMILY-PILOT-CONTRACT.md).
 
 ## Full-history endpoints
@@ -230,6 +409,8 @@ Full clients use these authenticated v1 routes:
 | `POST /v1/families/{familyId}/ownership-transfer/{transferId}/accept` or `/cancel` | Nominee accepts/owner cancels |
 | `POST /v1/families/{familyId}/close` | Sole owner closes and schedules purge |
 | `POST /v1/account/delete` | Durable account deletion with device secret receipt |
+
+A returning client with a recognized account and a matching full family cache verifies access through the protected family snapshot. A matching conditional response also verifies access. The client uses `/v1/me` for account discovery, explicit account refresh, lifecycle confirmation and recovery when the grant or history changes. Its optional `X-LittleDays-Identity-Reason` header labels the existing timing log.
 
 Grant-scoped mutations carry operationId/membershipId/historyId. Removal also carries targetMembershipId. Accept/decline have no prior grant and take an operation ID. Invitation creation adds email; nomination adds userId. See [Contracts.cs](../server/LittleDays.FamilyApi/Contracts.cs) for exact DTOs. Invitations last 30 days and appear in the app; there is no email dispatch, share-token URL or baby-data preview before acceptance.
 

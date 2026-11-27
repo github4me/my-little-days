@@ -21,6 +21,15 @@ public sealed class FamilyChildRecordRow : FamilyRecordRow
     public Guid ChildId { get; set; }
 }
 
+// An opaque marker for a permanently deleted additional child. It never stores
+// a profile, record content or the account that requested the deletion.
+public sealed class FamilyDeletedChildRow
+{
+    public Guid FamilyId { get; set; }
+    public Guid ChildId { get; set; }
+    public DateTimeOffset DeletedAt { get; set; }
+}
+
 public sealed partial class PilotDatabase
 {
     private static void ConfigureFamilyChildren(ModelBuilder model)
@@ -48,6 +57,12 @@ public sealed partial class PilotDatabase
             record.Property(x => x.ConflictPreviousJson).HasMaxLength(1024);
             record.HasOne<FamilyChildRow>().WithMany()
                 .HasForeignKey(x => new { x.FamilyId, x.ChildId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<FamilyDeletedChildRow>(deleted =>
+        {
+            deleted.ToTable("FamilyDeletedChildren");
+            deleted.HasKey(x => new { x.FamilyId, x.ChildId });
+            deleted.HasOne<FamilyRow>().WithMany().HasForeignKey(x => x.FamilyId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

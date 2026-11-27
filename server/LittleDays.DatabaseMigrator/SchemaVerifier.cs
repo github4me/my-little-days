@@ -19,7 +19,8 @@ internal static class SchemaVerifier
         "0009_ConflictReplacementAudit.sql", "0010_DurableSleepAiJobs.sql",
         "0011_SleepAiFailedOutputDiagnostics.sql", "0012_SleepAiAutomaticFailedOutputCapture.sql",
         "0013_SleepAiFailureFields.sql", "0014_SleepAiExchangeCapture.sql", "0015_FamilyChildren.sql",
-        "0016_SleepStartControl.sql", "0017_PrimaryChildArchive.sql", "0018_SleepAiChildScope.sql"
+        "0016_SleepStartControl.sql", "0017_PrimaryChildArchive.sql", "0018_SleepAiChildScope.sql",
+        "0019_FamilyChildDeletion.sql"
     ];
 
     internal static int Version(IEnumerable<string> applied) => applied
@@ -68,6 +69,13 @@ internal static class SchemaVerifier
         {
             expected[("SleepAiJobs", "ChildId")] = new(36, 16, Nullable: true);
             expected[("SleepAiJobs", "ChildEpoch")] = new(36, 16, Nullable: true);
+        }
+        if (version >= 19)
+        {
+            expected[("Families", "PrimaryChildDeletedAt")] = new(43, 10, 34, 7, true);
+            foreach (var name in new[] { "FamilyId", "ChildId" })
+                expected[("FamilyDeletedChildren", name)] = new(36, 16);
+            expected[("FamilyDeletedChildren", "DeletedAt")] = new(43, 10, 34, 7);
         }
         if (legacyStage >= 3)
         {
@@ -350,6 +358,8 @@ internal static class SchemaVerifier
                 new("FamilyChildRecords", "IX_FamilyChildRecords_ConflictReplacedBy", ["ConflictReplacedBy"], Filter: "ConflictReplacedBy IS NOT NULL"),
                 new("FamilyChildRecords", "IX_FamilyChildRecords_ConflictPreviousEditedBy", ["ConflictPreviousEditedBy"], Filter: "ConflictPreviousEditedBy IS NOT NULL")
             ]);
+        if (version >= 19)
+            indexes.Add(new("FamilyDeletedChildren", "PK_FamilyDeletedChildren", ["FamilyId", "ChildId"], true, Primary: true));
         return indexes;
     }
 
@@ -408,7 +418,7 @@ internal static class SchemaVerifier
 
     private static void VerifyForeignKeys(Func<IDbCommand> factory, HashSet<string> tables)
     {
-        var expected = new[] { "Feeds", "Invitations", "Memberships", "Operations", "OwnershipTransfers", "FamilyRecords", "FamilyOperationCounts", "FamilyChildren" }
+        var expected = new[] { "Feeds", "Invitations", "Memberships", "Operations", "OwnershipTransfers", "FamilyRecords", "FamilyOperationCounts", "FamilyChildren", "FamilyDeletedChildren" }
             .Where(tables.Contains).ToDictionary(table => (table, $"FK_{table}_Families_FamilyId", 1),
                 _ => ("Families", "FamilyId", "Id"));
         if (tables.Contains("FamilyChildRecords"))
@@ -530,6 +540,8 @@ internal static class SchemaVerifier
                     AND ChildId <> '00000000-0000-0000-0000-000000000000'
                     AND ChildEpoch <> '00000000-0000-0000-0000-000000000000')
                 """;
+        if (version >= 19)
+            expected["FamilyDeletedChildren.CK_FamilyDeletedChildren_ChildId"] = "ChildId <> FamilyId";
         using var command = factory();
         command.CommandText = """
             SELECT t.name, cc.name, cc.definition, cc.is_disabled, cc.is_not_trusted, cc.is_not_for_replication

@@ -16,6 +16,9 @@ public static class FamilyAvailability
     // explicit lifecycle purge in small batches instead of one long lock/log span.
     public const int OperationCleanupBatchSize = 1000;
     public const int MaxClosuresPerDay = 3;
+    // Every member reads the deleted-child markers with the child directory.
+    // Stop adding children once a family has accumulated this many removals.
+    public const int MaxDeletedChildren = 50;
     public const long SnapshotMetadataReserve = 2L * 1024 * 1024;
     public const int RecordEnvelopeReserve = 256;
 

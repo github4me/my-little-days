@@ -5123,3 +5123,175 @@ Preparation is not deployment or review submission. Local operation receipts in
 `work/ai-perf-release-20261112/` record exact source, tests and subsequent outcomes.
 Physical-device acceptance and production latency gains remain unverified until
 demonstrated; do not substitute generic health or local tests for those checks.
+
+## Multi-child backend in production, 19 November 2026
+
+[Deployment run 42](https://github.com/github4me/my-little-days/actions/runs/44456277771)
+used commit `1d68acaeb5c8767d65b1da5f07161aaa22287337` on
+`feature/family-invitations`, with `database_bootstrapped=true` and
+`adopt_ef=false`. Both production GitHub environments allow only the trusted
+branch. Required reviewers and wait timers were off. The existing OIDC
+environments and Azure App Service settings were preserved. App Service
+readback before deployment confirmed no overrides for
+`FamilyChildren__AllowAdditionalChildren` or `SleepAi__ChildScopesEnabled`,
+so both use the disabled defaults.
+
+CI passed the TypeScript and browser job, 959 API tests and 160 migrator
+tests. Production DbUp found only `0017_PrimaryChildArchive.sql` and
+`0018_SleepAiChildScope.sql` pending. It applied both, verified the catalog,
+reported `Pending database scripts: 0` and removed its temporary SQL
+firewall rule.
+
+App Service OneDeploy `3f76fff3-725e-4603-95e9-4bc43f453407` was complete and
+active. It used API artifact `14497931739`, ZIP SHA-256
+`a4bf53aeeaa6d1d4b6d3b580023fd4f529bb3a9cc5fbd7e2c3874f8a1d9c790d`.
+At 15:15:43 AEDT both production health endpoints returned HTTP 200. Anonymous
+legacy session and V2 snapshot requests, the V3 child capabilities route, and
+V2 AI capabilities returned HTTP 401 with Bearer and no-store. The initial
+deployment left both rollout flags disabled.
+
+Later that day, after internal TestFlight build 0.2.15 (106) finished Apple processing, both capabilities were enabled in one save in Azure
+Portal → `reticle.com.au` → `my-little-days-pilot-rg` →
+`little-days-api-522fpstfbtds2` → **Settings → Environment variables → App settings**.
+The saved and refreshed values were `FamilyChildren__AllowAdditionalChildren=true`
+and `SleepAi__ChildScopesEnabled=true`. Both settings apply to production.
+After the save, production liveness and readiness returned HTTP 200, and
+anonymous requests to legacy session, V3 child capabilities and V2 AI
+capabilities returned HTTP 401 with Bearer and no-store. Verify signed-in
+capabilities and two-device sync in a dedicated test family before App Review.
+
+## Child deletion planned rollout 2026-11-26
+
+**Implemented and tested locally only. Nothing was committed, pushed, deployed,
+uploaded to Apple or changed in Azure in this task.** The contract is in
+[the API contract](FAMILY-API-CONTRACT.md#permanent-child-deletion-26-november-2026-implementation-not-deployed).
+
+What exists locally on 26 November 2026:
+
+- **Backend:** owner-only `POST /v3/families/{familyId}/children/{childId}/delete`,
+  DbUp `0019_FamilyChildDeletion.sql` and the switch
+  `FamilyChildren__AllowChildDeletion`, default `false`. Also
+  `POST /v3/families`, which creates one family from every child profile on
+  the creator's device and is governed by the existing
+  `FamilyChildren__AllowAdditionalChildren`. The full server suite passed
+  against a disposable local SQL Server: 975 API tests and 161 migrator tests,
+  none skipped. Evidence is in `work/child-delete-backend-20261126/` and
+  `work/multi-child-create-backend-20261126/`.
+- **App:** Remove for private children and, for the family admin, for shared
+  children including hidden ones. Family setup now reviews and uploads every
+  child profile on the device, which fixes the reported case of a user with two
+  offline children who could not create a family. `npm run verify` passed with
+  1,432 checks, and the personal browser flow removed a hidden child and the
+  last original child.
+- **Last child, added 27 November 2026:** a family always keeps one child
+  profile. The service refuses to delete the only remaining child, hidden or
+  shown, with `409 last_child`, and the app does not offer Remove for it. No
+  new setting or manual step is needed. Private, offline profiles are not
+  affected.
+- **Old versions:** the unmodified 0.2.14 (104) and 0.2.15 (107) sources were
+  run against the new response shapes. All four scenarios passed. Evidence and
+  the runner are in `work/child-delete-compat-20261126/`.
+- **Device:** development build 0.2.15 (107.1) was installed on the USB iPhone 11
+  before the family part was written. It contains private-child removal only.
+  No signed-in family deletion has been tried on a device.
+- **Also in the working tree:** the 16 November sync-diagnostics change in
+  `FamilySyncDiagnostics.cs` is newer than deployed commit `1d68aca` and would
+  ship with the next backend deployment from this tree.
+
+Manual steps for a future release, in this order. None is authorized by this
+entry; each needs its own request.
+
+1. **Publish the source.** Commit and push through the GitHub plugin to
+   `feature/family-invitations`, the recorded trusted branch. The local checkout
+   is behind that branch and holds work that is not on GitHub, so reconcile it
+   first and record the release SHA. Expected result: Family sharing CI passes
+   on that SHA, including the SQL-backed tests.
+2. **Deploy database then API.** GitHub → `github4me/my-little-days` → Actions →
+   **Deploy family API and database** → Run workflow on
+   `feature/family-invitations` with `database_bootstrapped=true` and
+   `adopt_ef=false`. Expected result: validate, verify, migrate and deploy
+   succeed; DbUp reports only `0019_FamilyChildDeletion.sql` pending, applies
+   it, verifies the catalog and reports `Pending database scripts: 0`.
+   The script adds one nullable column and one table and alters nothing that
+   exists, so the previous API keeps working while the new one starts.
+   The same deployment adds `POST /v3/families`. It needs no new setting:
+   it follows `FamilyChildren__AllowAdditionalChildren`, recorded as `true`
+   on 19 November 2026. Read that value back instead of assuming it. With it
+   `true`, `GET /v3/capabilities` reports `canImportChildren: true`. Check that
+   a family can hold as many children as you intend:
+   `FamilyChildren__MaxChildren` defaults to `5` including hidden ones.
+3. **Verify with deletion still off.** Azure Portal → `reticle.com.au` →
+   `my-little-days-pilot-rg` → `little-days-api-522fpstfbtds2` → Settings →
+   Environment variables → App settings. Expected result: there is no
+   `FamilyChildren__AllowChildDeletion` entry, so the default `false` applies.
+   Liveness and readiness return 200. A signed-in phone on the current public
+   version still reads, writes and syncs, and the child list still loads on
+   0.2.15. A health response alone does not prove this.
+4. **Release the app.** Build locally from a frozen source with a version above
+   the live public one, upload through Apple tooling and confirm processing and
+   tester availability. Do this before step 5 so the admin has an app that can
+   show the confirmation.
+5. **Enable deletion.** Same App settings page as step 3. Add
+   `FamilyChildren__AllowChildDeletion` with value `true`, apply and confirm the
+   restart. Expected result: an owner's child directory reports
+   `canDeleteChild: true`; a non-owner's reports `false`. Verify in a dedicated
+   test family, never a real one: delete a hidden sibling, an active sibling
+   and the original child, then confirm a second member's phone loses each one
+   on its next sync. With a disposable test account, also create a family from
+   a phone that holds two visible children and one hidden child, and confirm
+   all three arrive, the hidden one stays hidden, and the admin can delete an
+   uploaded child.
+6. **Recovery.** To stop new deletions, set the value to `false` or remove it.
+   Existing deletions cannot be undone, and Azure SQL backups keep deleted rows
+   until their retention expires. Do not restore a backup to recover a child
+   without the reconciliation steps in the security review. Do not roll the API
+   back to a build older than this change after any original child has been
+   deleted: the older build could reopen that profile.
+
+Members who stay on an older app keep working. They see a deleted sibling
+disappear and a deleted original child as a hidden profile named Baby with no
+records. A member on 0.2.14 or earlier, which shows only the original child,
+sees an empty profile and cannot record until they update.
+
+### Backend release candidate, 27 November 2026
+
+Prepared on 27 November 2026 at the owner's request. Nothing was published to
+GitHub, deployed or changed in Azure at this checkpoint.
+
+- **Base:** `1d68acaeb5c8767d65b1da5f07161aaa22287337`, which is both the
+  production commit and the tip of `feature/family-invitations` on GitHub,
+  rechecked with a fetch on 27 November 2026.
+- **Clean copy:** the release was assembled in the detached worktree
+  `work/child-deletion-release-20261127`, so no other local change can be
+  published with it.
+- **Scope:** 17 server files and two documents.
+  - API: `Configuration.cs`, `DeletionWorker.cs`, `FamilyAvailability.cs`,
+    `FamilyChildContracts.cs`, `FamilyChildDatabase.cs`,
+    `FamilyChildEndpoints.cs`, `FamilyChildService.cs`,
+    `FamilyService.SleepAi.cs`, `FamilySyncDiagnostics.cs`,
+    `FullFamilyService.cs`, `PilotDatabase.cs` and `appsettings.json`.
+  - Database: `0019_FamilyChildDeletion.sql` and `SchemaVerifier.cs`.
+  - Tests: `FamilyChildrenSqlTests.cs`, `FamilySyncDiagnosticsTests.cs` and
+    `FamilyChildrenMigrationTests.cs`.
+  - Documents: the child-scoped API section and the `/v1/me` identity-reason
+    paragraph of `FAMILY-API-CONTRACT.md`, and these runbook sections.
+  - Left out: all app source, the two Sleep AI `.http` samples and the rest of
+    the local runbook.
+- **Effect when deployed:** DbUp applies only `0019_FamilyChildDeletion.sql`.
+  `POST /v3/families` becomes available because
+  `FamilyChildren__AllowAdditionalChildren` is `true`. Deletion stays off until
+  `FamilyChildren__AllowChildDeletion=true` is added. The sync timing log gains
+  an `identity_reason` label limited to a fixed list of values, with no IDs.
+- **Verified on the clean copy:** the full server suite ran in Docker against a
+  disposable SQL Server, and 975 API tests and 161 migrator tests passed with
+  none skipped. The container and network were removed afterwards. CI's two
+  Node infrastructure tests passed 7 of 7. PowerShell is not installed on this
+  Mac, so `github-database.Tests.ps1` was not run; the infrastructure files it
+  checks are unchanged from `1d68aca`. The unmodified 0.2.14 (104) and 0.2.15
+  (107) app sources passed all four scenarios of
+  `work/child-delete-compat-20261126/run.sh`. Released 0.2.15 does not call
+  `GET /v3/capabilities`, so the new capability fields cannot affect it. The
+  app source is identical to `1d68aca`, which passed CI in deployment run 42.
+- **Still to do, each with its own approval:** publish through the GitHub
+  plugin and record the SHA, CI on that SHA, steps 2 and 3 above, the 0.2.16
+  app release, enabling deletion, and the signed-in test-family checks.

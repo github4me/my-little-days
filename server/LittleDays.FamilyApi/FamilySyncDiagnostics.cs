@@ -12,7 +12,7 @@ public enum FamilySyncPhase
     GlobalLock, FamilyLock, Transaction, Serialize
 }
 
-// Request-scoped numeric observations only. No account/family/request IDs, route
+// Request-scoped timings and a fixed lookup category. No account/family/request IDs, route
 // values, payloads, SQL text/parameters, tokens or exception messages are retained.
 // Phases overlap: SQL includes lock commands and reader-open time, not subsequent
 // row materialization. Transaction includes locks, SQL and bounded serialization.
@@ -27,10 +27,11 @@ public sealed class FamilySyncDiagnostics(ILogger<FamilySyncDiagnostics> logger,
     private readonly TimeProvider time = clock;
     private long started;
     private FamilySyncOperation operation;
+    private string identityReason = "none";
     private bool active;
     private bool completed;
 
-    public void Start(FamilySyncOperation value)
+    public void Start(FamilySyncOperation value, string? lookupReason = null)
     {
         try
         {
@@ -40,6 +41,11 @@ public sealed class FamilySyncDiagnostics(ILogger<FamilySyncDiagnostics> logger,
                 if (active || completed) return;
                 started = time.GetTimestamp();
                 operation = value;
+                identityReason = value != FamilySyncOperation.Me ? "none" : lookupReason switch
+                {
+                    "sign_in" or "startup" or "foreground" or "poll" or "family_open" or "manual" or "lifecycle" or "recovery" => lookupReason,
+                    _ => "unknown"
+                };
                 active = true;
             }
         }
@@ -112,11 +118,11 @@ public sealed class FamilySyncDiagnostics(ILogger<FamilySyncDiagnostics> logger,
                     "global_lock_ms {GlobalLockMs} global_lock_count {GlobalLockCount} " +
                     "family_lock_ms {FamilyLockMs} family_lock_count {FamilyLockCount} " +
                     "transaction_ms {TransactionMs} transaction_count {TransactionCount} " +
-                    "serialize_ms {SerializeMs} serialize_count {SerializeCount}",
+                    "serialize_ms {SerializeMs} serialize_count {SerializeCount} identity_reason {LookupReason}",
                     operation, statusCode, Elapsed(),
                     milliseconds[0], counts[0], milliseconds[1], counts[1], milliseconds[2], counts[2],
                     milliseconds[3], counts[3], milliseconds[4], counts[4], milliseconds[5], counts[5],
-                    milliseconds[6], counts[6], milliseconds[7], counts[7]);
+                    milliseconds[6], counts[6], milliseconds[7], counts[7], identityReason);
             }
         }
         catch { /* Diagnostics must not change an API outcome. */ }
@@ -144,7 +150,10 @@ public static class FamilySyncDiagnosticEndpoints
         var metadata = context.GetEndpoint()?.Metadata.GetMetadata<FamilySyncOperationMetadata>();
         if (metadata is null) { await next(context); return; }
         var diagnostics = context.RequestServices.GetRequiredService<FamilySyncDiagnostics>();
-        diagnostics.Start(metadata.Operation);
+        var lookupReason = metadata.Operation == FamilySyncOperation.Me &&
+            context.Request.Headers.TryGetValue("X-LittleDays-Identity-Reason", out var reasons) && reasons.Count == 1
+            ? reasons[0] : null;
+        diagnostics.Start(metadata.Operation, lookupReason);
         context.Response.OnStarting(() => { diagnostics.WriteHeaders(context.Response); return Task.CompletedTask; });
         try { await next(context); }
         finally { diagnostics.Complete(context.Response.StatusCode); }
