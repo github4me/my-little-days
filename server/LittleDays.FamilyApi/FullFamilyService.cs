@@ -216,10 +216,96 @@ public sealed partial class FamilyService
         await ExpireInvitations(family, ct);
         // The capability is current host configuration, not part of a family's
         // data revision. A gate change must invalidate a cached enabled result.
-        var etag = $"\"v2-extras1-care{careSchemaVersion}-watch{(config.Family.EnforceSingleActiveTimers ? 1 : 0)}-cross-timer1-replace1-collab2-sleep-control1-children1:{config.Family.HistoryId:D}:{Revision(family)}:{grant.Id:D}\"";
+        var etag = FullSnapshotETag(family, grant, careSchemaVersion);
         if (ifNoneMatch == etag) return new ConditionalSnapshot<FullFamilySnapshot>(etag, null);
-        return new ConditionalSnapshot<FullFamilySnapshot>(etag, (await FullSnapshotData(family, grant, ct, expire: false)).ForCareSchema(careSchemaVersion));
+        // Read the cursor BEFORE the records: anything committed later is delivered
+        // again by the next change set, never skipped.
+        var cursor = await ChangeCursor(ct);
+        return new ConditionalSnapshot<FullFamilySnapshot>(etag, (await FullSnapshotData(family, grant, ct, expire: false)).ForCareSchema(careSchemaVersion),
+            cursor.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }, ct);
+
+    private string FullSnapshotETag(FamilyRow family, MembershipRow grant, int careSchemaVersion) =>
+        $"\"v2-extras1-care{careSchemaVersion}-watch{(config.Family.EnforceSingleActiveTimers ? 1 : 0)}-cross-timer1-replace1-collab2-sleep-control1-children1:{config.Family.HistoryId:D}:{Revision(family)}:{grant.Id:D}\"";
+
+    // Every rowversion at or below this value is committed, in any table and by
+    // any writer, so "Version > cursor" can never skip a slower transaction.
+    // It may be lower than strictly necessary; that only repeats a record.
+    private async Task<long> ChangeCursor(CancellationToken ct) =>
+        await db.Database.SqlQuery<long>($"SELECT CONVERT(bigint, MIN_ACTIVE_ROWVERSION()) - 1 AS Value").SingleAsync(ct);
+
+    private const int MaxChangedRecords = 256;
+    private const int MaxDeletedRecordIds = 2000;
+    private sealed record RecordKey(string Collection, string Id, byte[] Version, bool Deleted);
+
+    /// <summary>
+    /// The incremental form of <see cref="ConditionalFullSnapshot"/> for care schema 2
+    /// clients. Authorization, lifecycle barriers, invitation expiry and the ETag are
+    /// identical; only the record lists are limited to rows changed after the cursor.
+    /// </summary>
+    public Task<ConditionalSnapshot<FamilyChangeSet>> ConditionalFamilyChanges(PilotIdentity user, Guid familyId,
+        string? after, string? ifNoneMatch, CancellationToken ct) => FamilyTransaction(familyId, async () =>
+    {
+        if (after is not { Length: >= 1 and <= 19 } || !after.All(char.IsAsciiDigit) ||
+            !long.TryParse(after, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var from))
+            throw new ApiException(422, "invalid_input");
+        var grant = await RequireGrant(user, familyId, null, ct);
+        var family = await Family(familyId, ct);
+        RequireFullFamily(family);
+        await ExpireInvitations(family, ct);
+        var etag = FullSnapshotETag(family, grant, 2);
+        if (ifNoneMatch == etag) return new ConditionalSnapshot<FamilyChangeSet>(etag, null);
+        var cursor = await ChangeCursor(ct);
+        var text = cursor.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        FamilyChangeSet Reset() => new(1, text, true, null, [], [], [], 0, "");
+        // A cursor from another database or a restore cannot be continued.
+        if (from > cursor) return new ConditionalSnapshot<FamilyChangeSet>(etag, Reset());
+        // Keys only: no record body is loaded to describe the complete live set.
+        var keys = await db.FamilyRecords.Where(x => x.FamilyId == familyId)
+            .Select(x => new RecordKey(x.Collection, x.Id, x.Version, x.Deleted)).ToArrayAsync(ct);
+        var changed = keys.Where(x => (long)System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(x.Version) > from).ToArray();
+        if (changed.Count(x => !x.Deleted) > MaxChangedRecords || changed.Count(x => x.Deleted) > MaxDeletedRecordIds)
+            return new ConditionalSnapshot<FamilyChangeSet>(etag, Reset());
+        await CheckMemberSnapshotCapacity(family.Id, ct);
+        var rows = changed.Any(x => !x.Deleted)
+            ? await db.FamilyRecords.FromSqlInterpolated($"""
+                SELECT * FROM dbo.FamilyRecords
+                WHERE FamilyId = {familyId} AND Deleted = 0 AND Version > CONVERT(binary(8), {from})
+                """).AsNoTracking().ToArrayAsync(ct)
+            : [];
+        string[] Deleted(string collection) => changed.Where(x => x.Deleted && x.Collection == collection)
+            .Select(x => x.Id).Order(StringComparer.Ordinal).ToArray();
+        var live = keys.Where(x => !x.Deleted).ToArray();
+        var changes = new FamilyChangeSet(1, text, false, await BuildFullSnapshot(family, grant, rows, ct),
+            Deleted("entry"), Deleted("care"), Deleted("extra"), live.Length,
+            RecordDigest(live.Select(x => (x.Collection, x.Id, Convert.ToBase64String(x.Version)))));
+        return new ConditionalSnapshot<FamilyChangeSet>(etag, FamilyAvailability.RequireResponseBudget(changes, diagnostics));
+    }, ct);
+
+    /// <summary>
+    /// Order-independent fingerprint of every live record's collection, ID and
+    /// version. It detects a client copy that differs from the server (a missed
+    /// change, a hard-deleted row); it is not a security control. The app computes
+    /// the same value in src/family/familyChanges.ts.
+    /// </summary>
+    public static string RecordDigest(IEnumerable<(string Collection, string Id, string Version)> records)
+    {
+        uint first = 0, second = 0;
+        foreach (var (collection, id, version) in records)
+        {
+            uint a = 2166136261, b = 0x9747b28c;
+            foreach (var part in new[] { collection, "\n", id, "\n", version })
+                foreach (var unit in part)
+                {
+                    a = unchecked((a ^ unit) * 16777619);
+                    b = unchecked((b ^ unit) * 0x01000193 + 0x9e3779b9);
+                }
+            first = unchecked(first + a);
+            second = unchecked(second + b);
+        }
+        return first.ToString("x8", System.Globalization.CultureInfo.InvariantCulture) +
+            second.ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     private sealed record RecordConflictReceipt(string BaseVersion, string CurrentVersion,
         Guid? ReplacesOperationId, string? TimerCompletion);
@@ -448,13 +534,21 @@ public sealed partial class FamilyService
         if (expire) await ExpireInvitations(family, ct);
         await CheckRecordBudget(family.Id, null, null, ct);
         await CheckMemberSnapshotCapacity(family.Id, ct);
+        var records = await db.FamilyRecords.Where(x => x.FamilyId == family.Id && !x.Deleted).ToArrayAsync(ct);
+        return FamilyAvailability.RequireResponseBudget(await BuildFullSnapshot(family, grant, records, ct), diagnostics);
+    }
+
+    // One definition of the snapshot envelope for both the complete read and the
+    // change set, so the two can never describe a family differently.
+    private async Task<FullFamilySnapshot> BuildFullSnapshot(FamilyRow family, MembershipRow grant, FamilyRecordRow[] records,
+        CancellationToken ct)
+    {
         var members = await db.Memberships.Where(x => x.FamilyId == family.Id && (x.Active || grant.Role == "owner")).OrderBy(x => x.GrantedAt).ToArrayAsync(ct);
         var invitations = grant.Role == "owner"
             ? await db.Invitations.Where(x => x.FamilyId == family.Id).OrderBy(x => x.Status == "pending" ? 0 : 1).ThenByDescending(x => x.CreatedAt).Take(100).ToArrayAsync(ct)
             : [];
-        var records = await db.FamilyRecords.Where(x => x.FamilyId == family.Id && !x.Deleted).ToArrayAsync(ct);
         var transfer = await db.OwnershipTransfers.SingleOrDefaultAsync(x => x.FamilyId == family.Id && x.Status == "pending", ct);
-        var snapshot = new FullFamilySnapshot(2, new(family.BabyName, family.BabyBirthDate ?? "", family.BabySex),
+        return new FullFamilySnapshot(2, new(family.BabyName, family.BabyBirthDate ?? "", family.BabySex),
             records.Where(x => x.Collection == "entry").OrderBy(x => x.Id, StringComparer.Ordinal)
                 .Select(x => new SharedEntry(ReadRecord(x), Convert.ToBase64String(x.Version), x.RecordedBy, x.LastEditedBy,
                     x.TimerEndedBy, ReadReplacement(x))).ToArray(),
@@ -467,7 +561,6 @@ public sealed partial class FamilyService
             config.Family.EnforceSingleActiveTimers, CrossMemberTimerCompletionEnabled: true,
             ConflictReplacementEnabled: true, CollaborativeEditingEnabled: true, SleepStartId: SleepStartId(family, null),
             ChildDirectorySchemaVersion: 1);
-        return FamilyAvailability.RequireResponseBudget(snapshot, diagnostics);
     }
 
     private sealed class RecordUsage

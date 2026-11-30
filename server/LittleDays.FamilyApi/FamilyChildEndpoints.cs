@@ -7,9 +7,7 @@ internal static class FamilyChildEndpoints
         var api = app.MapGroup("/v3").RequireAuthorization();
         api.AddEndpointFilter(async (context, next) =>
         {
-            var admission = context.HttpContext.RequestServices.GetRequiredService<IPublicIdentityAdmission>();
-            PublicIdentityAdmission.Set(context.HttpContext,
-                await admission.AdmitAsync(context.HttpContext.User, context.HttpContext.RequestAborted));
+            await PublicIdentityAdmission.AdmitRequestAsync(context.HttpContext);
             return await next(context);
         });
         api.MapGet("/capabilities", (FamilyService service) => service.ChildCapabilities())
@@ -27,6 +25,7 @@ internal static class FamilyChildEndpoints
         var children = api.MapGroup("/families/{familyId:guid}/children");
         children.MapGet("", (Guid familyId, HttpContext context, FamilyService service, CancellationToken ct) =>
             service.Children(PublicIdentityAdmission.Get(context), familyId, ct))
+            .WithMetadata(AdmissionReadCache.Allowed)
             .WithName("GetFamilyChildren").WithSummary("Read the family child directory");
         children.MapPost("", (Guid familyId, HttpContext context, CreateFamilyChildRequest request, FamilyService service, CancellationToken ct) =>
             service.CreateChild(PublicIdentityAdmission.Get(context), familyId, request, ct))
@@ -46,12 +45,14 @@ internal static class FamilyChildEndpoints
         children.MapGet("/{childId:guid}/snapshot", async (Guid familyId, Guid childId, HttpContext context, FamilyService service, CancellationToken ct) =>
             Conditional(context, await service.ConditionalChildSnapshot(PublicIdentityAdmission.Get(context), familyId, childId,
                 context.Request.Headers.IfNoneMatch.ToString(), ct)))
+            .WithMetadata(AdmissionReadCache.Allowed)
             .WithFamilySyncDiagnostics(FamilySyncOperation.FullSnapshot)
             .WithName("GetFamilyChildSnapshot").WithSummary("Read all records for one child")
             .Produces<FamilyChildSnapshot>().Produces(StatusCodes.Status304NotModified);
         children.MapGet("/{childId:guid}/sleep-feed-snapshot", async (Guid familyId, Guid childId, HttpContext context, FamilyService service, CancellationToken ct) =>
             Conditional(context, await service.ConditionalChildSleepFeed(PublicIdentityAdmission.Get(context), familyId, childId,
                 context.Request.Headers.IfNoneMatch.ToString(), ct)))
+            .WithMetadata(AdmissionReadCache.Allowed)
             .WithFamilySyncDiagnostics(FamilySyncOperation.SleepFeedSnapshot)
             .WithName("GetFamilyChildSleepFeedSnapshot").WithSummary("Read sleep and feeding records for one child")
             .Produces<FamilyChildSleepFeedSnapshot>().Produces(StatusCodes.Status304NotModified);

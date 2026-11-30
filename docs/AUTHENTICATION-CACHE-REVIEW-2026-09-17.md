@@ -2,6 +2,8 @@
 
 Date: 17 September 2026. Scope: API application-token caching and mobile recognition of Microsoft sign-in before SQL-backed account/family checks. This review does not authorize infrastructure changes or establish a production deployment.
 
+> Later change, 30 November 2026: the owner approved one bounded exception to "never cache user authorization results". Seven polling snapshot reads may reuse a successful directory admission for up to 60 seconds. SQL account and family checks, refusals and all writes remain uncached. See runbook section "Directory admission read cache, 30 November 2026". The text below is the 17 September 2026 record and is otherwise unchanged.
+
 ## Decision and security boundary
 
 Implement the two optimizations without caching a user's permission to access a family:

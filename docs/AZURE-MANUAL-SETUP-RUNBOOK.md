@@ -5295,3 +5295,143 @@ GitHub, deployed or changed in Azure at this checkpoint.
 - **Still to do, each with its own approval:** publish through the GitHub
   plugin and record the SHA, CI on that SHA, steps 2 and 3 above, the 0.2.16
   app release, enabling deletion, and the signed-in test-family checks.
+
+## Directory admission read cache, 30 November 2026
+
+**Status when written: implemented and tested locally; not deployed and no
+Azure setting changed.** The app is unchanged; no TestFlight build, database
+script or new Azure resource is involved. Publication and deployment are
+recorded at the end of the next section.
+
+**Why:** the 30 November 2026 update-strategy review found that every request,
+including a "nothing changed" poll, made two sequential Microsoft Graph calls
+before reaching SQL. The owner approved a short reuse of that result for
+polling reads to make partner feed and sleep records arrive sooner.
+
+**What changed in the API (`PublicIdentityAdmission.cs`, `Program.cs`,
+`FamilyChildEndpoints.cs`):**
+
+- A successful directory admission is kept in process memory for at most
+  `Admission:ReadCacheSeconds` seconds (default 60, allowed 0 to 120) and may
+  be reused only by these seven reads: `GET /v1/families/{id}/snapshot`,
+  `GET /v2/families/{id}/snapshot`, `GET /v2/families/{id}/changes` (added the
+  same day, see the next section), `GET /v2/families/{id}/sleep-feed-snapshot`,
+  `GET /v3/families/{id}/children`, and the per-child `snapshot` and
+  `sleep-feed-snapshot`. A test fails if any other route is marked.
+- Unchanged on every request: JWT validation, the SQL account-deletion check,
+  the SQL membership/history checks and rate limits. Removal from a family,
+  leaving, family closure and in-app account deletion are still refused at once.
+- Never reused: refusals, directory outages, `/me`, invitations, creation,
+  every write and every deletion. A refusal seen by any of those ends reuse
+  for that account immediately.
+- **Accepted trade-off:** an account disabled or deleted directly in the
+  customer Entra tenant (outside the app) can keep reading through the seven
+  routes for up to 60 seconds after its last successful directory check. It
+  cannot write. On more than one API instance each instance keeps its own
+  memory, so the bound stays 60 seconds per instance.
+- Old app versions are unaffected: no request or response shape changed.
+
+**Local evidence:** `work/admission-read-cache-20261130/` (Docker, disposable
+SQL Server, no Azure data). See the task report for the test counts.
+
+**Manual steps when this is released:** none are required. The default applies
+after the normal **Deploy family API and database** workflow; there is no
+migration.
+
+**Optional switch (also the rollback):**
+
+1. Hosting tenant `7b7e6e31-a778-4334-aee2-e969fa27fd0e`. Open **App Services →
+   little-days-api-522fpstfbtds2 → Settings → Environment variables → App
+   settings**.
+2. Add or edit `Admission__ReadCacheSeconds`. Value `0` restores a directory
+   check on every request; `60` is the default; values above `120` or below `0`
+   stop the API from starting. It is not a secret.
+3. Select **Apply**. The API restarts once; allow the usual startup time before
+   checking, with one health check in flight.
+4. Expected result: `/health/live` returns 200 and unauthenticated `/v1/me`
+   returns 401. With the value `0`, the `[family-api-timing]` line the app logs
+   for an unchanged poll shows directory lookup time on every poll again; with
+   `60` it shows directory time on roughly one poll per minute.
+
+**Outstanding:** not deployed; no production timing has been measured before or
+after; signed-in behaviour on a phone against the new API is unverified.
+
+## Faster family refresh: change set, compression and Today polling, 30 November 2026
+
+**Status when written: the API part is published in the same commit as this
+text. The app part exists only on the owner's Mac, on top of the unpublished
+0.2.17 app work, and is not in that commit. Nothing was deployed, uploaded to
+Apple or changed in Azure.** Contract:
+[change set](FAMILY-API-CONTRACT.md#change-set-30-november-2026-implementation-not-deployed).
+
+**API (no database script, no new setting, no new Azure resource):**
+
+- `GET /v2/families/{id}/changes?after={cursor}` returns only the records
+  changed since a cursor, with a count and digest of every live record so the
+  app can prove its merged copy. The complete V2 snapshot now sends the cursor
+  in the `X-LittleDays-Changes-Cursor` response header; its body is unchanged.
+- JSON responses are compressed with gzip when the client offers it; the
+  decoded bytes are identical to the uncompressed response.
+- No index was added. The change read scans one family's rows, which the
+  complete read already did; add an index only if production timing shows the
+  need, as an additive DbUp script with catalog verification.
+
+**App (needs a new native build; OTA is off):**
+
+- Family refresh uses the change set when the phone holds a cursor, including
+  the first refresh after opening the app, and falls back to the complete
+  snapshot when the result cannot be proven or the API has no such route.
+- While Today is on screen the family check runs about every 10 seconds
+  (30 seconds elsewhere, existing failure backoff unchanged). An unchanged
+  answer rewrites the stored cache no more often than before.
+- Today shows "Updated HH:MM" for shared families, with a spinner only when
+  the screen may be more than 20 seconds behind.
+
+**Release order when approved:**
+
+1. Deploy the API first with the existing **Deploy family API and database**
+   workflow. There is no pending DbUp script for this change; require the
+   explicit zero-pending result as usual. Released apps (0.2.16, 0.2.17) keep
+   using the complete snapshot and are unaffected apart from compressed
+   responses and the shorter directory step.
+2. Verify on the live API, signed in as a family member: the complete snapshot
+   response has `X-LittleDays-Changes-Cursor` and `Content-Encoding`; the
+   changes route answers `304` with the snapshot's `ETag` and `200` after a
+   partner's edit. Unauthenticated `/v1/me` still returns 401.
+3. Build the app locally and deliver through TestFlight as a new version; the
+   build in App Review on 29 November 2026, 0.2.17 (109), does not contain it.
+4. Two-phone acceptance with a disposable test family: a feed recorded on one
+   phone appears on the other phone's Today within about 15 seconds, the
+   freshness line updates, and airplane mode shows the old time with the
+   existing sync notice.
+
+**Rollback:** redeploying the previous API build is safe. The newer app gets
+404 from the missing route once, then uses complete reads. Nothing is stored on
+the server for this feature.
+
+**Local evidence, 30 November 2026:**
+
+- Clean copy of the published commit: 995 API tests and 161 migrator tests,
+  none skipped, against a disposable Docker SQL Server
+  (`work/sync-backend-compat-20261130/full-run.out`).
+- Released apps against the new API: the real network client and state code
+  of 0.2.14, 0.2.15, 0.2.16 and 0.2.17 read the new build's real responses
+  (captured by the suite, replayed byte for byte over local HTTP with gzip and
+  the new cursor header). Identity, complete snapshot with its validator and
+  304, validation and Today projection, and the scoped sleep/feed read all
+  passed for every version (`work/sync-backend-compat-20261130/`). The server
+  suite also proves each of those reads returns identical bytes with and
+  without compression.
+- New app against an older API: a controller test proves one 404 from the
+  missing route, then complete reads.
+- App working tree (not published): `npm run verify` 1,447 checks, no
+  failures, and the browser suite passed from an unconfigured export.
+- Not proven: gzip decoding inside the installed iOS apps themselves. It rests
+  on the system HTTP stack, which has asked for and decoded gzip for every
+  earlier response as well.
+
+**Outstanding:** not deployed; no production timing measured before or after;
+nothing verified on a phone, in either appearance, with VoiceOver or at large
+text sizes; the non-primary child path (V3 child snapshots) still downloads a
+child's complete history on change; widgets, the Lock Screen and a closed app
+still update only when the app is opened.

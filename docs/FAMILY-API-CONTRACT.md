@@ -191,7 +191,7 @@ Current full-history schema is version 2, with shared extras schema version 1. T
 | `POST /v2/families/{familyId}/record-operations` | Versioned entry/care/extra create, update or delete |
 | `POST /v2/families/{familyId}/profile` | Owner-only complete profile update |
 
-Every endpoint uses the same JWT validation and account admission. Capability discovery exposes no family data. Family access requires an active membership.
+Every endpoint uses the same JWT validation and account admission. Capability discovery exposes no family data. Family access requires an active membership. Since the 30 November 2026 implementation (not deployed), seven polling reads may reuse a successful directory admission for up to `Admission:ReadCacheSeconds` (default 60, maximum 120, 0 disables): `GET /v1/families/{familyId}/snapshot`, `GET /v2/families/{familyId}/snapshot`, `GET /v2/families/{familyId}/changes`, `GET /v2/families/{familyId}/sleep-feed-snapshot`, `GET /v3/families/{familyId}/children`, and the per-child `snapshot` and `sleep-feed-snapshot` reads. Their JWT validation and SQL account-deletion, membership and history checks still run on every request, so removal, leaving, family closure and in-app account deletion are refused immediately. A directory account that is disabled or deleted outside the app can keep reading through those seven routes for at most that lifetime; every write, `/me`, invitation, creation and deletion route still checks the directory each time, and a refusal there ends reuse at once. Request and response shapes are unchanged for every app version.
 
 ### Owner setup
 
@@ -319,6 +319,47 @@ New clients send `X-LittleDays-Care-Schema: 2` on v2 requests. The snapshot and 
 Snapshot ETags include the negotiated care version, and the response varies on `X-LittleDays-Care-Schema`, so a legacy cached response cannot cause a false 304 for a supplement-capable request. Capability discovery advertises version 2. The new app gates shared supplement writes on the snapshot capability, and checks capabilities before uploading a seed containing supplements. Against an older service, existing recording stays available but shared supplements remain disabled with an explanation; personal offline logging remains available.
 
 Deploy this API before the corresponding app release. No SQL migration is needed: bounded supplement data uses the existing care-record JSON collection. Do not roll the API back to a version that rejects supplements after they have been stored, or downgrade a device containing new local records. Use a forward-compatible fix instead; never delete supplements to make an older validator pass.
+
+### Change set (30 November 2026 implementation, not deployed)
+
+`GET /v2/families/{familyId}/changes?after={cursor}` is a faster transport for
+the complete snapshot above, for care schema 2 clients. It is not a second
+source of truth.
+
+- **Cursor.** A complete `GET /v2/families/{familyId}/snapshot` response now
+  carries the header `X-LittleDays-Changes-Cursor` (1 to 19 decimal digits). It
+  is a header, not a body field, because released apps validate the body
+  strictly and ignore headers. Each change set returns the next cursor in its
+  body. A cursor authorizes nothing and is not bound to an account.
+- **Authorization and validator.** Identical to the complete snapshot: same
+  lifecycle and family locks, account-deletion, membership and history checks,
+  invitation expiry, and the same `ETag` as the care schema 2 snapshot. A
+  matching `If-None-Match` returns `304` with no body.
+- **Body (`FamilyChangeSet`).** `schemaVersion` 1, `cursor`, `reset`,
+  `snapshot`, `deletedEntryIds`, `deletedCareRecordIds`,
+  `deletedExtraRecordIds`, `recordCount`, `recordDigest`. `snapshot` is the
+  complete snapshot envelope (profile, family, members, invitations, flags,
+  revision and so on) whose `entries`, `careRecords` and `extraRecords` list
+  only live records changed after the cursor. The deleted lists name records
+  tombstoned after the cursor. A record may be delivered again; applying it
+  twice is harmless.
+- **Proof.** `recordCount` and `recordDigest` describe every live record of
+  the family (collection, ID and version; order-independent). The app merges
+  the change set into its stored snapshot and uses the result only if both
+  match; the merged snapshot then goes through exactly the same validation and
+  application as a complete read. Otherwise it reads the complete snapshot.
+  This also covers rows removed without a tombstone.
+- **Reset.** `reset: true` with a null `snapshot` means "read the complete
+  snapshot": more than 256 changed records, more than 2,000 deleted IDs, or a
+  cursor ahead of this database (a restore or another environment).
+- **Errors.** A missing or malformed `after` is `422 invalid_input`; all other
+  codes are the complete snapshot's.
+- **Compatibility.** No existing request or response body changed. An app
+  that receives `404` or `405` from an API without this route stops asking for
+  the rest of the session and keeps using complete reads.
+
+JSON responses are compressed with gzip when the request's `Accept-Encoding`
+offers it; a client that does not ask receives the same bytes as before.
 
 ### Record and profile operations
 

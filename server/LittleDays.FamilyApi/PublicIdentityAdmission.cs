@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -18,12 +19,18 @@ public sealed class PublicIdentitySettings
     public bool UseAccountDeletionCredentials { get; set; }
     public Guid GraphClientId { get; set; }
     public string GraphClientSecret { get; set; } = "";
+    // Owner-approved on 30 November 2026: a successful directory check may be reused
+    // for at most this long, and ONLY by the polling reads marked with
+    // AdmissionReadCache.Allowed. 0 turns reuse off. See AdmissionReadCache.
+    public int ReadCacheSeconds { get; set; } = 60;
 
     public static PublicIdentitySettings Load(IConfiguration configuration)
     {
         var settings = configuration.GetSection("Admission").Get<PublicIdentitySettings>() ?? new();
         if (settings.Mode is not ("Directory" or "Static"))
             throw new InvalidOperationException("Admission:Mode must be Directory or Static.");
+        if (settings.ReadCacheSeconds is < 0 or > AdmissionReadCache.MaxSeconds)
+            throw new InvalidOperationException("Admission:ReadCacheSeconds must be between 0 and 120.");
         if (settings.Mode == "Static") return settings;
         settings.LocalAccountIssuer = settings.LocalAccountIssuer.Trim().ToLowerInvariant();
         if (!Regex.IsMatch(settings.LocalAccountIssuer, @"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onmicrosoft\.com\z") ||
@@ -56,11 +63,27 @@ public static class PublicIdentityAdmission
     public static PilotIdentity Get(HttpContext context) => context.Items[ContextKey] as PilotIdentity
         ?? throw new ApiException(401, "unauthorized");
 
+    // The single admission step shared by every protected route group. Only an
+    // endpoint that carries AdmissionReadCache.Allowed may reuse a recent directory
+    // result; every other endpoint performs the full directory check.
+    public static async Task AdmitRequestAsync(HttpContext context)
+    {
+        var admission = context.RequestServices.GetRequiredService<IPublicIdentityAdmission>();
+        var cache = context.RequestServices.GetService<AdmissionReadCache>();
+        var reuse = context.GetEndpoint()?.Metadata.GetMetadata<AdmissionReadCacheMetadata>() is not null;
+        Set(context, cache is null
+            ? await admission.AdmitAsync(context.User, context.RequestAborted)
+            : await cache.AdmitAsync(admission, context.User, reuse, context.RequestAborted));
+    }
+
     public static IServiceCollection AddPublicIdentityAdmission(this IServiceCollection services,
         PilotConfiguration config)
     {
+        // Static admission reads configuration only; there is no directory result to reuse.
         if (config.Admission.Mode == "Static")
             return services.AddSingleton<IPublicIdentityAdmission, StaticPublicIdentityAdmission>();
+        services.AddSingleton(provider => new AdmissionReadCache(config,
+            provider.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddHttpClient("GraphAdmissionToken", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
@@ -103,6 +126,70 @@ public static class PublicIdentityAdmission
     }
 }
 
+public sealed record AdmissionReadCacheMetadata;
+
+// Short-lived, process-local reuse of a SUCCESSFUL directory admission.
+//
+// What it changes: for the polling reads marked with Allowed, a directory account
+// that is disabled, deleted or re-bound can keep reading for up to the configured
+// lifetime (default 60 seconds) after its last successful directory check.
+// What it does not change: token validation, SQL account-deletion checks and SQL
+// family grant/history checks still run on every request, so leaving or being
+// removed from a family, family closure and in-app account deletion are still
+// refused immediately. Writes, /me, invitations, creation, deletion and every
+// other unmarked endpoint always perform the full directory check, and a refusal
+// there ends reuse for that account at once.
+// Refusals and directory outages are never cached. Nothing is written to disk.
+public sealed class AdmissionReadCache(PilotConfiguration config, TimeProvider clock)
+{
+    public const int MaxSeconds = 120;
+    private const int MaxEntries = 10_000;
+    public static readonly AdmissionReadCacheMetadata Allowed = new();
+    private readonly TimeSpan lifetime = TimeSpan.FromSeconds(Math.Clamp(config.Admission.ReadCacheSeconds, 0, MaxSeconds));
+    private readonly ConcurrentDictionary<Guid, Entry> entries = new();
+
+    // Identity is null for a refusal. A refusal is never served; it only stops an
+    // older, slower success from being stored after the account was refused.
+    private sealed record Entry(PilotIdentity? Identity, long CheckedAt);
+
+    public async Task<PilotIdentity> AdmitAsync(IPublicIdentityAdmission admission, ClaimsPrincipal principal,
+        bool mayReuse, CancellationToken ct)
+    {
+        if (lifetime <= TimeSpan.Zero) return await admission.AdmitAsync(principal, ct);
+        var objectId = PublicIdentityAdmission.ObjectId(principal, config.Entra.TenantId);
+        if (mayReuse && entries.TryGetValue(objectId, out var hit) && hit.Identity is { } known &&
+            clock.GetElapsedTime(hit.CheckedAt) < lifetime)
+            // PilotIdentity is mutable; never hand the shared instance to a request.
+            return new() { ObjectId = known.ObjectId, Email = known.Email, DisplayName = known.DisplayName };
+        // Age is counted from before the directory was asked, not from the answer.
+        var started = clock.GetTimestamp();
+        try
+        {
+            var identity = await admission.AdmitAsync(principal, ct);
+            if (identity.ObjectId == objectId)
+                Store(objectId, new(new() { ObjectId = identity.ObjectId, Email = identity.Email, DisplayName = identity.DisplayName }, started));
+            return identity;
+        }
+        catch (ApiException error) when (error.Status is 401 or 403)
+        {
+            Store(objectId, new(null, clock.GetTimestamp()));
+            throw;
+        }
+    }
+
+    private void Store(Guid objectId, Entry entry)
+    {
+        if (entries.Count >= MaxEntries)
+        {
+            foreach (var pair in entries)
+                if (clock.GetElapsedTime(pair.Value.CheckedAt) >= lifetime) entries.TryRemove(pair);
+            if (entries.Count >= MaxEntries) entries.Clear();
+        }
+        // The most recent check wins, so a refusal is not replaced by a success that began before it.
+        entries.AddOrUpdate(objectId, entry, (_, current) => current.CheckedAt > entry.CheckedAt ? current : entry);
+    }
+}
+
 public sealed class StaticPublicIdentityAdmission(PilotConfiguration config) : IPublicIdentityAdmission
 {
     public Task<PilotIdentity> AdmitAsync(ClaimsPrincipal principal, CancellationToken ct)
@@ -134,8 +221,9 @@ public sealed class GraphPublicIdentityAdmission(HttpClient http, PilotConfigura
                         userResult = await Get($"users/{objectId:D}?$select=id,accountEnabled,creationType,displayName,identities", token, ct);
                     using var user = userResult;
                     var identity = ParseLocalAccount(user.RootElement, objectId, config.Admission.LocalAccountIssuer, out var identityIssuer);
-                    // Directory results remain fresh on EVERY admission, even when
-                    // the application's credential came from MSAL's memory cache.
+                    // Directory results are fresh on EVERY call of this method, even
+                    // when the application's credential came from MSAL's memory cache.
+                    // Reuse of a result exists only in AdmissionReadCache, for marked reads.
                     var filter = $"identities/any(i:i/issuerAssignedId eq '{identity.Email.Replace("'", "''")}' and i/issuer eq '{identityIssuer}')";
                     JsonDocument matchesResult;
                     using (diagnostics?.Measure(FamilySyncPhase.DirectoryUniqueness))

@@ -83,4 +83,6 @@ public static class FamilyAvailability
     }
 }
 
-public sealed record ConditionalSnapshot<T>(string ETag, T? Snapshot) where T : class;
+// ChangesCursor is set only by the complete V2 family snapshot. It is the point
+// from which GET /v2/families/{id}/changes can continue; it authorizes nothing.
+public sealed record ConditionalSnapshot<T>(string ETag, T? Snapshot, string? ChangesCursor = null) where T : class;

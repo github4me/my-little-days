@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace LittleDays.FamilyApi;
 
-public enum FamilySyncOperation { Me, SleepFeedSnapshot, FullSnapshot, RecordWrite }
+public enum FamilySyncOperation { Me, SleepFeedSnapshot, FullSnapshot, RecordWrite, FamilyChanges }
 public sealed record FamilySyncOperationMetadata(FamilySyncOperation Operation);
 public enum FamilySyncPhase
 {

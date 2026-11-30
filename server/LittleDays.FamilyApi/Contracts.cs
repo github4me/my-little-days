@@ -61,6 +61,17 @@ public sealed record FullFamilySnapshot(int SchemaVersion, FullFamilyProfile Pro
         CareRecords = CareRecords.Where(item => item.Record.GetProperty("kind").GetString() != "supplement").ToArray()
     };
 }
+/// <summary>
+/// Records changed since a cursor issued by the complete V2 snapshot (or by an
+/// earlier change set), plus everything else a complete snapshot carries.
+/// <c>Snapshot</c> lists only changed live records; the three Deleted lists name
+/// records that no longer exist. RecordCount and RecordDigest describe EVERY live
+/// record, so a client can prove its merged copy equals a complete snapshot and
+/// otherwise fall back to one. Reset means "read the complete snapshot instead".
+/// </summary>
+public sealed record FamilyChangeSet(int SchemaVersion, string Cursor, bool Reset, FullFamilySnapshot? Snapshot,
+    string[] DeletedEntryIds, string[] DeletedCareRecordIds, string[] DeletedExtraRecordIds,
+    int RecordCount, string RecordDigest);
 public sealed record CreateFullFamilyRequest(Guid OperationId, string ConsentRevision, JsonElement Seed, bool DeclinePendingInvitations = false);
 public sealed record CreateFullFamilyResult(Guid OperationId, Guid FamilyId, Guid MembershipId, Guid HistoryId, string SeedDigest, FullFamilySnapshot Snapshot);
 public sealed record FullRecordOperation(Guid OperationId, string RecordId, Guid MembershipId, Guid HistoryId,

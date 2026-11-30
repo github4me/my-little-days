@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using LittleDays.FamilyApi;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
@@ -21,6 +22,17 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.MaxDepth = 16;
 });
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
+// Snapshot JSON is highly repetitive and is the slowest part of a sync on a phone.
+// Compression over HTTPS is safe here: callers authenticate with a bearer header,
+// never a cookie, so another site cannot make a signed-in request and measure it.
+// gzip only: every HTTP stack a released app can run on decodes it transparently.
+// A client that does not ask for gzip receives exactly the bytes it always did.
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<GzipCompressionProvider>();
+});
+builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = System.IO.Compression.CompressionLevel.Fastest);
 var connection = builder.Configuration.GetConnectionString("FamilyDatabase");
 if (string.IsNullOrWhiteSpace(connection))
     throw new InvalidOperationException("ConnectionStrings:FamilyDatabase is required.");
@@ -119,6 +131,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+app.UseResponseCompression();
 app.UseFamilySyncDiagnostics();
 app.Use(async (context, next) =>
 {
@@ -165,6 +178,8 @@ app.MapGet("/health/ready", (RecoveryGate gate) => gate.Blocked
 // Keep outside the directory-admitted groups: recognize the validated token without
 // waking SQL or contacting Graph. An unexpired token can belong to a disabled/deleted
 // account; only /me and the guarded family endpoints can establish current access.
+// The polling snapshot reads marked AdmissionReadCache.Allowed may reuse a directory
+// result for a bounded time; their SQL account and grant checks are never reused.
 // Global JWT checks, rate limits, no-store headers and the recovery gate still apply.
 app.MapGet("/v1/session", (HttpContext context) =>
     new TokenSession(PublicIdentityAdmission.ObjectId(context.User, config.Entra.TenantId)))
@@ -173,8 +188,7 @@ app.MapPost("/v1/account-deletion-status", (DeletionStatusRequest request, Famil
 var api = app.MapGroup("/v1").RequireAuthorization();
 api.AddEndpointFilter(async (context, next) =>
 {
-    var admission = context.HttpContext.RequestServices.GetRequiredService<IPublicIdentityAdmission>();
-    PublicIdentityAdmission.Set(context.HttpContext, await admission.AdmitAsync(context.HttpContext.User, context.HttpContext.RequestAborted));
+    await PublicIdentityAdmission.AdmitRequestAsync(context.HttpContext);
     return await next(context);
 });
 api.MapGet("/me", (HttpContext context, FamilyService service, CancellationToken ct) => service.Me(PublicIdentityAdmission.Get(context), ct))
@@ -187,7 +201,7 @@ api.MapGet("/families/{familyId:guid}/snapshot", async (Guid familyId, HttpConte
     var result = await service.ConditionalSnapshot(PublicIdentityAdmission.Get(context), familyId, context.Request.Headers.IfNoneMatch.ToString(), ct);
     context.Response.Headers.ETag = result.ETag;
     return result.Snapshot is null ? Results.StatusCode(304) : Results.Json(result.Snapshot, FamilyAvailability.SnapshotJson);
-});
+}).WithMetadata(AdmissionReadCache.Allowed);
 api.MapPost("/families/{familyId:guid}/invitations", (Guid familyId, HttpContext context, CreateInvitationRequest request, FamilyService service, CancellationToken ct) =>
     service.CreateInvitation(PublicIdentityAdmission.Get(context), familyId, request, ct)).RequireRateLimiting("sensitive");
 api.MapPost("/invitations/{invitationId:guid}/accept", (Guid invitationId, HttpContext context, OperationRequest request, FamilyService service, CancellationToken ct) =>
@@ -217,8 +231,7 @@ api.MapPost("/account/delete", (HttpContext context, DeleteAccountRequest reques
 var fullApi = app.MapGroup("/v2").RequireAuthorization();
 fullApi.AddEndpointFilter(async (context, next) =>
 {
-    var admission = context.HttpContext.RequestServices.GetRequiredService<IPublicIdentityAdmission>();
-    PublicIdentityAdmission.Set(context.HttpContext, await admission.AdmitAsync(context.HttpContext.User, context.HttpContext.RequestAborted));
+    await PublicIdentityAdmission.AdmitRequestAsync(context.HttpContext);
     return await next(context);
 });
 fullApi.MapGet("/capabilities", () => new FullFamilyCapabilities(2, FullDomainValidation.RecordKinds, FullDomainValidation.MaxSeedBytes));
@@ -246,6 +259,7 @@ fullApi.MapGet("/families/{familyId:guid}/sleep-feed-snapshot", async (Guid fami
     context.Response.Headers.ETag = result.ETag;
     return result.Snapshot is null ? Results.StatusCode(304) : Results.Json(result.Snapshot, FamilyAvailability.SnapshotJson);
 })
+    .WithMetadata(AdmissionReadCache.Allowed)
     .WithFamilySyncDiagnostics(FamilySyncOperation.SleepFeedSnapshot)
     .WithName("GetSleepFeedSnapshot")
     .WithSummary("Read current sleep and feeding records")
@@ -258,8 +272,24 @@ fullApi.MapGet("/families/{familyId:guid}/snapshot", async (Guid familyId, HttpC
         context.Request.Headers["X-LittleDays-Care-Schema"] == "2" ? 2 : 1);
     context.Response.Headers.Vary = "X-LittleDays-Care-Schema";
     context.Response.Headers.ETag = result.ETag;
+    // A header, not a body field: released apps validate the body strictly and ignore headers.
+    if (result.ChangesCursor is not null) context.Response.Headers["X-LittleDays-Changes-Cursor"] = result.ChangesCursor;
     return result.Snapshot is null ? Results.StatusCode(304) : Results.Json(result.Snapshot, FamilyAvailability.SnapshotJson);
-}).WithFamilySyncDiagnostics(FamilySyncOperation.FullSnapshot);
+}).WithMetadata(AdmissionReadCache.Allowed).WithFamilySyncDiagnostics(FamilySyncOperation.FullSnapshot);
+fullApi.MapGet("/families/{familyId:guid}/changes", async (Guid familyId, string? after, HttpContext context, FamilyService service, CancellationToken ct) =>
+{
+    var result = await service.ConditionalFamilyChanges(PublicIdentityAdmission.Get(context), familyId, after,
+        context.Request.Headers.IfNoneMatch.ToString(), ct);
+    context.Response.Headers.ETag = result.ETag;
+    return result.Snapshot is null ? Results.StatusCode(304) : Results.Json(result.Snapshot, FamilyAvailability.SnapshotJson);
+})
+    .WithMetadata(AdmissionReadCache.Allowed)
+    .WithFamilySyncDiagnostics(FamilySyncOperation.FamilyChanges)
+    .WithName("GetFamilyChanges")
+    .WithSummary("Read family records changed since a snapshot cursor")
+    .WithDescription("Care schema 2 only. Returns the complete snapshot envelope with only the records changed after the cursor, the IDs deleted since then, and a count and digest of every live record. Same authorization and ETag as the complete snapshot.")
+    .Produces<FamilyChangeSet>()
+    .Produces(StatusCodes.Status304NotModified);
 fullApi.MapPost("/families/{familyId:guid}/record-operations", (Guid familyId, HttpContext context, FullRecordOperation request, FamilyService service, CancellationToken ct) =>
     service.ApplyFullRecord(PublicIdentityAdmission.Get(context), familyId, request, ct))
     .WithFamilySyncDiagnostics(FamilySyncOperation.RecordWrite);
