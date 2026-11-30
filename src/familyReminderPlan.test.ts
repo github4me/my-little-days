@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   familyReminderPlans,
+  familyReminderPlansForChildren,
   absoluteReminderTime,
   captureScheduledReminderRecords,
 } from "./family/familyReminderPlan";
@@ -17,6 +18,41 @@ const settings = {
   silent: true,
 } as const;
 const now = Date.parse("2026-09-16T01:00:00Z");
+
+test("sibling rules with the same ID use their respective latest feeds", () => {
+  const records: FamilyExtraRecord[] = [
+    {
+      id: "reminder-auto-feed",
+      kind: "reminder",
+      settings: { ...settings, mode: "after-feed" },
+    },
+  ];
+  const feed = (start: string): Entry => ({
+    id: "feed",
+    type: "feed",
+    start,
+    note: "",
+  });
+  const first = {
+    childKey: "a:epoch",
+    records,
+    entries: [feed("2026-09-16T00:40:00Z")],
+  };
+  const second = {
+    childKey: "b:epoch",
+    records,
+    entries: [feed("2026-09-16T00:50:00Z")],
+  };
+  const schedules = familyReminderPlansForChildren([first, second], now, "en");
+  const updated = familyReminderPlansForChildren(
+    [{ ...first, entries: [feed("2026-09-16T00:55:00Z")] }, second],
+    now,
+    "en",
+  );
+  assert.notEqual(schedules[0].recordId, schedules[1].recordId);
+  assert.notEqual(schedules[0].fingerprint, updated[0].fingerprint);
+  assert.deepEqual(schedules[1], updated[1]);
+});
 
 test("family reminders retain absolute once time and never replay an expired occurrence", () => {
   const records: FamilyExtraRecord[] = [

@@ -1,5 +1,21 @@
 import Foundation
 
+extension WatchDuration {
+  // Apple's formatter supplies hour/minute units for the selected language.
+  // Keep it in the Apple-only UI layer: Corelibs Foundation on Linux (CI) does
+  // not provide DateComponentsFormatter; the safe arithmetic is shared/tested.
+  static func text(minutes: Double, locale: Locale) -> String {
+    let formatter = DateComponentsFormatter()
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.locale = locale
+    formatter.calendar = calendar
+    formatter.allowedUnits = [.hour, .minute]
+    formatter.unitsStyle = .abbreviated
+    formatter.zeroFormattingBehavior = .dropAll
+    return formatter.string(from: components(minutes: minutes)) ?? "—"
+  }
+}
+
 struct WatchLocalizer {
   let identifier: String
   let locale: Locale

@@ -2,6 +2,91 @@ import XCTest
 @testable import LittleDaysWatchProtocol
 
 final class WatchProtocolTests: XCTestCase {
+  func testCompactMilkAdjustmentUsesFiveMillilitresAndPreservesLegacyValues() {
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(120, increasing: true), 125)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(120, increasing: false), 115)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(137, increasing: true), 142)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(137, increasing: false), 132)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(0, increasing: false), 0)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(2_000, increasing: true), 2_000)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(1_999, increasing: true), 2_000)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(137, bySteps: 3), 152)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(137, bySteps: -3), 122)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(1_999, bySteps: 3), 2_000)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(2, bySteps: -3), 0)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(120, bySteps: Int.max), 2_000)
+    XCTAssertEqual(WatchMilkAmountChoices.adjusted(120, bySteps: Int.min), 0)
+  }
+
+  func testSleepUsesHoursAndMinutesWithSafeBoundaries() {
+    for (minutes, hours, remainder) in [(199.0, 3, 19), (59, 0, 59), (60, 1, 0), (0, 0, 0), (1440, 24, 0), (60.9, 1, 0)] {
+      let value = WatchDuration.components(minutes: minutes)
+      XCTAssertEqual(value.hour, hours)
+      XCTAssertEqual(value.minute, remainder)
+    }
+    for minutes in [-1.0, .nan, .infinity] {
+      XCTAssertEqual(WatchDuration.components(minutes: minutes), DateComponents(hour: 0, minute: 0))
+    }
+  }
+
+  func testAmendedRejectionClearsOnlyResolvedNoticeAndCannotRegressAcrossDeliveryOrder() throws {
+    let entry = WatchEntry(id: "record", type: "sleep", start: "2026-09-18T12:00:00Z")
+    let command = WatchCommand(schemaVersion: 1, commandId: "command", recordId: entry.id,
+      workspaceKey: "family-a", bridgeId: "bridge-a", generation: 3, snapshotSequence: 8,
+      createdAt: entry.start, kind: "create", entry: entry)
+    var disk = WatchDisk(context: context())
+    disk.append(command)
+    let rejected = WatchReceipt(schemaVersion: 1, commandId: command.id, recordId: entry.id,
+      workspaceKey: command.workspaceKey, bridgeId: command.bridgeId, generation: command.generation,
+      status: "rejected", error: "record_changed", contextSequence: 9)
+    XCTAssertTrue(disk.acceptReceipt(rejected))
+    XCTAssertTrue(disk.outbox[0].needsReview)
+    var detailed = rejected
+    detailed.conflict = WatchConflict(currentVersion: "v2", currentEditedBy: "Fixture",
+      currentEntry: entry, proposedEntry: entry, canReplace: true)
+    XCTAssertTrue(disk.acceptReceipt(detailed))
+    XCTAssertNotNil(disk.outbox[0].receipt?.conflict, "Fresh conflict detail must not freeze at first rejection")
+    disk.dismissNotice(command.id)
+    XCTAssertTrue(disk.outbox[0].needsReview, "Actionable conflicts require a real resolution")
+    var resolved = rejected
+    resolved.resolved = true
+    XCTAssertTrue(disk.acceptReceipt(resolved))
+    disk.reconcileProjection()
+    XCTAssertFalse(disk.outbox[0].needsReview)
+    XCTAssertEqual(disk.outbox[0].receipt?.status, "rejected", "Resolution is not success")
+    XCTAssertFalse(disk.acceptReceipt(detailed), "Late rejection cannot resurrect a resolved item")
+    let restored = try JSONDecoder().decode(WatchDisk.self, from: JSONEncoder().encode(disk))
+    XCTAssertFalse(restored.outbox[0].needsReview)
+    XCTAssertNil(restored.summaryBase)
+  }
+
+  func testDismissalPreservesPendingIntentAndReceiptUpdatesAreScopedAndOrdered() throws {
+    let entry = WatchEntry(id: "record", type: "sleep", start: "2026-09-18T12:00:00Z")
+    let command = WatchCommand(schemaVersion: 1, commandId: "command", recordId: entry.id,
+      workspaceKey: "family-a", bridgeId: "bridge-a", generation: 3, snapshotSequence: 8,
+      createdAt: entry.start, kind: "create", entry: entry)
+    var disk = WatchDisk(context: context(), outbox: [.init(command: command)])
+    disk.dismissNotice(command.id)
+    XCTAssertNil(disk.outbox[0].noticeDismissed)
+    XCTAssertFalse(disk.outbox[0].terminal)
+    func receipt(_ status: String, sequence: Int = 10, workspace: String = "family-a", bridge: String = "bridge-a", generation: Int = 3) -> WatchReceipt {
+      WatchReceipt(schemaVersion: 1, commandId: command.id, recordId: entry.id, workspaceKey: workspace,
+        bridgeId: bridge, generation: generation, status: status, error: nil, contextSequence: sequence)
+    }
+    XCTAssertFalse(disk.acceptReceipt(receipt("rejected", workspace: "other")))
+    XCTAssertFalse(disk.acceptReceipt(receipt("rejected", bridge: "other")))
+    XCTAssertFalse(disk.acceptReceipt(receipt("rejected", generation: 4)))
+    XCTAssertTrue(disk.acceptReceipt(receipt("rejected")))
+    XCTAssertFalse(disk.acceptReceipt(receipt("rejected", sequence: 9)))
+    XCTAssertFalse(disk.acceptReceipt(receipt("pending", sequence: 11)))
+    XCTAssertFalse(disk.acceptReceipt(receipt("shared", sequence: 11)))
+    disk.dismissNotice(command.id)
+    let restored = try JSONDecoder().decode(WatchDisk.self, from: JSONEncoder().encode(disk))
+    XCTAssertFalse(restored.outbox[0].needsReview)
+    XCTAssertEqual(restored.outbox[0].command.id, command.id)
+    XCTAssertEqual(restored.outbox[0].receipt?.status, "rejected")
+  }
+
   private func context(_ generation: Int = 3, sequence: Int = 8, workspace: String = "family-a", entries: [WatchEntry] = []) -> WatchContext {
     WatchContext(schemaVersion: 1, workspaceKey: workspace, bridgeId: "bridge-a", generation: generation, sequence: sequence,
       status: "ready", mode: "family", expiresAt: "2026-09-19T12:00:00Z", publishedAt: "2026-09-18T12:00:00Z",

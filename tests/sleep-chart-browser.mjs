@@ -36,11 +36,9 @@ const copy = {
   en: {
     today: "Baby's little days",
     records: "Records",
-    bars: "Bar chart",
     sleep: "Sleep",
     compression:
       "Long sleep bars are shortened to the average of other sleeps; break marks and labels show the actual duration.",
-    legend: "Break mark = compressed height; read the duration label.",
     crowding:
       "Nearby sleep bars are spaced apart; bottom marks show each segment’s start time within this day.",
     durations: [
@@ -57,13 +55,11 @@ const copy = {
     summary: "9 sleep sessions · 14h 44m",
   },
   zh: {
-    today: "宝宝的小日子",
+    today: "宝宝的每天",
     records: "记录",
-    bars: "柱状图",
     sleep: "睡眠",
     compression:
       "长睡眠柱已缩短至其他睡眠的平均高度；断线标记和标签显示实际时长。",
-    legend: "断线＝高度压缩；以标签时长为准。",
     crowding: "相邻睡眠柱已错开；底部标记表示本日片段的开始时间。",
     durations: [
       "5小时39分",
@@ -158,14 +154,25 @@ try {
         await page
           .getByRole("tab", { name: words.records, exact: true })
           .click();
-        await page
-          .getByRole("button", { name: words.bars, exact: true })
-          .click();
+        assert.equal(
+          await page
+            .getByTestId("record-overview-toggle")
+            .getAttribute("aria-expanded"),
+          "false",
+          `${name}: daily charts do not require opening Overview`,
+        );
         await page
           .getByRole("button", { name: words.sleep, exact: true })
           .click();
         const chart = page.getByTestId("daily-sleep-chart");
         await chart.waitFor();
+        assert.equal(
+          await page
+            .getByTestId("record-day-times-toggle")
+            .getAttribute("aria-expanded"),
+          "false",
+          name,
+        );
         await chart.scrollIntoViewIfNeeded();
         const plot = chart.getByTestId("sleep-chart-plot");
         const plotBounds = await plot.boundingBox();
@@ -176,18 +183,12 @@ try {
             plotBounds.x + plotBounds.width <= width + 1,
           `${name} chart bounds: ${JSON.stringify(plotBounds)}`,
         );
-        const compression = chart.getByTestId("sleep-chart-compression-note");
-        const legend = chart.getByTestId("sleep-chart-compression-legend");
-        assert.equal(await legend.innerText(), words.legend, name);
-        const legendBounds = await legend.boundingBox();
-        assert.ok(
-          legendBounds &&
-            legendBounds.y + legendBounds.height <= plotBounds.y + 1,
-          `${name}: explanation precedes compressed bars`,
-        );
-        const crowding = chart.getByTestId("sleep-chart-crowding-note");
-        assert.equal(await compression.innerText(), words.compression, name);
-        assert.equal(await crowding.innerText(), words.crowding, name);
+        for (const testId of [
+          "sleep-chart-compression-legend",
+          "sleep-chart-compression-note",
+          "sleep-chart-crowding-note",
+        ])
+          assert.equal(await chart.getByTestId(testId).count(), 0, name);
         await page.getByText(words.summary, { exact: true }).waitFor();
 
         const data = await plot.evaluate((svg) => {
@@ -242,6 +243,8 @@ try {
           `${name} overlapping sleeps need distinct bar colors`,
         );
         assert.equal(data.anchors, entries.length, `${name} real-time anchors`);
+        assert.ok(data.label?.includes(words.compression), name);
+        assert.ok(data.label?.includes(words.crowding), name);
         for (const duration of words.durations) {
           assert.ok(
             data.label?.includes(duration),
@@ -301,7 +304,7 @@ try {
     }
   }
   console.log(
-    `PASS: sleep outlier/collision charts at 320, 390 and 768px in Chinese/English and Light/Dark; real duration labels, non-overlapping bounded marks, truthful notes, original records/totals preserved. External requests blocked: ${blockedExternalRequests}. Browser checks supplement physical iOS acceptance.`,
+    `PASS: sleep outlier/collision charts at 320, 390 and 768px in Chinese/English and Light/Dark; real duration labels, non-overlapping bounded marks, accessible explanations without visible notes, collapsed time details, original records/totals preserved. External requests blocked: ${blockedExternalRequests}. Browser checks supplement physical iOS acceptance.`,
   );
 } finally {
   await browser.close();

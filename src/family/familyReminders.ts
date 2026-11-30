@@ -1,6 +1,7 @@
 import type { Entry } from "../domain";
 import type { SupportedLocale } from "../locales";
 import type { FamilyExtraRecord } from "./extras";
+import type { FamilyReminderSource } from "./familyReminderPlan";
 
 // Browser previews do not schedule or persist family notifications.
 export async function loadFamilyReminderOptIn(
@@ -19,6 +20,7 @@ export async function syncFamilyReminders(
   _records: readonly FamilyExtraRecord[],
   _entries: readonly Entry[],
   _locale: SupportedLocale = "en",
+  _children: readonly FamilyReminderSource[] = [],
 ): Promise<void> {}
 export async function clearFamilyReminders(): Promise<void> {}
 export async function suspendFamilyReminders(): Promise<void> {}

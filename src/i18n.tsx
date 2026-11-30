@@ -20,6 +20,16 @@ import {
   loadGeneratedCatalog,
 } from "./locales/generated";
 import { manualEnglishOverride } from "./locales/manualOverrides";
+import { routineTimelineEnglish } from "./locales/routineTimelineOverrides";
+import { sleepGuidanceEnglish } from "./locales/sleepGuidanceOverrides";
+import { sleepPredictionEnglish } from "./locales/sleepPredictionOverrides";
+import { sleepDialEnglish } from "./locales/sleepDialOverrides";
+import { aiSleepEnglish } from "./locales/aiSleepOverrides";
+import { recordPreferencesEnglish } from "./locales/recordPreferencesOverrides";
+import { feedDiscardEnglish } from "./locales/feedDiscardOverrides";
+import { milkAmountEnglish } from "./locales/milkAmountOverrides";
+import { bottleCapacityEnglish } from "./locales/bottleCapacityOverrides";
+import { localizeAppBrand } from "./appBrand";
 
 export {
   LOCALE_REGISTRY,
@@ -44,6 +54,15 @@ type TranslationValues = Record<string, string | number>;
 // Chinese source text remains the fallback. Keeping translations together makes
 // adding another language a data change rather than a screen-by-screen rewrite.
 const english: Record<string, string> = {
+  ...routineTimelineEnglish,
+  ...sleepGuidanceEnglish,
+  ...sleepPredictionEnglish,
+  ...sleepDialEnglish,
+  ...aiSleepEnglish,
+  ...recordPreferencesEnglish,
+  ...feedDiscardEnglish,
+  ...milkAmountEnglish,
+  ...bottleCapacityEnglish,
   "已保存，等待家庭同步": "Saved; waiting for family sync",
   家庭邀请试点: "Family invitation pilot",
   打开家庭邀请试点: "Open family invitation pilot",
@@ -428,6 +447,7 @@ const english: Record<string, string> = {
   "近 3 个月": "Last 3 months",
   "近 6 个月": "Last 6 months",
   全部记录: "All records",
+  概览: "Overview",
   "所选时段没有{kind}记录": "No {kind} records in this period",
   "每根柱为最多 {count} 天合计；下方可展开每日明细。":
     "Each bar totals up to {count} days. Expand daily details below.",
@@ -638,7 +658,10 @@ export function translate(
         : (manualEnglishOverride(locale, englishTemplate) ??
           getGeneratedCatalog(locale)?.[source] ??
           englishTemplate);
-  return interpolate(template, values);
+  return interpolate(
+    localizeAppBrand(template, englishTemplate, locale),
+    values,
+  );
 }
 
 export function translateEnglish(
@@ -653,7 +676,7 @@ export function translateEnglish(
       : (manualEnglishOverride(locale, template) ??
         getGeneratedEnglishCatalog(locale)?.[template] ??
         template);
-  return interpolate(translated, values);
+  return interpolate(localizeAppBrand(translated, template, locale), values);
 }
 
 export function localize(
@@ -664,7 +687,7 @@ export function localize(
 ) {
   locale = canonicalCatalogLocale(locale);
   return locale === "zh-Hans"
-    ? interpolate(chinese, values)
+    ? interpolate(localizeAppBrand(chinese, englishTemplate, locale), values)
     : translateEnglish(englishTemplate, locale, values);
 }
 

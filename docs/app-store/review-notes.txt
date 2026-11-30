@@ -1,0 +1,26 @@
+My Little Days is a baby-record diary for parents and caregivers. Personal recording and optional coffee purchases do not require an app account. Optional family sharing requires email verification.
+
+VERSION 0.2.2 (BUILD 58): CHANGES TO REVIEW
+Records > Overview contains Calendar and Bar chart views. Expand Overview to reveal the view selector beside its heading (it wraps below on narrow screens); collapsing Overview hides it. Daily rhythm remains separate; selecting a day shows its records newest first.
+More > Default Records view groups the defaults for Overview, Daily rhythm and past-day charts. Without saved preferences, these start collapsed; today's bar charts remain expanded. Existing preferences are preserved.
+To test feed discard, start a feed timer from Today, then finish it. The Finish feed sheet offers Confirm and save, Cancel and continue feeding, and Discard record. Discard needs a separate destructive confirmation. Shared deletion remains pending until server acknowledgement; an in-flight start may complete before its queued deletion. Use fictional data.
+Breast-side indicators refer to the mother's own left/right. The Chinese app names are 成长小记 / 成長小記, with personalised Today headings updated accordingly; the English name is unchanged.
+
+PERSONAL RECORDING
+Set a fictional baby profile in More. Use Today for feeds, nappies and sleep; Care for daily care and play check-ins; Records for history; Growth for measurements/reference charts. More also contains language, appearance, reminders and backup/export.
+
+FAMILY SIGN-IN: EMAIL ONE-TIME CODE, NO FIXED PASSWORD
+Use your own email address with an inbox you can access. Open More > My account > Login, continue to Microsoft's sign-in page and receive the one-time code in that inbox. Complete first-time registration prompts if shown. There is no fixed app password or preconfigured demo account; the developer does not receive or forward your code.
+After sign-in, open More > Family sharing and create a separate review-only family. Creating uploads the personal history shown for confirmation. Joining downloads the family's history and replaces personal data only after confirmation; it does not merge old personal history. A second reviewer-controlled email on another device can test joining. Do not join a real customer's family. Offline edits are only server-confirmed after synchronisation succeeds.
+
+ACCOUNT DELETION
+After sign-in, use More > Delete account. Administrators must first transfer ownership or close an eligible family. The confirmation explains deletion of family records created or last edited by that account, including records originally created by others. Deletion progress is shown. Sign-out/ordinary departure is different and retains accepted family contributions. Use disposable review data only.
+
+OPTIONAL CONSUMABLE SUPPORT
+More > Buy me a coffee offers Small thanks, A coffee and Big thanks. Select an amount, then tap Support. These are repeatable, one-time developer tips, not subscriptions, charitable donations, physical coffee or feature unlocks. No app account is required. Australian base prices are AUD 1.99 / 3.99 / 5.99; StoreKit supplies the current storefront price. A refreshed price change requires another deliberate confirmation. Purchases are not offered on Watch or widgets.
+
+OTHER FEATURES
+The Watch companion exchanges records with its paired iPhone; widgets show saved summaries. Family-entry push notifications are disabled; care reminders are scheduled locally after permission.
+More > Privacy & support contains publicly accessible Privacy policy and Support website links, with no sign-in required.
+The app is a diary, not a diagnostic or treatment service. Caregiver reference information includes visible safety warnings.
+Support: contact@reticle.com.au.

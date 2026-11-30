@@ -1,6 +1,9 @@
 export type SupportStoreProduct = {
   productId: string;
   displayPrice: string;
+  price: number | null;
+  currency: string;
+  storefront: string;
 };
 
 export type SupportStoreTransaction = {
@@ -16,6 +19,8 @@ export type SupportStoreTransaction = {
   environment?: string | null;
   isUpgraded?: boolean | null;
   revocationDate?: number | null;
+  /** Ephemeral purchase-attempt UUID, never an app account or family identifier. */
+  attemptId?: string | null;
 };
 
 export type SupportStoreError = {
@@ -33,7 +38,10 @@ export interface SupportPurchaseStore {
   start(callbacks: SupportStoreCallbacks): Promise<void>;
   stop(): Promise<void>;
   getProducts(productIds: readonly string[]): Promise<SupportStoreProduct[]>;
-  requestPurchase(productId: string): Promise<SupportStoreTransaction | null>;
+  requestPurchase(
+    productId: string,
+    attemptId: string,
+  ): Promise<SupportStoreTransaction | null>;
   getUnfinishedTransactions(): Promise<SupportStoreTransaction[]>;
   finishTransaction(transactionId: string): Promise<void>;
 }

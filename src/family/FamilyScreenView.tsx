@@ -1724,7 +1724,11 @@ export default function FamilyScreenView({
                 title={m("membersCount", { count: activeMembers.length })}
               >
                 <T raw style={styles.muted(c.muted)}>
-                  {m("sharingDescription")}
+                  {m(
+                    pilot.fullSnapshot?.collaborativeEditingEnabled === true
+                      ? "sharingCollaborativeDescription"
+                      : "sharingDescription",
+                  )}
                 </T>
                 {activeMembers.map((member) => (
                   <View

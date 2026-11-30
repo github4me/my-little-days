@@ -61,6 +61,7 @@ function world() {
     user: id(1),
     tokenWait: null,
     tokenAsked: false,
+    featureEnabled: true,
   };
 }
 function fixture(w = world()) {
@@ -105,6 +106,9 @@ function fixture(w = world()) {
     "../../app.json": { expo: { extra: { eas: { projectId } } } },
     "./config": {
       familyConfig: { apiUrl: "https://test.invalid", tenantId: id(88) },
+    },
+    "./familyPushFeature": {
+      FAMILY_ENTRY_PUSH_ENABLED: w.featureEnabled,
     },
     "./auth": { loadIdentity: async () => ({ user: { id: w.user } }) },
     "./api": {
@@ -444,4 +448,61 @@ test("foreground reconciliation revokes an old known binding after an offline ac
   assert.equal(JSON.parse(w.storage).enabled, false);
   assert.equal(w.calls.filter((c) => c.method === "PUT").length, 1);
   assert.equal(w.calls.filter((c) => c.route.endsWith("unregister")).length, 1);
+});
+test("retired family entry notifications hide, reject opt-in, and durably revoke on retry", async () => {
+  const w = world();
+  let { api, presentation } = fixture(w);
+  await api.configureFamilyPush(true, ["feed"], "en");
+  const original = JSON.parse(w.storage);
+  const data = {
+    kind: "family-entry",
+    eventId: id(5),
+    familyId: scope.familyId,
+    membershipId: scope.membershipId,
+    historyId: scope.historyId,
+    installationId: original.installationId,
+    generation: original.generation,
+  };
+  assert.equal(presentation.shouldShowFamilyEntryPush(data), true);
+  assert.equal(presentation.canOpenFamilyEntryPush(data), true);
+  w.featureEnabled = false;
+  ({ api, presentation } = fixture(w));
+  api.setFamilyPushContext(null);
+  await api.loadFamilyPush();
+  assert.equal(presentation.shouldShowFamilyEntryPush(data), false);
+  assert.equal(presentation.canOpenFamilyEntryPush(data), false);
+  await assert.rejects(
+    api.configureFamilyPush(true, ["feed"], "en"),
+    /push_disabled/,
+  );
+  w.dropBeforeApply = true;
+  await assert.rejects(api.reconcileFamilyPush("en"), /network_unavailable/);
+  const pending = JSON.parse(w.storage);
+  assert.equal(pending.desiredEnabled, false);
+  assert.equal(pending.pending.kind, "unregister");
+  assert.equal(pending.installationId, original.installationId);
+  const operationId = pending.pending.body.operationId;
+  ({ api } = fixture(w));
+  api.setFamilyPushContext(null);
+  assert.equal((await api.reconcileFamilyPush("en")).enabled, false);
+  assert.equal(JSON.parse(w.storage).enabled, false);
+  assert.equal(JSON.parse(w.storage).pending, null);
+  assert.equal(w.calls.filter((c) => c.method === "PUT").length, 1);
+  const revocations = w.calls.filter((c) => c.route.endsWith("unregister"));
+  assert.equal(revocations.length, 2);
+  assert.ok(revocations.every((c) => c.body.operationId === operationId));
+});
+test("retired family entry notification controls are absent from iPhone and Watch settings", () => {
+  const app = fs.readFileSync(path.join(root, "App.tsx"), "utf8");
+  const settings = fs.readFileSync(path.join(root, "src/Settings.tsx"), "utf8");
+  const watch = fs.readFileSync(
+    path.join(root, "watch/WatchApp/LittleDaysWatchApp.swift"),
+    "utf8",
+  );
+  assert.doesNotMatch(app, /FamilyPushSettings|familyPushPanel/);
+  assert.doesNotMatch(settings, /Family entry notifications|familyPushPanel/);
+  assert.doesNotMatch(
+    watch,
+    /Section\(store\.text\("notifications\.family\.title"\)\)/,
+  );
 });

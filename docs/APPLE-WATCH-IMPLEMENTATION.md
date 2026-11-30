@@ -20,7 +20,7 @@ build 30 lacks the Watch changes; successful compilation is not Apple acceptance
 
 - Native SwiftUI companion: milk feeds (formula, expressed-milk bottles and
   breastfeeding), nappies and sleep. Pumping is excluded. Native lists, navigation,
-  amount presets/Crown adjustment, semantic colours, all 12 supported app locales and
+  compact 5 mL minus/plus adjustment, semantic colours, all 12 supported app locales and
   accessibility labels. The Watch shows the date of cached totals, not yesterday's
   totals as today. Keyed native resources fall back to English; the version 1 wire
   format retains legacy `en|zh` and adds an optional canonical locale.
@@ -34,7 +34,12 @@ build 30 lacks the Watch changes; successful compilation is not Apple acceptance
   it. Family context expires no later than 24 hours after successful phone validation;
   reopening a cached screen cannot extend that lease. Family Watch writes require the
   server's timer-enforcement capability; older/off servers do not enable them.
-- Optional **More → Family entry notifications** while a full family is available:
+- Family entry notifications are retired in the 29 September 2026 client: the
+  More setting and Watch help are hidden, new opt-in is blocked, and existing
+  client attempts to revoke existing device registrations on launch/foreground
+  when online. The following describes the dormant implementation, not a current
+  user feature.
+  Previously, **More → Family entry notifications** was available with a full family:
   milk feeds, nappies and sleep added or changed by other members only. All devices
   belonging to the actor of that operation are excluded, not necessarily the original
   author. Existing care reminders remain separate. Preferences are per installation.
@@ -58,6 +63,74 @@ build 30 lacks the Watch changes; successful compilation is not Apple acceptance
 | Sender, registration and schema | `server/LittleDays.FamilyApi/Push*.cs`, `server/LittleDays.DatabaseMigrator/Scripts/0006_FamilyPushAndTimerIndex.sql` |
 
 ## Boundaries to understand before testing
+
+### Watch feed finish and discard — 11 October 2026 (source only)
+
+- A running feed on Watch now has a direct **Finish & save** button. It uses the
+  actual tap time and the displayed remembered bottle amount, without opening a
+  confirmation form. **Adjust amount** remains a separate bottle-only route with
+  Crown, touch and accessibility adjustment; breastfeeding has no amount field.
+- **Discard record** is a separate destructive action with a native confirmation.
+  Cancel leaves the timer untouched. Confirmation retains the captured timer and
+  workspace identity; a changed timer, account/family, expired grant or duplicate
+  action cannot silently retarget the request. Failed local persistence leaves
+  the active timer and milk draft intact. Notices distinguish local persistence
+  from confirmed phone/family synchronization.
+- Version 1 adds optional `feedDiscardEnabled` and per-entry `canDiscard`. An old
+  phone does not enable this action. Finish permission does not imply delete
+  permission: family deletion still requires the existing author/owner rules.
+  The explicit `discard-feed` command is not a zero-amount completed feed.
+- Personal deletion checks a SHA-256 revision of the full current entry inside
+  the existing exclusive SQLite transaction; only the digest and note-redacted
+  entry are sent to Watch. Family deletion reuses `enqueueFeedDiscard`, version
+  checks and the existing persistence barrier. An unacknowledged Watch start
+  stays byte-for-byte immutable and receives a distinct durable dependent discard;
+  it is not removed while a start receipt may be in flight.
+- Projection and receipt reconciliation remove the local contribution or phone
+  baseline once, restore a rejected deletion, and isolate prior contexts. No API,
+  database, authentication, signing or release configuration changes are required.
+  A new combined phone/Watch native build is required to deliver this source.
+  Validation and outstanding physical-Watch checks are recorded in
+  [VALIDATION.md](VALIDATION.md). No release was performed for this task.
+
+### Compact Watch and current sync notices — 30 September 2026
+
+- Home no longer has a separate baby-name card. Today retains its three metrics;
+  sleep and running durations use localized hours/minutes (199 min → 3h 19m).
+  Long pending/update descriptions live in Sync status, not below sleep. A small
+  clock indicator and the pending count still distinguish local from confirmed data.
+- Both bottle entry and completion use one `− amount +` row with 44-point buttons,
+  5 mL changes and bounds 0–2,000 mL. Existing exact values are retained until an
+  adjustment; the remembered prepared-volume/actual-consumption contract below
+  is unchanged. The compact amount number is also a Digital Crown control: when
+  focused, each Crown detent changes 5 mL without bringing back the tall wheel.
+  The minus/plus buttons remain touch and VoiceOver alternatives. Check Crown
+  focus and adjustment on a physical Watch before release.
+- Sync rows represent failed operations, not a record-history mirror. A failure
+  stays a failure for deduplication, but gets an optional `resolved` flag after
+  phone discard/replacement or an authoritative deletion of its update target.
+  The phone's failed intent is not deleted merely to clear Watch presentation.
+  Both native relays accept amended rejection details; old receipts cannot
+  resurrect resolved notices or turn rejected/saved/shared results into pending.
+- Non-actionable terminal notices have a persistent Dismiss action. Pending
+  commands and actionable conflicts cannot be cleared through that action.
+  Context/bridge/generation isolation and the single WCSession activation fix remain.
+- No API, SQL, Expo project or signing change is required. Both phone and Watch
+  need the new native build; open the paired phone app to deliver fresh receipts.
+  Older builds intentionally do not interpret the optional presentation flag.
+
+Verification: full `npm run verify`, 28 Watch Swift tests, 10 widget/native
+receipt model tests, and `npm run export:ios` pass locally. Xcode 26.5 compiled
+the Watch device target and the complete iPhone/Watch/Widget workspace for
+`generic/platform=iOS` (Debug, `CODE_SIGNING_ALLOWED=NO`). This is compile-only
+evidence: no app was installed and no signed archive or TestFlight upload was
+made for these changes. Check smallest/largest Watch, all 12 locales, large text and VoiceOver;
+on a disposable test family, discard a failed operation on phone, delete a failed
+completion's target, reconnect, and verify only obsolete notices disappear.
+
+Design references: [watchOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-watchos),
+[buttons](https://developer.apple.com/design/human-interface-guidelines/buttons),
+[layout](https://developer.apple.com/design/human-interface-guidelines/layout).
 
 ### Watch summary and navigation refinement — 19 September 2026
 
@@ -102,7 +175,7 @@ label does not count seconds; open Notifications directly from the home menu.
 Also check a ≥60-second sleep, a <60-second cancellation, all 12 locales and large
 text on the smallest supported Watch. Do not reset/uninstall real data.
 
-### Milk amount interaction refinement (source only; not in build 32)
+### Earlier milk amount interaction (superseded by the compact control above)
 
 The four unmarked volume shortcuts have been replaced with one explicitly styled
 native wheel picker, shared by milk entry and completion. Its selected amount is
@@ -250,8 +323,9 @@ migrator or app-registration IDs for the customer-account allowlist.
 4. Verify App Service availability/background worker operation. Check existing
    **Always On** configuration for reliable hosting; it does not make phone/Watch
    background execution guaranteed. Do not resize the shared B1 plan without review.
-5. On a signed native phone build, sign in to a disposable family, open **More →
-   Family entry notifications**, enable the desired categories and grant OS permission.
+5. Only after a separately reviewed re-enable, on a signed native phone build,
+   sign in to a disposable family, open **More → Family entry notifications**,
+   enable the desired categories and grant OS permission.
    Check the iPhone Watch app's notification mirroring settings. Test with phone
    locked/unlocked and Focus enabled/disabled; Apple may alert only one device.
 

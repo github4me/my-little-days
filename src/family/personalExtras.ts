@@ -11,14 +11,19 @@ import { validateExtraRecords, type FamilyExtraRecord } from "./extras";
 // This is a read-only snapshot. The activation controller freezes/drains writes
 // before comparing it with the reviewed seed and never substitutes another
 // family's cache for any of these personal stores.
-export async function loadPersonalExtras(): Promise<FamilyExtraRecord[]> {
+//
+// Each child has its own photo, play choices, check-ins and reminders. Omitting
+// the ID reads the original child, exactly as before.
+export async function loadPersonalExtras(
+  childId?: string,
+): Promise<FamilyExtraRecord[]> {
   const [avatarUri, selection, checkins, reminderSettings, reminders] =
     await Promise.all([
-      loadAvatarUri(),
-      loadPlaySelection(),
-      loadAllPlayCheckins(),
-      loadReminderSettings(),
-      captureReminderRecords(),
+      loadAvatarUri(childId),
+      loadPlaySelection(childId),
+      loadAllPlayCheckins(childId),
+      loadReminderSettings(childId),
+      captureReminderRecords(childId),
     ]);
   const avatar = await readAvatarDataUrl(avatarUri);
   const records: FamilyExtraRecord[] = [

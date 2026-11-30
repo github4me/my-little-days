@@ -2,7 +2,9 @@
 "summary.today" = "Today";
 "summary.milk" = "Milk: %lld mL";
 "summary.nappies" = "Nappies: %lld";
-"summary.sleep" = "Sleep: %lld min";
+"summary.sleep" = "Sleep: %@";
+"milk.decrease" = "Decrease by 5 mL";
+"milk.increase" = "Increase by 5 mL";
 "summary.includes_watch_pending" = "Includes Watch records awaiting sync";
 "summary.iphone_pending" = "Today's iPhone totals await sync";
 "summary.phone_updated" = "iPhone updated: %@";
@@ -13,6 +15,7 @@
 "action.awake" = "Awake";
 "action.try_again" = "Try again";
 "action.dismiss" = "Dismiss";
+"action.cancel" = "Cancel";
 "timer.manage_on_iphone" = "Manage the pending or restricted timer on iPhone.";
 "setup.open_iphone.title" = "Open iPhone app";
 "setup.open_iphone.body" = "Open Little Days on your paired iPhone to verify access and update this Watch.";
@@ -34,7 +37,12 @@
 "milk.none_running" = "No feed is running.";
 "milk.consumed" = "Actually consumed · mL";
 "milk.confirm_finish" = "Confirm & finish";
-"milk.end_time_note" = "The end time was captured when you opened this screen.";
+"milk.finish_save" = "Finish & save";
+"milk.adjust_amount" = "Adjust milk amount";
+"milk.discard" = "Discard record";
+"milk.discard_title" = "Discard this feed?";
+"milk.discard_message" = "The timer and this feed record will be removed. This cannot be undone.";
+"milk.end_time_note" = "The end time is recorded when you tap Finish & save.";
 "nappy.wet" = "Wet";
 "nappy.dirty" = "Dirty";
 "nappy.mixed" = "Mixed";
@@ -58,6 +66,9 @@
 "error.storage_full" = "Watch storage is full. Open the iPhone app to sync first.";
 "error.timer_requires_iphone" = "This timer needs the iPhone app before you can change it here.";
 "notice.saved" = "Saved on Watch";
+"notice.feed_discarded" = "Discard saved on Watch. Waiting to sync.";
+"error.feed_changed" = "This timer has changed. Check it and try again.";
+"error.discard_failed" = "Couldn’t discard. The timer is kept. Try again.";
 "error.save_failed" = "Couldn't save. Your record was not added. Try again.";
 "error.watch_clock" = "Check your Watch clock, then try again.";
 "notice.short_sleep_cancelled" = "Under one minute: sleep cancelled; no completed sleep will be kept.";

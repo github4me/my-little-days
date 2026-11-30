@@ -9,6 +9,7 @@ import React, {
   useState,
 } from "react";
 import { AppState, Platform } from "react-native";
+import { randomUUID } from "expo-crypto";
 import {
   SUPPORT_TIERS,
   isSupportProductId,
@@ -30,6 +31,12 @@ import {
   supportTransactions,
 } from "./purchaseCoordinator";
 import { SUPPORT_PURCHASES_ENABLED } from "./release";
+import {
+  readSupportPrices,
+  sameSupportPrice,
+  supportPriceLabel,
+  supportQuotedProducts,
+} from "./priceQuote";
 import type {
   SupportPurchaseStore,
   SupportStoreError,
@@ -50,6 +57,7 @@ type SupportPurchaseController = {
   selectProduct: (productId: string) => void;
   purchase: () => Promise<void>;
   reloadProducts: () => Promise<void>;
+  setScreenActive: (active: boolean) => void;
 };
 
 const SupportPurchaseContext = createContext<SupportPurchaseController | null>(
@@ -65,6 +73,7 @@ const disabledSupportPurchases: SupportPurchaseController = {
   selectProduct: () => {},
   purchase: async () => {},
   reloadProducts: async () => {},
+  setScreenActive: () => {},
 };
 
 function thrownStoreError(error: unknown): SupportStoreError {
@@ -82,7 +91,7 @@ export function SupportPurchaseProvider({
 }: {
   children: React.ReactNode;
 }) {
-  if (!SUPPORT_PURCHASES_ENABLED) {
+  if (!SUPPORT_PURCHASES_ENABLED || Platform.OS !== "ios") {
     return (
       <SupportPurchaseContext.Provider value={disabledSupportPurchases}>
         {children}
@@ -118,6 +127,17 @@ function EnabledSupportPurchaseProvider({
   const processing = useRef(new Set<string>());
   const completed = useRef(new Set<string>());
   const requestGate = useRef(new SupportPurchaseRequestGate()).current;
+  const screenActive = useRef(false);
+  const appActive = useRef(AppState.currentState === "active");
+  const catalogEpoch = useRef(0);
+  const catalogLoading = useRef(false);
+  const checkingPrice = useRef(false);
+  const refreshAfterCheck = useRef(false);
+  const latestProducts = useRef<SupportPurchaseState["products"]>([]);
+  const reloadProductsRef = useRef<() => Promise<void>>(async () => {});
+  const [priceStatus, setPriceStatus] = useState<
+    "checking" | "changed" | "unavailable" | null
+  >(null);
   const [errorReason, setErrorReason] = useState<SupportErrorReason | null>(
     null,
   );
@@ -138,7 +158,11 @@ function EnabledSupportPurchaseProvider({
         const pendingKey = supportTransactionKey(candidate);
         const reportsCurrentTransaction =
           pendingKey != null &&
-          requestGate.adoptRecoveryTransaction(candidate.productId, pendingKey);
+          requestGate.adoptRecoveryTransaction(
+            candidate.productId,
+            pendingKey,
+            candidate.attemptId,
+          );
         if (!mounted.current || !reportsCurrentTransaction) return;
         setErrorReason(null);
         dispatch({
@@ -165,7 +189,11 @@ function EnabledSupportPurchaseProvider({
         const invalidKey = supportTransactionKey(candidate);
         const reportsCurrentTransaction =
           invalidKey != null &&
-          requestGate.adoptRecoveryTransaction(candidate.productId, invalidKey);
+          requestGate.adoptRecoveryTransaction(
+            candidate.productId,
+            invalidKey,
+            candidate.attemptId,
+          );
         if (!mounted.current || !reportsCurrentTransaction) return;
         setErrorReason("verification");
         dispatch({ type: "purchaseAmbiguousError" });
@@ -179,6 +207,7 @@ function EnabledSupportPurchaseProvider({
       const reportsCurrentTransaction = requestGate.adoptRecoveryTransaction(
         transaction.productId,
         transactionKey,
+        candidate.attemptId,
       );
       processing.current.add(transactionKey);
       if (mounted.current && reportsCurrentTransaction) {
@@ -226,6 +255,15 @@ function EnabledSupportPurchaseProvider({
   const handleStoreError = useCallback(
     (error: SupportStoreError, requestToken?: number) => {
       if (!mounted.current) return;
+      // Global error events carry a SKU but no attempt identity. They duplicate
+      // request rejections and may arrive after a newer same-SKU purchase began.
+      // Only the originating promise can change this request's outcome; verified
+      // transaction updates remain authoritative for delayed approvals/recovery.
+      if (
+        requestToken === undefined ||
+        !requestGate.acceptsRequestError(requestToken)
+      )
+        return;
       const productId = supportProductForStoreError(
         error,
         requestGate.current(),
@@ -233,56 +271,36 @@ function EnabledSupportPurchaseProvider({
       if (!productId) return;
       const disposition = classifySupportStoreError(error.code);
       if (disposition === "cancelled") {
-        if (requestToken !== undefined) {
-          requestGate.releaseRequest(requestToken);
-        }
+        requestGate.releaseRequest(requestToken);
         setErrorReason(null);
         dispatch({ type: "purchaseCancelled" });
         return;
       }
       if (disposition === "pending") {
-        if (requestToken !== undefined) {
-          requestGate.markRequest(requestToken, "pending");
-        } else {
-          requestGate.markCurrent("pending");
-        }
+        requestGate.markRequest(requestToken, "pending");
         setErrorReason(null);
         dispatch({ type: "purchasePending", productId });
         return;
       }
       if (disposition === "verification") {
-        if (requestToken !== undefined) {
-          requestGate.markRequest(requestToken, "uncertain");
-        } else {
-          requestGate.markCurrent("uncertain");
-        }
+        requestGate.markRequest(requestToken, "uncertain");
         setErrorReason("verification");
         dispatch({ type: "purchaseAmbiguousError" });
         return;
       }
       if (disposition === "processing") {
-        if (requestToken !== undefined) {
-          requestGate.markRequest(requestToken, "uncertain");
-        } else {
-          requestGate.markCurrent("uncertain");
-        }
+        requestGate.markRequest(requestToken, "uncertain");
         setErrorReason("processing");
         dispatch({ type: "purchaseAmbiguousError" });
         return;
       }
       if (disposition === "failed") {
-        if (requestToken !== undefined) {
-          requestGate.releaseRequest(requestToken);
-        }
+        requestGate.releaseRequest(requestToken);
         setErrorReason("failed");
         dispatch({ type: "outcomeCleared" });
         return;
       }
-      if (requestToken !== undefined) {
-        requestGate.markRequest(requestToken, "uncertain");
-      } else {
-        requestGate.markCurrent("uncertain");
-      }
+      requestGate.markRequest(requestToken, "uncertain");
       setErrorReason("uncertain");
       dispatch({ type: "purchaseAmbiguousError" });
     },
@@ -366,45 +384,82 @@ function EnabledSupportPurchaseProvider({
       dispatch({ type: "availabilityUnavailable" });
     }
     const subscription = AppState.addEventListener("change", (next) => {
-      if (next === "active") void reconcile();
+      appActive.current = next === "active";
+      if (next !== "active") catalogEpoch.current++;
+      if (next === "active") {
+        if (screenActive.current && checkingPrice.current)
+          refreshAfterCheck.current = true;
+        if (screenActive.current && !requestGate.current())
+          void reloadProductsRef.current();
+        else void reconcile();
+      }
     });
     return () => {
       mounted.current = false;
+      catalogEpoch.current++;
       subscription.remove();
       void store.stop();
     };
-  }, [ensureConnected, reconcile, store]);
+  }, [ensureConnected, reconcile, requestGate, store]);
 
   const reloadProducts = useCallback(async () => {
     if (!store.supported) return;
+    if (checkingPrice.current) {
+      catalogEpoch.current++;
+      refreshAfterCheck.current = true;
+      return;
+    }
+    // Reconciliation may resolve an uncertain/unfinished payment, but refreshing
+    // prices must never erase pending approval or race an active payment.
+    if (requestGate.current()) {
+      await reconcile();
+      if (requestGate.current()) return;
+    }
+    const epoch = ++catalogEpoch.current;
+    catalogLoading.current = true;
+    setPriceStatus(null);
     setErrorReason(null);
     dispatch({ type: "productsLoading" });
     try {
       await ensureConnected();
       await reconcile();
-      const products = await store.getProducts(
-        SUPPORT_TIERS.map((tier) => tier.id),
+      const normalized = supportQuotedProducts(
+        await readSupportPrices(
+          store.getProducts(SUPPORT_TIERS.map((tier) => tier.id)),
+        ),
       );
-      if (!mounted.current) return;
-      const normalized = products.flatMap((product) =>
-        isSupportProductId(product.productId)
-          ? [{ id: product.productId, displayPrice: product.displayPrice }]
-          : [],
-      );
+      if (!mounted.current || epoch !== catalogEpoch.current) return;
+      latestProducts.current = normalized;
       if (normalized.length === 0) {
         dispatch({ type: "productsFailed" });
       } else {
         dispatch({ type: "productsLoaded", products: normalized });
       }
     } catch {
-      if (mounted.current) dispatch({ type: "productsFailed" });
+      if (mounted.current && epoch === catalogEpoch.current) {
+        latestProducts.current = [];
+        setPriceStatus("unavailable");
+        dispatch({ type: "productsFailed" });
+      }
+    } finally {
+      if (epoch === catalogEpoch.current) catalogLoading.current = false;
     }
-  }, [ensureConnected, reconcile, store]);
+  }, [ensureConnected, reconcile, requestGate, store]);
+  reloadProductsRef.current = reloadProducts;
+
+  const setScreenActive = useCallback((active: boolean) => {
+    screenActive.current = active;
+    if (!active) {
+      catalogEpoch.current++;
+      catalogLoading.current = false;
+    }
+  }, []);
 
   const selectProduct = useCallback(
     (productId: string) => {
       if (!isSupportProductId(productId)) return;
       if (requestGate.current()) return;
+      setPriceStatus(null);
       setErrorReason(null);
       dispatch({ type: "productSelected", productId });
     },
@@ -413,14 +468,81 @@ function EnabledSupportPurchaseProvider({
 
   const purchase = useCallback(async () => {
     const current = stateRef.current;
-    if (!canStartSupportPurchase(current) || !current.selectedProductId) return;
+    if (
+      !screenActive.current ||
+      !appActive.current ||
+      catalogLoading.current ||
+      !canStartSupportPurchase(current) ||
+      !current.selectedProductId
+    )
+      return;
     const productId = current.selectedProductId;
-    const requestToken = requestGate.tryAcquire(productId);
+    const displayed = current.products.find(
+      (product) => product.id === productId,
+    );
+    if (
+      !sameSupportPrice(
+        displayed,
+        latestProducts.current.find((product) => product.id === productId),
+      )
+    )
+      return;
+    const attemptId = randomUUID();
+    const requestToken = requestGate.tryAcquire(productId, attemptId);
     if (requestToken === null) return;
+    const epoch = ++catalogEpoch.current;
+    checkingPrice.current = true;
+    setPriceStatus("checking");
     setErrorReason(null);
+    // This is still a read, not a purchase. Failure safely releases the guard;
+    // only errors after requestPurchase enters StoreKit can be ambiguous.
+    try {
+      const products = supportQuotedProducts(
+        await readSupportPrices(
+          store.getProducts(SUPPORT_TIERS.map((tier) => tier.id)),
+        ),
+      );
+      if (
+        !mounted.current ||
+        !screenActive.current ||
+        !appActive.current ||
+        epoch !== catalogEpoch.current
+      ) {
+        throw new Error("support_price_check_interrupted");
+      }
+      const latest = products.find((product) => product.id === productId);
+      if (!latest) throw new Error("support_price_unavailable");
+      latestProducts.current = products;
+      dispatch({ type: "productsLoaded", products });
+      if (!sameSupportPrice(displayed, latest)) {
+        requestGate.releaseRequest(requestToken);
+        setPriceStatus("changed");
+        return;
+      }
+    } catch {
+      requestGate.releaseRequest(requestToken);
+      if (mounted.current) {
+        latestProducts.current = [];
+        setPriceStatus("unavailable");
+        dispatch({ type: "productsFailed" });
+      }
+      return;
+    } finally {
+      checkingPrice.current = false;
+      if (refreshAfterCheck.current) {
+        refreshAfterCheck.current = false;
+        if (mounted.current && screenActive.current && appActive.current) {
+          void reloadProductsRef.current();
+        }
+      }
+    }
+    setPriceStatus(null);
     dispatch({ type: "purchaseStarted", productId });
     try {
-      const transaction = await store.requestPurchase(productId);
+      const transaction = await store.requestPurchase(productId, attemptId);
+      // The transaction listener may have already finished this exact attempt.
+      // A late return must not erase success or modify a newer request.
+      if (!requestGate.ownsRequest(requestToken)) return;
       const transactionKey = transaction
         ? supportTransactionKey(transaction)
         : null;
@@ -468,7 +590,12 @@ function EnabledSupportPurchaseProvider({
         return {
           id: tier.id,
           labelKey: tier.labelKey,
-          displayPrice: storeProduct?.displayPrice ?? null,
+          displayPrice: storeProduct
+            ? supportPriceLabel(
+                storeProduct.displayPrice,
+                storeProduct.quote?.currency,
+              )
+            : null,
           available: state.productLoadStatus === "loading" || !!storeProduct,
         };
       }),
@@ -479,18 +606,33 @@ function EnabledSupportPurchaseProvider({
       visible: Platform.OS === "ios" && store.supported,
       products,
       selectedProductId: state.selectedProductId,
-      status: supportScreenStatus(state, errorReason),
+      status:
+        priceStatus === "checking" &&
+        ["idle", "cancelled"].includes(state.outcome.status)
+          ? { kind: "checking-price" }
+          : priceStatus === "changed" &&
+              ["idle", "cancelled"].includes(state.outcome.status)
+            ? { kind: "price-changed" }
+            : priceStatus === "unavailable" &&
+                ["idle", "cancelled"].includes(state.outcome.status)
+              ? { kind: "error", reason: "price" }
+              : supportScreenStatus(state, errorReason),
       canPurchase:
-        canStartSupportPurchase(state) && requestGate.current() === null,
+        canStartSupportPurchase(state) &&
+        requestGate.current() === null &&
+        !catalogLoading.current,
       selectProduct,
       purchase,
       reloadProducts,
+      setScreenActive,
     }),
     [
       errorReason,
       products,
+      priceStatus,
       purchase,
       reloadProducts,
+      setScreenActive,
       selectProduct,
       state,
       store.supported,

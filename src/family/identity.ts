@@ -12,7 +12,7 @@ export type PilotIdentity = {
 };
 
 // This response recognizes only the JWT subject. Account admission, deletion
-// and family permissions are still unknown until /v1/me and the snapshot.
+// and family permissions require /v1/me or a live read for the bound family.
 export type TokenSession = {
   status: "token_valid";
   userId: string;

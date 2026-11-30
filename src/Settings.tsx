@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import {
-  Image,
+  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -10,9 +10,8 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import * as ImagePicker from "expo-image-picker";
-import { State, validateState } from "./domain";
-import { Theme, T, Card, Field, Button, Chips, row, heading } from "./ui";
+import type { State } from "./domain";
+import { Theme, T, Card, Field, Button, row, heading } from "./ui";
 import CareIcon from "./CareIcon";
 import { exportBackup, importBackup } from "./backup";
 import {
@@ -29,7 +28,7 @@ import {
   updateReminderSilent,
 } from "./reminders";
 import { type ReminderMode, type ReminderSettings } from "./reminderSettings";
-import { copyAvatarFile, deleteAvatarFile } from "./avatar";
+import { deleteAvatarFile } from "./avatar";
 import {
   LOCALE_REGISTRY,
   localeDefinition,
@@ -38,54 +37,19 @@ import {
   type LanguagePreference,
 } from "./i18n";
 import type { RecordView } from "./recordCalendar";
+import type { RecordExpansionDefaults } from "./recordPreferences";
 import NativeDateTimeField from "./NativeDateTimeField";
 import RecordActionButton from "./RecordActionButton";
+import SettingsSection from "./SettingsSection";
 import Modal from "./AccessibleModal";
+import { DEFAULT_BOTTLE_CAPACITY, isBottleCapacity } from "./bottleCapacity";
+import { formatEditableNumber, parseLocalizedNumber } from "./localeNumbers";
 
 const reminderKindLabels = {
   feed: "喂养",
   diaper: "换尿布",
   sleep: "睡眠",
 } as const;
-
-function SettingsSection({
-  title,
-  busy,
-  children,
-}: {
-  title: string;
-  busy: boolean;
-  children: React.ReactNode;
-}) {
-  const c = useContext(Theme);
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <Card>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t(expanded ? "收起{section}" : "展开{section}", {
-          section: t(title),
-        })}
-        accessibilityState={{ expanded, disabled: busy }}
-        aria-expanded={expanded}
-        disabled={busy}
-        onPress={() => setExpanded((value) => !value)}
-        style={({ pressed }) => [
-          row,
-          { minHeight: 44, flexWrap: "wrap", opacity: pressed ? 0.7 : 1 },
-        ]}
-      >
-        <T style={{ flex: 1, minWidth: 0, fontSize: 18, fontWeight: "700" }}>
-          {title}
-        </T>
-        <T style={{ color: c.primary, fontSize: 13, flexShrink: 0 }}>
-          {expanded ? "收起　⌃" : "展开　⌄"}
-        </T>
-      </Pressable>
-      {expanded ? children : null}
-    </Card>
-  );
-}
 
 export default function Settings({
   familyUiPreview = false,
@@ -94,12 +58,12 @@ export default function Settings({
   familySharingVisible = false,
   sharedMode = false,
   onExportFamilyBackup,
-  sharedOwner = false,
-  sharedAvatarEditable = false,
   sharedReminders,
-  familyPushPanel,
-  profileVersion,
   initialProfileExpanded = false,
+  personalChildId,
+  multiplePersonalChildren = false,
+  childManagement,
+  onChildrenExpanded,
   state,
   avatarUri,
   onAvatarChange,
@@ -107,6 +71,16 @@ export default function Settings({
   themePreference,
   recordView,
   onRecordViewChange,
+  recordExpansionDefaults,
+  recordPreferencesReady = true,
+  recordPreferencesLoadFailed = false,
+  onRetryRecordPreferences,
+  onRecordExpansionDefaultsChange,
+  bottleCapacity = DEFAULT_BOTTLE_CAPACITY,
+  bottleCapacityReady = true,
+  bottleCapacityLoadFailed = false,
+  onRetryBottleCapacity,
+  onBottleCapacityChange,
   onDarkMode,
   language,
   onLanguageChange,
@@ -120,12 +94,12 @@ export default function Settings({
   familySharingVisible?: boolean;
   sharedMode?: boolean;
   onExportFamilyBackup?: () => Promise<void>;
-  sharedOwner?: boolean;
-  sharedAvatarEditable?: boolean;
   sharedReminders?: React.ReactNode;
-  familyPushPanel?: React.ReactNode;
-  profileVersion?: string;
   initialProfileExpanded?: boolean;
+  personalChildId?: string;
+  multiplePersonalChildren?: boolean;
+  childManagement: React.ReactNode;
+  onChildrenExpanded?: (expanded: boolean) => void;
   state: State;
   avatarUri: string | null;
   onAvatarChange: (uri: string | null) => Promise<void>;
@@ -137,6 +111,18 @@ export default function Settings({
   themePreference: boolean | null;
   recordView: RecordView;
   onRecordViewChange: (value: RecordView) => Promise<void>;
+  recordExpansionDefaults: RecordExpansionDefaults;
+  recordPreferencesReady?: boolean;
+  recordPreferencesLoadFailed?: boolean;
+  onRetryRecordPreferences?: () => void;
+  onRecordExpansionDefaultsChange: (
+    value: RecordExpansionDefaults,
+  ) => Promise<void>;
+  bottleCapacity?: number;
+  bottleCapacityReady?: boolean;
+  bottleCapacityLoadFailed?: boolean;
+  onRetryBottleCapacity?: () => void;
+  onBottleCapacityChange?: (value: number) => Promise<void>;
   onDarkMode: (v: boolean | null) => Promise<void>;
   language: LanguagePreference;
   onLanguageChange: (language: LanguagePreference) => Promise<void>;
@@ -145,30 +131,29 @@ export default function Settings({
   onOpenFamily: () => void;
 }) {
   const c = useContext(Theme);
-  const { localize: copy } = useI18n();
+  const { localize: copy, formattingLocale } = useI18n();
+  const [capacityText, setCapacityText] = useState(() =>
+    formatEditableNumber(bottleCapacity, formattingLocale),
+  );
+  const [capacityError, setCapacityError] = useState("");
+  const [capacityMessage, setCapacityMessage] = useState("");
+  useEffect(() => {
+    setCapacityText(formatEditableNumber(bottleCapacity, formattingLocale));
+  }, [bottleCapacity, formattingLocale]);
   const { fontScale } = useWindowDimensions();
   const largeText = fontScale > 1.3;
-  const [profileDirty, setProfileDirty] = useState(false);
-  const draftProfileVersion = useRef(profileVersion);
   const sharing = useRef(sharedMode);
   sharing.current = sharedMode;
-  const [name, setName] = useState(state.profile.name),
-    [birthDate, setBirthDate] = useState(state.profile.birthDate),
-    [sex, setSex] = useState<string>(state.profile.sex);
   const [busy, setBusy] = useState(false),
     lock = useRef(false),
     mounted = useRef(true);
   const [languagePickerOpen, setLanguagePickerOpen] = useState(false);
-  const [savingProfile, setSavingProfile] = useState(false);
   const [error, setError] = useState(""),
     [message, setMessage] = useState("");
   const [pending, setPending] = useState<State | null>(null),
     [backupNotice, setBackupNotice] = useState("");
   const [backupImportError, setBackupImportError] = useState("");
   const source = "备份文件";
-  const [profileExpanded, setProfileExpanded] = useState(
-    initialProfileExpanded,
-  );
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [mode, setMode] = useState<ReminderMode>("once"),
     [minutes, setMinutes] = useState("120"),
@@ -185,19 +170,6 @@ export default function Settings({
     setSilent(settings.silent);
   }
   useEffect(() => {
-    if (profileDirty) return;
-    setName(state.profile.name);
-    setBirthDate(state.profile.birthDate);
-    setSex(state.profile.sex);
-    draftProfileVersion.current = profileVersion;
-  }, [
-    state.profile.name,
-    state.profile.birthDate,
-    state.profile.sex,
-    profileVersion,
-    profileDirty,
-  ]);
-  useEffect(() => {
     if (sharedMode) {
       setPending(null);
       setBackupNotice("");
@@ -208,7 +180,10 @@ export default function Settings({
   useEffect(() => {
     mounted.current = true;
     if (!sharedMode && Platform.OS !== "web")
-      Promise.all([listReminders(), loadReminderSettings()])
+      Promise.all([
+        listReminders(personalChildId),
+        loadReminderSettings(personalChildId),
+      ])
         .then(([items, savedSettings]) => {
           if (!mounted.current || sharing.current) return;
           setReminders(items);
@@ -217,7 +192,9 @@ export default function Settings({
           if (settings) {
             applyReminderSettings(settings);
             if (!savedSettings)
-              void saveReminderSettings(settings).catch(() => {});
+              void saveReminderSettings(settings, personalChildId).catch(
+                () => {},
+              );
           }
         })
         .catch((e) => {
@@ -227,12 +204,11 @@ export default function Settings({
     return () => {
       mounted.current = false;
     };
-  }, [sharedMode]);
-  async function run(task: () => Promise<void>, profileSave = false) {
+  }, [sharedMode, personalChildId]);
+  async function run(task: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    setSavingProfile(profileSave);
     setError("");
     setMessage("");
     try {
@@ -244,12 +220,11 @@ export default function Settings({
       lock.current = false;
       if (mounted.current) {
         setBusy(false);
-        setSavingProfile(false);
       }
     }
   }
   async function refresh() {
-    const values = await listReminders();
+    const values = await listReminders(personalChildId);
     if (mounted.current) setReminders(values);
   }
   function reminderSettings(nextSilent = silent): ReminderSettings {
@@ -275,9 +250,9 @@ export default function Settings({
     void run(async () => {
       try {
         const settings = reminderSettings(nextSilent);
-        await saveReminderSettings(settings);
+        await saveReminderSettings(settings, personalChildId);
         if (settings.mode === "after-feed")
-          await saveAutoFeedReminder(settings);
+          await saveAutoFeedReminder(settings, personalChildId);
         await Promise.all(
           reminders
             .filter(
@@ -285,7 +260,9 @@ export default function Settings({
                 reminder.settings?.kind === settings.kind &&
                 reminder.settings.mode === settings.mode,
             )
-            .map((reminder) => updateReminderSilent(reminder.id, nextSilent)),
+            .map((reminder) =>
+              updateReminderSilent(reminder.id, nextSilent, personalChildId),
+            ),
         );
         await refresh();
         setMessage("提醒设置已自动保存");
@@ -300,6 +277,44 @@ export default function Settings({
       await onDarkMode(nextDarkMode);
       setMessage("主题已自动保存");
     });
+  }
+  function changeCapacity() {
+    if (lock.current || !bottleCapacityReady || !onBottleCapacityChange) return;
+    const next = parseLocalizedNumber(capacityText, formattingLocale);
+    setCapacityMessage("");
+    if (!isBottleCapacity(next)) {
+      setCapacityError("请输入 1–2000 mL 之间的整数容量。");
+      return;
+    }
+    setCapacityError("");
+    void run(async () => {
+      try {
+        await onBottleCapacityChange(next);
+        if (mounted.current) setCapacityMessage("奶瓶容量已保存");
+      } catch {
+        if (mounted.current) setCapacityError("无法保存奶瓶容量，请重试。");
+      }
+    });
+  }
+  async function changeRecordExpansion(
+    key: keyof RecordExpansionDefaults,
+    value: boolean,
+  ) {
+    if (lock.current || !recordPreferencesReady) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await onRecordExpansionDefaultsChange({
+        ...recordExpansionDefaults,
+        [key]: value,
+      });
+    } catch {
+      if (mounted.current) setError(t("无法保存视图设置，请重试。"));
+    } finally {
+      lock.current = false;
+      if (mounted.current) setBusy(false);
+    }
   }
   return (
     <View style={{ gap: 18 }}>
@@ -321,245 +336,15 @@ export default function Settings({
         </Card>
       )}
       {accountPanel}
-      <Card>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t(
-            profileExpanded ? "收起宝宝档案" : "展开宝宝档案",
-          )}
-          accessibilityState={{ expanded: profileExpanded, disabled: busy }}
-          aria-expanded={profileExpanded}
-          disabled={busy}
-          onPress={() => setProfileExpanded((expanded) => !expanded)}
-          style={({ pressed }) => [
-            row,
-            { minHeight: 44, flexWrap: "wrap", opacity: pressed ? 0.7 : 1 },
-          ]}
-        >
-          <T style={{ flex: 1, minWidth: 0, fontSize: 18, fontWeight: "700" }}>
-            宝宝档案
-          </T>
-          <T style={{ color: c.primary, fontSize: 13 }}>
-            {profileExpanded ? "收起　⌃" : "展开　⌄"}
-          </T>
-        </Pressable>
-        {profileExpanded ? (
-          <>
-            {sharedMode && !sharedOwner ? (
-              <T raw style={{ color: c.muted, fontSize: 13 }}>
-                {copy(
-                  "宝宝档案由家庭管理员编辑。",
-                  "Only the family admin can edit the baby profile.",
-                )}
-              </T>
-            ) : null}
-            <View
-              pointerEvents={
-                busy || (sharedMode && !sharedOwner) ? "none" : "auto"
-              }
-              style={{ gap: 14 }}
-            >
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 14 }}
-              >
-                <View
-                  style={{
-                    width: 70,
-                    height: 70,
-                    borderRadius: 35,
-                    backgroundColor: c.avatar,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    overflow: "hidden",
-                  }}
-                >
-                  {avatarUri ? (
-                    <Image
-                      accessibilityLabel={t("宝宝头像")}
-                      resizeMode="cover"
-                      source={{ uri: avatarUri }}
-                      style={{ width: 70, height: 70 }}
-                    />
-                  ) : (
-                    <T style={{ color: c.primary, fontSize: 28 }}>☘</T>
-                  )}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <T style={{ fontWeight: "600" }}>宝宝头像</T>
-                  <T raw style={{ color: c.muted, fontSize: 12 }}>
-                    {sharedMode
-                      ? copy(
-                          "宝宝头像与家庭共享，由管理员管理。",
-                          "The baby photo is shared with the family and managed by the admin.",
-                        )
-                      : t("仅保存在这台设备，不会上传")}
-                  </T>
-                </View>
-              </View>
-              {sharedMode && !sharedOwner ? null : Platform.OS === "web" ? (
-                <T style={{ color: c.muted, fontSize: 12 }}>
-                  网页预览不支持保存本机头像，请在手机安装版中设置。
-                </T>
-              ) : (
-                <View
-                  style={{
-                    flexDirection: largeText ? "column" : "row",
-                    gap: 10,
-                  }}
-                >
-                  <Button
-                    label={avatarUri ? "更换照片" : "选择照片"}
-                    secondary
-                    disabled={busy || (sharedMode && !sharedAvatarEditable)}
-                    style={{ flex: 1 }}
-                    onPress={() =>
-                      run(async () => {
-                        if (sharedMode && !sharedAvatarEditable) return;
-                        const result =
-                          await ImagePicker.launchImageLibraryAsync({
-                            mediaTypes: ["images"],
-                            allowsEditing: true,
-                            aspect: [1, 1],
-                            quality: 0.7,
-                          });
-                        if (
-                          result.canceled ||
-                          sharing.current !== sharedMode ||
-                          !mounted.current
-                        )
-                          return;
-                        if (sharedMode) {
-                          await onAvatarChange(result.assets[0].uri);
-                          if (mounted.current)
-                            setMessage(
-                              copy(
-                                "头像已保存，等待家庭同步。",
-                                "Photo saved, waiting for family sync.",
-                              ),
-                            );
-                          return;
-                        }
-                        const nextAvatar = await copyAvatarFile(
-                          result.assets[0].uri,
-                        );
-                        try {
-                          await onAvatarChange(nextAvatar);
-                        } catch (e) {
-                          await deleteAvatarFile(nextAvatar);
-                          throw e;
-                        }
-                        await deleteAvatarFile(avatarUri);
-                        setMessage("宝宝头像已保存到本机");
-                      })
-                    }
-                  />
-                  {avatarUri ? (
-                    <RecordActionButton
-                      action="delete"
-                      accessibilityLabel={t("移除头像")}
-                      accessibilityHint={copy(
-                        "移除宝宝头像",
-                        "Removes the baby photo",
-                      )}
-                      disabled={busy || (sharedMode && !sharedAvatarEditable)}
-                      onPress={() =>
-                        run(async () => {
-                          await onAvatarChange(null);
-                          if (!sharedMode) await deleteAvatarFile(avatarUri);
-                          setMessage("宝宝头像已移除");
-                        })
-                      }
-                    />
-                  ) : null}
-                </View>
-              )}
-              <Field
-                editable={!busy && (!sharedMode || sharedOwner)}
-                label="宝宝名字"
-                value={name}
-                onChange={(value) => {
-                  setProfileDirty(true);
-                  setName(value);
-                }}
-                maxLength={100}
-                placeholder="宝宝"
-              />
-              <NativeDateTimeField
-                editable={!busy && (!sharedMode || sharedOwner)}
-                label="出生日期 · 可暂不填写"
-                mode="date"
-                optional
-                minimumDate={new Date(1900, 0, 1)}
-                maximumDate={new Date()}
-                value={birthDate}
-                onChange={(value) => {
-                  setProfileDirty(true);
-                  setBirthDate(value);
-                }}
-                placeholder="YYYY-MM-DD"
-              />
-              <T style={{ color: c.muted, fontSize: 13 }}>
-                性别 · 用于匹配成长参考曲线
-              </T>
-              <Chips
-                disabled={busy || (sharedMode && !sharedOwner)}
-                value={sex}
-                onChange={(value) => {
-                  setProfileDirty(true);
-                  setSex(value);
-                }}
-                iconized
-                options={[
-                  { label: "男宝宝", value: "male", icon: "♂" },
-                  { label: "女宝宝", value: "female", icon: "♀" },
-                  { label: "暂不填写", value: "unspecified", icon: "○" },
-                ]}
-              />
-            </View>
-            <Button
-              label={savingProfile ? "正在保存" : "保存档案"}
-              disabled={busy || (sharedMode && !sharedOwner)}
-              onPress={() =>
-                run(async () => {
-                  if (sharedMode && !sharedOwner) return;
-                  const validated = validateState({
-                    schemaVersion: 1,
-                    entries: [],
-                    profile: {
-                      name: name.trim(),
-                      birthDate: birthDate.trim(),
-                      sex,
-                    },
-                  });
-                  const next = { ...state, profile: validated.profile };
-                  if (next.profile.birthDate) {
-                    const now = new Date(),
-                      today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-                    if (next.profile.birthDate > today)
-                      throw new Error("出生日期不能在未来");
-                  }
-                  await onCommit(next, false, draftProfileVersion.current);
-                  setProfileDirty(false);
-                  setMessage("宝宝档案已保存");
-                }, true)
-              }
-            />
-            {sharedMode && profileDirty ? (
-              <Button
-                secondary
-                label={copy(
-                  "取消修改，查看最新档案",
-                  "Discard changes and show latest profile",
-                )}
-                onPress={() => {
-                  setProfileDirty(false);
-                  setError("");
-                }}
-              />
-            ) : null}
-          </>
-        ) : null}
-      </Card>
+      <SettingsSection
+        title={copy("孩子管理", "Manage children")}
+        busy={busy || !!pending}
+        initialExpanded={initialProfileExpanded}
+        onExpandedChange={onChildrenExpanded}
+        retainContent
+      >
+        {childManagement}
+      </SettingsSection>
       {familySharingVisible || familyUiPreview ? (
         <Card>
           <Pressable
@@ -831,50 +616,176 @@ export default function Settings({
           自动跟随设备的系统外观，选择后立即保存。
         </T>
       </SettingsSection>
-      <SettingsSection title="记录默认视图" busy={busy}>
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel={t("记录默认视图")}
-        >
-          {(
-            [
-              ["calendar", "日历视图", "▦"],
-              ["bars", "柱状图", "▥"],
-            ] as const
-          ).map(([value, label, icon]) => (
-            <Pressable
-              key={value}
-              accessibilityRole="radio"
-              accessibilityLabel={t(label)}
-              accessibilityState={{
-                checked: recordView === value,
-                disabled: busy,
-              }}
+      <SettingsSection title="奶瓶容量" busy={busy}>
+        {bottleCapacityLoadFailed ? (
+          <>
+            <T accessibilityRole="alert" style={{ color: c.danger }}>
+              无法读取奶瓶容量，请重试。
+            </T>
+            <Button
+              label="重新读取"
+              onPress={() => onRetryBottleCapacity?.()}
               disabled={busy}
-              style={[row, { minHeight: 52 }]}
-              onPress={async () => {
-                if (lock.current) return;
-                lock.current = true;
-                setBusy(true);
-                setError("");
-                try {
-                  await onRecordViewChange(value);
-                } catch {
-                  setError(t("无法保存视图设置，请重试。"));
-                } finally {
-                  lock.current = false;
-                  if (mounted.current) setBusy(false);
-                }
-              }}
-            >
-              <T style={{ fontSize: 24, width: 30 }}>{icon}</T>
-              <T style={{ flex: 1 }}>{label}</T>
-              <T style={{ color: c.primary, fontSize: 22 }}>
-                {recordView === value ? "✓" : "○"}
-              </T>
-            </Pressable>
-          ))}
+            />
+          </>
+        ) : !bottleCapacityReady && !busy ? (
+          <T accessibilityLiveRegion="polite" style={{ color: c.muted }}>
+            正在读取奶瓶容量…
+          </T>
+        ) : null}
+        <View testID="bottle-capacity-field">
+          <Field
+            label="容量 · mL"
+            value={capacityText}
+            keyboardType="number-pad"
+            editable={!busy && bottleCapacityReady}
+            onChange={(value) => {
+              setCapacityText(value);
+              setCapacityError("");
+              setCapacityMessage("");
+            }}
+          />
         </View>
+        <T style={{ color: c.muted, fontSize: 13 }}>
+          用于选择奶量时的最大刻度，默认 250 mL。
+        </T>
+        {capacityError ? (
+          <T accessibilityRole="alert" style={{ color: c.danger }}>
+            {capacityError}
+          </T>
+        ) : null}
+        <View testID="bottle-capacity-save">
+          <Button
+            label="保存容量"
+            onPress={changeCapacity}
+            disabled={busy || !bottleCapacityReady || !onBottleCapacityChange}
+          />
+        </View>
+        {capacityMessage ? (
+          <T accessibilityLiveRegion="polite" style={{ color: c.primary }}>
+            {capacityMessage}
+          </T>
+        ) : null}
+      </SettingsSection>
+      <SettingsSection title="记录默认视图" busy={busy}>
+        {recordPreferencesLoadFailed ? (
+          <>
+            <T accessibilityRole="alert" style={{ color: c.danger }}>
+              无法读取记录视图设置，请重试。
+            </T>
+            <Button
+              label="重新读取"
+              onPress={() => onRetryRecordPreferences?.()}
+            />
+          </>
+        ) : !recordPreferencesReady && !busy ? (
+          <ActivityIndicator color={c.primary} />
+        ) : null}
+        {(
+          [
+            ["overview", "概览", "概览"],
+            ["rhythm", "作息规律", "作息规律"],
+            ["pastDays", "每日图表", "往日柱状图"],
+          ] as const
+        ).map(([key, title, label]) => (
+          <View
+            key={key}
+            testID={`record-default-group-${key}`}
+            style={{
+              gap: 4,
+              ...(key !== "overview"
+                ? {
+                    borderTopWidth: 1,
+                    borderColor: c.line,
+                    paddingTop: 16,
+                    marginTop: 4,
+                  }
+                : {}),
+            }}
+          >
+            <T accessibilityRole="header" style={{ fontWeight: "600" }}>
+              {title}
+            </T>
+            <Pressable
+              testID={`record-default-target-${key}`}
+              accessible={false}
+              focusable={false}
+              tabIndex={-1}
+              disabled={busy || !recordPreferencesReady}
+              onPress={() =>
+                void changeRecordExpansion(key, !recordExpansionDefaults[key])
+              }
+              style={[row, { minHeight: 52, gap: 12 }]}
+            >
+              <T style={{ flex: 1 }}>
+                {key === "pastDays" ? "默认展开往日图表" : "默认展开"}
+              </T>
+              <Switch
+                testID={`record-default-${key}`}
+                accessibilityLabel={`${t("默认展开")} · ${t(label)}`}
+                hitSlop={8}
+                value={recordExpansionDefaults[key]}
+                disabled={busy || !recordPreferencesReady}
+                onValueChange={(value) =>
+                  void changeRecordExpansion(key, value)
+                }
+              />
+            </Pressable>
+            {key === "overview" ? (
+              <>
+                <T style={{ fontSize: 13, color: c.muted }}>默认视图</T>
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={`${t("概览")} · ${t("默认视图")}`}
+                >
+                  {(
+                    [
+                      ["calendar", "日历视图", "▦"],
+                      ["bars", "柱状图", "▥"],
+                    ] as const
+                  ).map(([value, optionLabel, icon]) => (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="radio"
+                      accessibilityLabel={t(optionLabel)}
+                      accessibilityState={{
+                        checked: recordView === value,
+                        disabled: busy,
+                      }}
+                      disabled={busy}
+                      style={[row, { minHeight: 52 }]}
+                      onPress={async () => {
+                        if (lock.current) return;
+                        lock.current = true;
+                        setBusy(true);
+                        setError("");
+                        try {
+                          await onRecordViewChange(value);
+                        } catch {
+                          if (mounted.current)
+                            setError(t("无法保存视图设置，请重试。"));
+                        } finally {
+                          lock.current = false;
+                          if (mounted.current) setBusy(false);
+                        }
+                      }}
+                    >
+                      <T style={{ fontSize: 24, width: 30 }}>{icon}</T>
+                      <T style={{ flex: 1 }}>{optionLabel}</T>
+                      <T style={{ color: c.primary, fontSize: 22 }}>
+                        {recordView === value ? "✓" : "○"}
+                      </T>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            ) : key === "pastDays" ? (
+              <T style={{ fontSize: 13, color: c.muted }}>
+                今天的柱状图始终展开。
+              </T>
+            ) : null}
+          </View>
+        ))}
         <T style={{ fontSize: 13, color: c.muted }}>
           选择后立即保存；每次进入记录页时使用，也可在记录页临时切换。
         </T>
@@ -1131,6 +1042,7 @@ export default function Settings({
                           settings.minutes,
                           silent,
                           state.entries,
+                          personalChildId,
                         );
                       else
                         await addReminder(
@@ -1139,8 +1051,9 @@ export default function Settings({
                           mode === "daily" ? dailyTime.trim() : undefined,
                           silent,
                           kind,
+                          personalChildId,
                         );
-                      await saveReminderSettings(settings);
+                      await saveReminderSettings(settings, personalChildId);
                       await refresh();
                       setMessage(
                         mode === "after-feed"
@@ -1184,7 +1097,7 @@ export default function Settings({
                         disabled={busy}
                         onPress={() =>
                           run(async () => {
-                            await cancelReminder(reminder.id);
+                            await cancelReminder(reminder.id, personalChildId);
                             await refresh();
                             setMessage("提醒已取消");
                           })
@@ -1206,14 +1119,6 @@ export default function Settings({
           </T>
         ) : null}
       </SettingsSection>
-      {familyPushPanel ? (
-        <SettingsSection
-          title={copy("家人记录通知", "Family entry notifications")}
-          busy={busy}
-        >
-          {familyPushPanel}
-        </SettingsSection>
-      ) : null}
       <SettingsSection title="备份与恢复" busy={busy}>
         {sharedMode ? (
           <>
@@ -1224,10 +1129,7 @@ export default function Settings({
               )}
             </T>
             <Button
-              label={copy(
-                "下载并导出家庭备份",
-                "Download and export family backup",
-              )}
+              label={copy("下载家庭备份", "Download family backup")}
               disabled={busy || !onExportFamilyBackup}
               onPress={() =>
                 run(async () => {
@@ -1259,6 +1161,15 @@ export default function Settings({
           </>
         ) : (
           <>
+            {multiplePersonalChildren ? (
+              <T raw style={{ color: c.muted, fontSize: 13 }}>
+                {copy(
+                  "备份和恢复适用于当前孩子「{name}」。",
+                  "Backup and restore apply to the selected child, {name}.",
+                  { name: state.profile.name },
+                )}
+              </T>
+            ) : null}
             <T style={{ color: c.muted, fontSize: 13 }}>
               记录保存在当前设备。换手机或卸载前，请导出备份并妥善保存。备份包含宝宝档案和全部记录，不含提醒；重新安装后需重新设置提醒。
             </T>

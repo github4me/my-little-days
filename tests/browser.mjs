@@ -2,6 +2,7 @@ import { chromium } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
 import assert from "node:assert/strict";
+import { verifyGrowthHistory } from "./growth-history-browser.mjs";
 const bundled = process.env.USE_BUNDLED_CHROMIUM
   ? (await import("@sparticuz/chromium")).default
   : null;
@@ -27,6 +28,11 @@ page.setDefaultTimeout(8000);
 async function chooseEnglish() {
   await page.getByTestId("language-picker-row").click();
   return page.getByRole("radio", { name: "English", exact: true }).click();
+}
+async function expandOverview() {
+  const toggle = page.getByTestId("record-overview-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) === "false")
+    await toggle.click();
 }
 await page.addInitScript(() => {
   localStorage.setItem("little-days-v1-language", "zh");
@@ -56,7 +62,7 @@ await page.route("http://little-days.test/**", async (route) => {
     url.pathname.startsWith("/font/") && fontDir
       ? path.join(fontDir, url.pathname.slice(6))
       : path.resolve(
-          "dist-web",
+          process.env.BROWSER_EXPORT_DIR ?? "dist-web",
           "." + (url.pathname === "/" ? "/index.html" : url.pathname),
         );
   try {
@@ -81,15 +87,25 @@ await page.route("http://little-days.test/**", async (route) => {
 });
 
 await page.goto("http://little-days.test/");
-// Run existing chart regressions with the explicit Bar preference. Calendar
-// defaults and preference round trips are covered at the end of this suite.
-await page.evaluate(() =>
-  localStorage.setItem("little-days-v1-record-view", "bars"),
-);
+// Run existing chart/edit regressions with explicitly expanded past days.
+// Collapsed defaults and independent switches have a dedicated browser suite.
+await page.evaluate(() => {
+  localStorage.setItem("little-days-v1-record-view", "bars");
+  localStorage.setItem(
+    "little-days-v1-record-expansion-defaults",
+    JSON.stringify({ overview: false, rhythm: false, pastDays: true }),
+  );
+});
 await page.reload();
-await page.getByText("Baby的小日子", { exact: true }).waitFor();
+await page.getByText("Baby的每天", { exact: true }).waitFor();
+assert.deepEqual(
+  await page
+    .getByRole("tab")
+    .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("aria-label"))),
+  ["今天", "记录", "照护", "成长", "我的"],
+);
 await page.getByRole("button", { name: "打开宝宝档案", exact: true }).click();
-await page.getByRole("button", { name: "收起宝宝档案", exact: true }).waitFor();
+await page.getByRole("button", { name: "收起孩子管理", exact: true }).waitFor();
 await page.getByRole("button", { name: "保存档案", exact: true }).waitFor();
 await page.getByRole("tab", { name: "今天", exact: true }).click();
 await page.getByRole("tab", { name: "照护", exact: true }).click();
@@ -208,7 +224,7 @@ await page.evaluate(() => {
   );
 });
 await page.reload();
-await page.getByText("QQ的小日子", { exact: true }).waitFor();
+await page.getByText("QQ的每天", { exact: true }).waitFor();
 assert.equal(await page.getByText("● 仅此设备", { exact: true }).count(), 0);
 assert.match(
   await page.getByTestId("today-feed-recency").innerText(),
@@ -277,6 +293,14 @@ for (const label of [
 assert.equal(await page.getByRole("textbox").count(), 0);
 await page.getByText("2 次喂奶 · 250 mL · 21分钟", { exact: true }).waitFor();
 assert.equal(
+  await page
+    .getByTestId("record-overview-toggle")
+    .getAttribute("aria-expanded"),
+  "false",
+);
+assert.equal(await page.getByTestId("record-range-options").count(), 0);
+assert.ok((await page.getByTestId("record-bars-plot").count()) >= 1);
+assert.equal(
   await page.getByRole("button", { name: /^编辑喂奶(?: · .*)?$/ }).count(),
   0,
 );
@@ -322,6 +346,7 @@ await page.evaluate(() => document.fonts.ready);
 await page.screenshot({
   path: path.join(screenshotDir, "records-preview.png"),
 });
+await page.getByTestId("record-overview-toggle").click();
 await page.getByRole("button", { name: "时长", exact: true }).click();
 const recordUnitOptions = await Promise.all(
   ["mL", "时长"].map((name) =>
@@ -333,14 +358,14 @@ await page
   .getByRole("button", { name: /^编辑喂奶(?: · .*)?$/ })
   .first()
   .click();
-const quickAmountButtons = await Promise.all(
-  [60, 90, 120, 150].map((amount) =>
-    page
-      .getByRole("button", { name: `${amount} mL`, exact: true })
-      .boundingBox(),
-  ),
-);
-assert.ok(quickAmountButtons.every(Boolean));
+await page.getByRole("button", { name: "60 mL", exact: true }).waitFor();
+// Read the row together so the editor's scroll position is the same for all choices.
+const quickAmountButtons = await page
+  .getByRole("button", { name: /^(60|90|120|150) mL$/ })
+  .evaluateAll((elements) =>
+    elements.map((el) => el.getBoundingClientRect().toJSON()),
+  );
+assert.equal(quickAmountButtons.length, 4);
 const quickAmountTop = quickAmountButtons[0].y;
 assert.ok(
   quickAmountButtons.every((box) => Math.abs(box.y - quickAmountTop) < 1),
@@ -353,6 +378,11 @@ await page.getByRole("button", { name: "尿布", exact: true }).click();
 await page
   .getByText("1 次更换 · 有尿 1 次 · 有便 1 次", { exact: true })
   .waitFor();
+assert.equal(await page.getByTestId("record-bars-plot").count(), 2);
+assert.equal(
+  await page.getByRole("button", { name: /^编辑尿布 · / }).count(),
+  0,
+);
 await page.evaluate(() => window.scrollTo(0, 0));
 await page
   .getByRole("button", { name: "展开当日明细", exact: true })
@@ -418,6 +448,7 @@ assert.equal(
 );
 await page.getByRole("button", { name: "睡眠", exact: true }).click();
 await page.getByText("1 段睡眠 · 3小时1分", { exact: true }).waitFor();
+assert.equal(await page.getByTestId("daily-sleep-chart").count(), 1);
 await page
   .getByRole("button", { name: "展开当日明细", exact: true })
   .first()
@@ -477,7 +508,7 @@ for (const section of ["主题", "照护提醒", "备份与恢复", "致谢"]) {
   if (section === "致谢") {
     await page
       .getByText(
-        "感谢 Trista（来自 FPH）和她群里的 Mia、Violet、Bill 提出的建议与想法，也感谢群里每一位妈妈爸爸的支持。期待更多妈妈爸爸出现在这里，一起让小日子更好。",
+        "感谢 Trista（来自 FPH）和她群里的 Mia、Violet、Bill 提出的建议与想法，也感谢群里每一位妈妈爸爸的支持。期待更多妈妈爸爸出现在这里，一起让成长小记更好。",
         { exact: true },
       )
       .waitFor();
@@ -504,7 +535,8 @@ assert.equal(
     .count(),
   0,
 );
-await page.getByRole("button", { name: "展开宝宝档案", exact: true }).click();
+await page.getByRole("button", { name: "展开孩子管理", exact: true }).click();
+await page.getByRole("button", { name: /^展开.+的档案$/ }).click();
 await page.getByLabel("宝宝名字", { exact: true }).waitFor();
 const sexOptions = await Promise.all(
   ["男宝宝", "女宝宝", "暂不填写"].map((name) =>
@@ -617,10 +649,26 @@ await page
   .getByRole("button", { name: "Privacy & support", exact: true })
   .click();
 await page.getByText("Your data, your choices", { exact: true }).waitFor();
+await page.getByRole("link", { name: "Privacy policy", exact: true }).waitFor();
+await page
+  .getByRole("link", { name: "Support website", exact: true })
+  .waitFor();
+const privacyLinkBox = await page
+  .getByTestId("privacy-policy-link")
+  .boundingBox();
+assert.ok(
+  privacyLinkBox &&
+    privacyLinkBox.y >= 0 &&
+    privacyLinkBox.y + privacyLinkBox.height < 700,
+  "Privacy & support must open at the top with the policy link in view",
+);
+await page.screenshot({
+  path: path.join(screenshotDir, "privacy-support-en.png"),
+});
 await page.getByText("Software updates", { exact: true }).waitFor();
 assert.equal(
   await page.getByText("Optional support", { exact: true }).count(),
-  0,
+  1,
 );
 await page.getByText("contact@reticle.com.au", { exact: true }).waitFor();
 assert.equal(
@@ -743,12 +791,20 @@ for (const label of ["Weight · kg", "Length · cm", "Head · cm"])
 await assertNoUntranslatedChinese("Growth measurement editor");
 await page.getByLabel("Close editor", { exact: true }).click();
 await page.getByRole("tab", { name: "Records", exact: true }).click();
+if (
+  (await page
+    .getByTestId("record-overview-toggle")
+    .getAttribute("aria-expanded")) === "false"
+)
+  await page.getByTestId("record-overview-toggle").click();
 await page.getByText("Last 7 days", { exact: true }).waitFor();
+assert.equal(
+  await page.getByTestId("record-range-options").getByRole("button").count(),
+  4,
+);
 for (const [label, title] of [
   ["2 weeks", "Last 2 weeks"],
   ["1 month", "Last month"],
-  ["3 months", "Last 3 months"],
-  ["6 months", "Last 6 months"],
   ["All", "All records"],
 ]) {
   await page.getByRole("button", { name: label, exact: true }).click();
@@ -816,6 +872,12 @@ assert.equal(
   true,
 );
 await page.getByRole("tab", { name: "Records", exact: true }).click();
+if (
+  (await page
+    .getByTestId("record-overview-toggle")
+    .getAttribute("aria-expanded")) === "false"
+)
+  await page.getByTestId("record-overview-toggle").click();
 await page.getByText("Last 7 days", { exact: true }).waitFor();
 const narrowRecordsHeading = await page
   .getByRole("heading", { name: "Records", exact: true })
@@ -826,7 +888,7 @@ assert.ok(
   "records heading should fit the narrow screen content",
 );
 const narrowRecordKindOptions = await Promise.all(
-  ["Feed", "Diaper", "Sleep"].map((name) =>
+  ["Feed", "Sleep", "Diaper"].map((name) =>
     page.getByRole("button", { name, exact: true }).boundingBox(),
   ),
 );
@@ -909,20 +971,20 @@ await page
   .getByText(`实际奶量：${runningFeed.amount} mL`, { exact: true })
   .waitFor();
 const stopClickedAt = Date.now();
+await page.getByRole("button", { name: "滑动选择奶量", exact: true }).click();
+await page.getByTestId("milk-amount-picker").waitFor();
 await page
-  .getByLabel("奶量滚轮", { exact: true })
-  .evaluate((element, amount) => {
-    element.scrollTop = (amount / 5 + 2) * 44;
-  }, runningFeed.amount);
+  .getByTestId("milk-amount-input")
+  .fill(String(runningFeed.amount + 5));
+await page.getByTestId("milk-amount-cancel").click();
 await page
-  .getByText(`实际奶量：${runningFeed.amount + 10} mL`, { exact: true })
+  .getByText(`实际奶量：${runningFeed.amount} mL`, { exact: true })
   .waitFor();
-await page.getByRole("button", { name: "减少奶量", exact: true }).click();
+await page.getByRole("button", { name: "滑动选择奶量", exact: true }).click();
 await page
-  .getByText(`实际奶量：${runningFeed.amount + 5} mL`, { exact: true })
-  .waitFor();
-await page.getByRole("button", { name: "减少奶量", exact: true }).click();
-await page.getByRole("button", { name: "增加奶量", exact: true }).click();
+  .getByTestId("milk-amount-input")
+  .fill(String(runningFeed.amount + 5));
+await page.getByRole("button", { name: "确定奶量", exact: true }).click();
 await page
   .getByText(`实际奶量：${runningFeed.amount + 5} mL`, { exact: true })
   .waitFor();
@@ -976,6 +1038,10 @@ assert.equal(finishedFeed.start, runningFeed.start);
 assert.ok(Date.parse(finishedFeed.end) >= Date.parse(finishedFeed.start));
 await page.getByRole("tab", { name: "记录", exact: true }).click();
 await page.getByRole("heading", { name: /^今天 · / }).waitFor();
+await page
+  .getByTestId("record-today")
+  .getByTestId("record-day-times-toggle")
+  .click();
 await page.getByRole("button", { name: /^编辑喂奶(?: · .*)?$/ }).waitFor();
 assert.equal(
   await page.getByRole("button", { name: /^编辑喂奶(?: · .*)?$/ }).count(),
@@ -1054,6 +1120,10 @@ await page
   .waitFor();
 await page.getByRole("button", { name: "早教", exact: true }).click();
 assert.equal(await page.getByRole("button", { name: /^查看/ }).count(), 7);
+assert.equal(
+  await page.getByRole("checkbox", { name: /^选择早教活动/ }).count(),
+  0,
+);
 assert.equal(
   await page
     .getByRole("button", { name: "查看看看黑白卡", exact: true })
@@ -1139,6 +1209,7 @@ await page
 await page
   .getByRole("checkbox", { name: "今天做过：看看黑白卡", exact: true })
   .waitFor();
+await page.getByRole("button", { name: "设置早教", exact: true }).click();
 await page.evaluate(() => {
   window.selectionSetItem = Storage.prototype.setItem;
   Storage.prototype.setItem = function (key, value) {
@@ -1162,6 +1233,7 @@ await context.setOffline(true);
 await page
   .getByRole("checkbox", { name: "选择早教活动：看看黑白卡", exact: true })
   .click();
+await page.getByRole("button", { name: "早教", exact: true }).click();
 assert.equal(
   await page
     .getByRole("button", { name: "查看看看黑白卡", exact: true })
@@ -1195,15 +1267,18 @@ const checkinKey = await page.evaluate(() => {
     String(d.getDate()).padStart(2, "0")
   );
 });
+await page.clock.install({ time: new Date() });
 await page.reload();
 await page.getByRole("tab", { name: "照护", exact: true }).click();
 await page.getByRole("button", { name: "早教", exact: true }).click();
 await page
   .getByRole("checkbox", { name: "今天做过：看看黑白卡", checked: true })
   .waitFor();
+await page.getByRole("button", { name: "设置早教", exact: true }).click();
 await page
   .getByRole("checkbox", { name: "选择早教活动：看看黑白卡", exact: true })
   .click();
+await page.getByRole("button", { name: "早教", exact: true }).click();
 await page.getByRole("button", { name: "设置早教", exact: true }).click();
 await page
   .getByRole("checkbox", { name: "选择早教活动：看看黑白卡", exact: true })
@@ -1241,6 +1316,7 @@ const nextDay = await page.evaluate(() => {
   return next.getTime();
 });
 await page.clock.setFixedTime(nextDay);
+await page.clock.runFor(60_000);
 await page
   .getByRole("checkbox", { name: "今天做过：看看黑白卡", checked: false })
   .waitFor();
@@ -1352,9 +1428,7 @@ assert.equal(
   ),
   0,
 );
-await page
-  .getByRole("button", { name: "Save care record", exact: true })
-  .click();
+await page.getByRole("button", { name: "Save record", exact: true }).click();
 await page.getByText("Care record saved", { exact: true }).waitFor();
 assert.deepEqual(saveDialogs.at(-1), {
   type: "alert",
@@ -1389,9 +1463,7 @@ await page
 await page
   .getByRole("textbox", { name: "Temperature · °C", exact: true })
   .fill("");
-await page
-  .getByRole("button", { name: "Save care record", exact: true })
-  .click();
+await page.getByRole("button", { name: "Save record", exact: true }).click();
 await page.getByText(/Check the date, time and reading/).waitFor();
 assert.equal(
   await page
@@ -1415,7 +1487,7 @@ assert.equal(
   "decimal",
 );
 await page
-  .getByRole("textbox", { name: "Care notes", exact: true })
+  .getByRole("textbox", { name: "Notes", exact: true })
   .fill("after waking");
 // Form changes must not write before Save.
 assert.equal(
@@ -1434,9 +1506,7 @@ assert.equal(
   ),
   36.8,
 );
-await page
-  .getByRole("button", { name: "Save care record", exact: true })
-  .click();
+await page.getByRole("button", { name: "Save record", exact: true }).click();
 await page.getByText("Care record saved", { exact: true }).waitFor();
 assert.equal(
   await page.evaluate(
@@ -1459,9 +1529,7 @@ await page
 await page
   .getByRole("textbox", { name: "Temperature · °C", exact: true })
   .fill("37,2");
-await page
-  .getByRole("button", { name: "Save care record", exact: true })
-  .click();
+await page.getByRole("button", { name: "Save record", exact: true }).click();
 await page.getByText("Care record saved", { exact: true }).waitFor();
 assert.equal(
   await page.evaluate(
@@ -1482,9 +1550,7 @@ for (let i = 0; i < 5; i++) {
     .getByRole("textbox", { name: "Temperature · °C", exact: true })
     .fill(String(36 + i / 10));
   await page.getByRole("button", { name: "Forehead", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Save care record", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Save record", exact: true }).click();
   await page.getByText("Care record saved", { exact: true }).waitFor();
   assert.equal(
     await page
@@ -1554,9 +1620,7 @@ assert.equal(
   5,
 );
 await page.getByRole("button", { name: "Bath", exact: true }).click();
-await page
-  .getByRole("button", { name: "Save care record", exact: true })
-  .click();
+await page.getByRole("button", { name: "Save record", exact: true }).click();
 await page.getByText("Care record saved", { exact: true }).waitFor();
 await assertNoUntranslatedChinese("Bath care");
 await page.getByRole("button", { name: "Temp", exact: true }).click();
@@ -1586,9 +1650,7 @@ await page
   .getByRole("textbox", { name: "Temperature · °C", exact: true })
   .fill("36.9");
 await page.getByRole("button", { name: "Armpit", exact: true }).click();
-await page
-  .getByRole("button", { name: "Save care record", exact: true })
-  .click();
+await page.getByRole("button", { name: "Save record", exact: true }).click();
 await page
   .getByText("Care record was not saved. Please try again.", { exact: true })
   .waitFor();
@@ -1702,7 +1764,7 @@ await context.setOffline(true);
 await page
   .getByRole("textbox", { name: "体温 · °C", exact: true })
   .fill("３６．７");
-await page.getByRole("button", { name: "保存照护记录", exact: true }).click();
+await page.getByRole("button", { name: "保存记录", exact: true }).click();
 await page.getByText("照护记录已保存", { exact: true }).waitFor();
 assert.deepEqual(saveDialogs.at(-1), {
   type: "alert",
@@ -1776,7 +1838,29 @@ async function waitForFeedEditor(closeLabel) {
   }, closeLabel);
 }
 await waitForFeedEditor("Close editor");
-await page.getByText(/Quick amounts for age at feed \(14 days\)/).waitFor();
+const feedNotes = page.getByRole("button", {
+  name: "Notes · optional",
+  exact: true,
+});
+assert.equal(await feedNotes.getAttribute("aria-expanded"), "false");
+assert.equal(
+  await page.getByRole("textbox", { name: "Notes", exact: true }).count(),
+  0,
+);
+await feedNotes.click();
+assert.equal(await feedNotes.getAttribute("aria-expanded"), "true");
+await page.getByRole("textbox", { name: "Notes", exact: true }).waitFor();
+await feedNotes.click();
+assert.equal(await feedNotes.getAttribute("aria-expanded"), "false");
+assert.equal(
+  await page.getByRole("textbox", { name: "Notes", exact: true }).count(),
+  0,
+);
+await feedNotes.scrollIntoViewIfNeeded();
+await page.screenshot({
+  path: path.join(screenshotDir, "feed-notes-collapsed.png"),
+});
+assert.equal(await page.getByText(/Quick amounts for age at feed/).count(), 0);
 await assertAmountShortcuts([30, 60, 90, 120]);
 assert.equal(
   await page.getByLabel("Amount fed", { exact: true }).inputValue(),
@@ -1854,7 +1938,7 @@ await page
   .first()
   .click();
 await waitForFeedEditor("关闭记录编辑");
-await page.getByText(/按喂养当天日龄（13天）/).waitFor();
+assert.equal(await page.getByText(/按喂养当天日龄/).count(), 0);
 assert.equal(
   await page.getByLabel("实际喝奶量", { exact: true }).inputValue(),
   "60",
@@ -1880,7 +1964,7 @@ assert.equal(
 );
 assert.equal(await page.getByText(/按喂养当天日龄/).count(), 0);
 await page.getByLabel("关闭记录编辑", { exact: true }).click();
-// Calendar is the initial view; all types share a timeline and real edit/delete flows.
+// Calendar is an Overview mode; all types share its timeline and edit/delete flows.
 const calendarDate = await page.evaluate(() => {
   const day = new Date();
   day.setDate(day.getDate() - 1);
@@ -1965,6 +2049,7 @@ await page.reload();
 await page.getByRole("tab", { name: "我的", exact: true }).click();
 await chooseEnglish();
 await page.getByRole("tab", { name: "Records", exact: true }).click();
+await expandOverview();
 assert.equal(
   await page
     .getByRole("button", { name: "Bar chart", exact: true })
@@ -2024,20 +2109,25 @@ async function assertCompactCalendarToolbar(labels) {
       ),
     "calendar tools stay left aligned",
   );
-  const title = await page
-    .getByRole("heading", { name: /^(Records|记录)$/ })
+  const overview = await page
+    .getByTestId("record-overview-toggle")
     .boundingBox();
-  assert.ok(title && title.x + title.width <= boxes[3].x);
+  const header = await page.getByTestId("record-overview-header").boundingBox();
+  assert.ok(overview && header);
   assert.ok(
-    Math.abs(title.y + title.height / 2 - (boxes[3].y + boxes[3].height / 2)) <=
-      2,
-    "view toggle is vertically centered beside the title",
+    Math.abs(
+      overview.y + overview.height / 2 - (boxes[3].y + boxes[3].height / 2),
+    ) <= 2 &&
+      overview.x + overview.width <= boxes[3].x &&
+      boxes[3].x >= header.x &&
+      boxes[4].x + boxes[4].width <= header.x + header.width + 1,
+    "summary view toggle sits beside the disclosure inside the Overview header",
   );
   assert.ok(Math.abs(boxes[3].y - boxes[4].y) <= 2);
   assert.ok(boxes[3].x + boxes[3].width <= boxes[4].x);
   assert.ok(
     boxes[3].y + boxes[3].height <= boxes[0].y,
-    "title toggle is above calendar tools",
+    "Overview mode toggle is above calendar tools",
   );
   assert.ok(
     boxes.at(-1).x + boxes.at(-1).width <= page.viewportSize().width - 18,
@@ -2107,6 +2197,13 @@ assert.equal(
   7,
 );
 await page.setViewportSize({ width: 390, height: 844 });
+await page
+  .getByRole("button", { name: "Filter records: All", exact: true })
+  .waitFor();
+await assertCalendarToolbarFrame();
+// Overview's Card padding keeps 390px compact; a wider layout has room for
+// every inline filter without reducing the 44-point controls.
+await page.setViewportSize({ width: 480, height: 844 });
 await page.getByRole("button", { name: "Filter: All", exact: true }).waitFor();
 await assertCalendarToolbarFrame();
 const fullFilterBoxes = await Promise.all(
@@ -2129,7 +2226,10 @@ assert.ok(
   ),
   JSON.stringify({ fullFilterBoxes, fullDayBox }),
 );
-assert.ok(fullFilterBoxes[3].x + fullFilterBoxes[3].width <= 372);
+assert.ok(
+  fullFilterBoxes[3].x + fullFilterBoxes[3].width <=
+    page.viewportSize().width - 18,
+);
 await page.getByRole("button", { name: "Filter: Sleep", exact: true }).click();
 assert.equal(
   await page.getByRole("button", { name: /^View record:/ }).count(),
@@ -2209,6 +2309,12 @@ await page.screenshot({
 });
 await page.getByRole("button", { name: "Bar chart", exact: true }).click();
 await page.getByRole("button", { name: "Sleep", exact: true }).click();
+if (
+  (await page
+    .getByTestId("record-overview-toggle")
+    .getAttribute("aria-expanded")) === "false"
+)
+  await page.getByTestId("record-overview-toggle").click();
 await page.getByRole("button", { name: "1 month", exact: true }).click();
 await page.getByRole("button", { name: "Calendar", exact: true }).click();
 await page.getByRole("button", { name: "Bar chart", exact: true }).click();
@@ -2238,6 +2344,7 @@ assert.equal(
   "bars",
 );
 await page.getByRole("tab", { name: "Records", exact: true }).click();
+await expandOverview();
 assert.equal(
   await page
     .getByRole("button", { name: "Bar chart", exact: true })
@@ -2247,6 +2354,7 @@ assert.equal(
 await page.getByRole("button", { name: "Calendar", exact: true }).click();
 await page.getByRole("tab", { name: "Today", exact: true }).click();
 await page.getByRole("tab", { name: "Records", exact: true }).click();
+await expandOverview();
 assert.equal(
   await page
     .getByRole("button", { name: "Bar chart", exact: true })
@@ -2260,6 +2368,7 @@ assert.equal(
 );
 await page.reload();
 await page.getByRole("tab", { name: "记录", exact: true }).click();
+await expandOverview();
 assert.equal(
   await page
     .getByRole("button", { name: "柱状图", exact: true })
@@ -2300,6 +2409,11 @@ assert.equal(
   2,
 );
 await page.setViewportSize({ width: 390, height: 844 });
+await page
+  .getByRole("button", { name: "筛选记录：尿布", exact: true })
+  .waitFor();
+await assertCalendarToolbarFrame();
+await page.setViewportSize({ width: 480, height: 844 });
 await page.getByRole("button", { name: "筛选：尿布", exact: true }).waitFor();
 await assertCalendarToolbarFrame();
 assert.equal(
@@ -2369,6 +2483,7 @@ assert.equal(
   localHistoryBeforePilot,
 );
 await page.getByRole("tab", { name: "Records", exact: true }).click();
+await expandOverview();
 await page.getByRole("button", { name: "Calendar", exact: true }).click();
 await page
   .getByRole("button", { name: "Choose calendar date", exact: true })
@@ -2531,6 +2646,7 @@ assert.equal(await page.getByText(/^Awake ·/).count(), 0);
 await page.getByRole("button", { name: "Awake", exact: true }).click();
 await page.getByText("Awake · 7m", { exact: true }).waitFor();
 await page.clock.setFixedTime(new Date("2026-09-17T07:12:00+10:00"));
+await page.clock.runFor(60_000);
 await page.getByText("Awake · 1h 7m", { exact: true }).waitFor();
 
 // Suggested feeding ends never go past now, including across midnight.
@@ -2641,10 +2757,8 @@ await page.getByRole("checkbox", { name: "Other", exact: true }).click();
 await page
   .getByLabel("Other supplement name", { exact: true })
   .fill("Synthetic product");
-await page.getByLabel("Care notes", { exact: true }).fill("As advised");
-await page
-  .getByRole("button", { name: "Save care record", exact: true })
-  .click();
+await page.getByLabel("Notes", { exact: true }).fill("As advised");
+await page.getByRole("button", { name: "Save record", exact: true }).click();
 await page.getByText("Care record saved", { exact: true }).waitFor();
 const savedSupplement = await page.evaluate(() =>
   JSON.parse(localStorage.getItem("little-days-v1")).careRecords.find(
@@ -2660,7 +2774,7 @@ assert.equal(savedSupplement.otherSupplement, "Synthetic product");
 await page
   .getByRole("button", { name: "Edit care record", exact: true })
   .click();
-await page.getByText("Edit care record", { exact: true }).waitFor();
+await page.getByText("Edit record", { exact: true }).waitFor();
 for (const name of ["Vitamin D (VD)", "Probiotics", "Other"])
   await page
     .getByRole("checkbox", { name, exact: true, checked: true })
@@ -2670,9 +2784,7 @@ assert.equal(
   "Synthetic product",
 );
 await page.getByRole("checkbox", { name: "Other", exact: true }).click();
-await page
-  .getByRole("button", { name: "Save care record", exact: true })
-  .click();
+await page.getByRole("button", { name: "Save record", exact: true }).click();
 await page.getByText("Care record saved", { exact: true }).waitFor();
 const updatedSupplement = await page.evaluate(() =>
   JSON.parse(localStorage.getItem("little-days-v1")).careRecords.find(
@@ -2728,29 +2840,30 @@ await page.evaluate(() => {
 });
 await page.reload();
 await page.getByRole("tab", { name: "记录", exact: true }).click();
+await page.getByTestId("record-overview-toggle").click();
 await page.getByRole("button", { name: "全部", exact: true }).click();
 assert.equal(
   await page.getByRole("button", { name: "展开当日明细", exact: true }).count(),
-  3,
+  4,
 );
 await page
   .getByRole("button", { name: "更多：显示前 7 天", exact: true })
   .click();
 assert.equal(
   await page.getByRole("button", { name: "展开当日明细", exact: true }).count(),
-  10,
+  11,
 );
 await page
   .getByRole("button", { name: "更多：显示前 4 天", exact: true })
   .click();
 assert.equal(
   await page.getByRole("button", { name: "展开当日明细", exact: true }).count(),
-  14,
+  15,
 );
 await page.getByRole("button", { name: "收起历史日期", exact: true }).click();
 assert.equal(
   await page.getByRole("button", { name: "展开当日明细", exact: true }).count(),
-  3,
+  4,
 );
 // Every selectable language must keep the compact Today care summaries legible
 // on the smallest supported phone width. Use only synthetic local records.
@@ -2817,9 +2930,12 @@ for (const language of languageOptions.slice(1)) {
       `${language}: ${kind} wrapped: ${box?.height}`,
     );
   }
-  await page.getByRole("tab").nth(2).click();
+  await page.locator("#tab-records").click();
+  await expandOverview();
   await assertCalendarToolbarFrame();
 }
+assert.deepEqual(errors, []);
+await verifyGrowthHistory(page, screenshotDir);
 assert.deepEqual(errors, []);
 console.log(
   "PASS: existing local flows, calendar/history, dark/narrow layout, bilingual family/account and live sleep/today summaries, preserved local history.",

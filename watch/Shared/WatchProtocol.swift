@@ -74,6 +74,25 @@ enum WatchMilkAmountChoices {
     // Keep an existing exact amount selectable without rounding saved or phone-originated data.
     return (standard + [initialAmount]).sorted()
   }
+
+  static func adjusted(_ amount: Int, increasing: Bool) -> Int {
+    adjusted(amount, bySteps: increasing ? 1 : -1)
+  }
+
+  static func adjusted(_ amount: Int, bySteps steps: Int) -> Int {
+    // Preserve exact legacy values until the person changes them. Each
+    // adjustment is five mL, with bounds clamped rather than wrapping around.
+    let bounded = min(2_000, max(0, amount))
+    let boundedSteps = min(400, max(-400, steps))
+    return min(2_000, max(0, bounded + boundedSteps * 5))
+  }
+}
+
+enum WatchDuration {
+  static func components(minutes: Double) -> DateComponents {
+    let safe = minutes.isFinite ? min(525_600, max(0, minutes.rounded(.down))) : 0
+    return DateComponents(hour: Int(safe) / 60, minute: Int(safe) % 60)
+  }
 }
 
 struct WatchEntry: Codable, Equatable, Identifiable {
@@ -87,6 +106,7 @@ struct WatchEntry: Codable, Equatable, Identifiable {
   var diaperKind: String?
   var version: String?
   var canControl: Bool?
+  var canDiscard: Bool?
   var pendingOperationId: String?
   var note: String = ""
 
@@ -97,6 +117,7 @@ struct WatchEntry: Codable, Equatable, Identifiable {
     var value = self
     value.version = nil
     value.canControl = nil
+    value.canDiscard = nil
     value.pendingOperationId = nil
     return value
   }
@@ -131,6 +152,8 @@ struct WatchContext: Codable {
   // Keep an authenticated read/conflict context usable if the phone pauses new
   // Watch recording. Older phone contexts omit this and remain enabled.
   var recordingEnabled: Bool? = nil
+  // New destructive timer commands require an explicitly capable phone.
+  var feedDiscardEnabled: Bool? = nil
 
   func isValid(at now: Date) -> Bool {
     guard schemaVersion == 1, status == "ready", !workspaceKey.isEmpty,
@@ -193,6 +216,7 @@ struct WatchReceipt: Codable {
   let error: String?
   let contextSequence: Int?
   var conflict: WatchConflict?
+  var resolved: Bool? = nil
 }
 
 struct WatchOutboxItem: Codable, Identifiable {
@@ -200,8 +224,14 @@ struct WatchOutboxItem: Codable, Identifiable {
   var receivedByPhone = false
   var receipt: WatchReceipt?
   var projectionReconciled = false
+  // Dismisses only a non-actionable terminal notice, never its durable intent.
+  var noticeDismissed: Bool? = nil
   var id: String { command.commandId }
   var terminal: Bool { ["saved", "shared", "rejected"].contains(receipt?.status ?? "") }
+  var needsReview: Bool {
+    receipt?.status == "rejected" && receipt?.resolved != true &&
+      (receipt?.conflict != nil || noticeDismissed != true)
+  }
 }
 
 // Watch-local input seed, never part of a record or command sent to the phone.
@@ -226,6 +256,29 @@ struct WatchDisk: Codable {
   var summaryBase: WatchContext?
   var summaryCommandIds: [String]?
 
+  @discardableResult mutating func acceptReceipt(_ receipt: WatchReceipt) -> Bool {
+    guard receipt.schemaVersion == 1,
+          ["saved", "pending", "shared", "rejected"].contains(receipt.status),
+          let index = outbox.firstIndex(where: { $0.id == receipt.commandId }),
+          outbox[index].command.workspaceKey == receipt.workspaceKey,
+          outbox[index].command.bridgeId == receipt.bridgeId,
+          outbox[index].command.generation == receipt.generation,
+          receipt.recordId == nil || receipt.recordId == outbox[index].command.recordId else { return false }
+    if let old = outbox[index].receipt {
+      guard !["saved", "shared"].contains(old.status),
+            old.status != "rejected" || (receipt.status == "rejected" && old.resolved != true),
+            (receipt.contextSequence ?? 0) >= (old.contextSequence ?? 0) else { return false }
+    }
+    outbox[index].receipt = receipt
+    return true
+  }
+
+  mutating func dismissNotice(_ id: String) {
+    guard let index = outbox.firstIndex(where: { $0.id == id }),
+          outbox[index].receipt?.status == "rejected", outbox[index].receipt?.conflict == nil else { return }
+    outbox[index].noticeDismissed = true
+  }
+
   mutating func append(_ command: WatchCommand) {
     // Pin the last known phone totals BEFORE adding the first local operation.
     // Keep this baseline until the entire batch is reflected by phone receipts
@@ -236,6 +289,58 @@ struct WatchDisk: Codable {
     }
     summaryCommandIds?.append(command.id)
     outbox.append(WatchOutboxItem(command: command))
+    if ["finish-feed", "discard-feed"].contains(command.kind),
+       let draft = milkAmountDraft,
+       draft.recordId == command.recordId, draft.workspaceKey == command.workspaceKey,
+       draft.bridgeId == command.bridgeId, draft.generation == command.generation {
+      milkAmountDraft = nil
+    }
+  }
+
+  private func pendingCreate(for entry: WatchEntry) -> WatchOutboxItem? {
+    outbox.last { item in
+      item.command.kind == "create" && item.command.recordId == entry.id && !item.terminal &&
+        item.command.workspaceKey == context?.workspaceKey &&
+        item.command.bridgeId == context?.bridgeId && item.command.generation == context?.generation &&
+        item.command.entry == entry.commandEntry
+    }
+  }
+
+  func canDiscardFeed(_ entry: WatchEntry, at now: Date) -> Bool {
+    guard let context, context.isValid(at: now), context.recordingEnabled != false,
+          context.feedDiscardEnabled == true, entry.type == "feed", entry.feedRunning == true,
+          visibleEntries().first(where: { $0.type == "feed" }) == entry else { return false }
+    return pendingCreate(for: entry) != nil ||
+      (entry.canDiscard == true && (entry.version != nil || entry.pendingOperationId != nil))
+  }
+
+  // A UI action carries the context in which it was displayed. Never retarget a
+  // stale view's intent after switching family, account, or bridge generation.
+  // This pure builder is shared by the durable store and its Foundation tests.
+  func feedCommand(_ kind: String, entry: WatchEntry, expectedContext: WatchContext?,
+    at now: Date, stoppedAt: Date? = nil, amount: Double? = nil,
+    commandId: String = UUID().uuidString.lowercased()) -> WatchCommand? {
+    guard let context, let expectedContext, context.isValid(at: now),
+          context.recordingEnabled != false,
+          context.workspaceKey == expectedContext.workspaceKey,
+          context.bridgeId == expectedContext.bridgeId, context.generation == expectedContext.generation,
+          entry.type == "feed", entry.feedRunning == true,
+          visibleEntries().first(where: { $0.type == "feed" }) == entry else { return nil }
+    if kind == "discard-feed" {
+      guard canDiscardFeed(entry, at: now) else { return nil }
+    } else if kind == "finish-feed" {
+      guard entry.canControl != false, let stoppedAt, stoppedAt >= entry.startedAt,
+            !entry.isBottle || (amount != nil && amount!.isFinite && (0...2_000).contains(amount!)) else { return nil }
+    } else { return nil }
+    let dependency = pendingCreate(for: entry)?.id ?? entry.pendingOperationId
+    return WatchCommand(schemaVersion: 1, commandId: commandId,
+      recordId: entry.id, workspaceKey: context.workspaceKey, bridgeId: context.bridgeId,
+      generation: context.generation, snapshotSequence: context.sequence,
+      createdAt: WatchClock.string(now), kind: kind,
+      stoppedAt: kind == "finish-feed" ? stoppedAt.map(WatchClock.string) : nil,
+      amount: kind == "finish-feed" && entry.isBottle ? amount : nil,
+      baseVersion: dependency == nil ? entry.version : nil, expectedEntry: entry.commandEntry,
+      dependsOn: dependency)
   }
 
   func summary(at now: Date, calendar: Calendar = .current) -> WatchSummary? {
@@ -257,6 +362,7 @@ struct WatchDisk: Codable {
       $0.command.bridgeId == context.bridgeId && $0.command.generation == context.generation }
     let rejected = Set(outbox.filter { $0.receipt?.status == "rejected" }.map(\.id))
     var records: [String: WatchEntry] = [:]
+    var removedBaselineFeeds = Set<String>()
     var sleepRanges = isToday ? base.sleepRanges ?? [] : []
     var hasLocal = false
     for item in batch {
@@ -265,15 +371,28 @@ struct WatchDisk: Codable {
       if command.kind == "create", let entry = command.entry {
         records[entry.id] = entry
         hasLocal = true
+      } else if command.kind == "discard-feed", let expected = command.expectedEntry {
+        records.removeValue(forKey: command.recordId)
+        // A local create contributes only through records. A phone-started
+        // timer already contributes to the pinned totals and is removed once.
+        if isToday, !removedBaselineFeeds.contains(command.recordId),
+           let original = base.entries?.first(where: { $0.id == command.recordId && $0.type == "feed" }),
+           original.startedAt >= start && original.startedAt < end {
+          feeds -= 1
+          milk -= original.amount ?? 0
+          removedBaselineFeeds.insert(command.recordId)
+        }
+        hasLocal = expected.type == "feed" || hasLocal
       } else if let expected = command.expectedEntry,
                 let stopped = command.stoppedAt.flatMap(WatchClock.date) {
         var entry = records[command.recordId] ?? expected
         if command.kind == "finish-feed" {
           // A phone-started feed is already counted; only its amount changes.
-          if isToday && records[entry.id] == nil && base.entries?.contains(where: { $0.id == entry.id }) == true &&
+          if isToday && !removedBaselineFeeds.contains(entry.id) && records[entry.id] == nil && base.entries?.contains(where: { $0.id == entry.id }) == true &&
               entry.startedAt >= start && entry.startedAt < end {
             feeds -= 1
             milk -= entry.amount ?? 0
+            removedBaselineFeeds.insert(entry.id)
           }
           entry.feedRunning = false
           entry.amount = entry.isBottle ? command.amount ?? 0 : nil
@@ -331,13 +450,15 @@ struct WatchDisk: Codable {
   func visibleEntries() -> [WatchEntry] {
     guard let context else { return [] }
     var values = context.entries ?? []
+    let rejected = Set(outbox.filter { $0.receipt?.status == "rejected" }.map(\.id))
     for item in outbox where item.command.bridgeId == context.bridgeId && item.command.workspaceKey == context.workspaceKey && item.command.generation == context.generation {
-      guard item.receipt?.status != "rejected", !item.projectionReconciled else { continue }
+      guard !rejected.contains(item.id), !rejected.contains(item.command.dependsOn ?? ""),
+            !item.projectionReconciled else { continue }
       let command = item.command
       if command.kind == "create", let entry = command.entry {
         values.removeAll { $0.id == entry.id }
         if entry.isActive { values.append(entry) }
-      } else if command.kind == "finish-sleep" || command.kind == "finish-feed" {
+      } else if ["finish-sleep", "finish-feed", "discard-feed"].contains(command.kind) {
         values.removeAll { $0.id == command.recordId }
       }
     }
@@ -388,17 +509,19 @@ struct WatchDisk: Codable {
       item.command.kind == "resolve-conflict" && item.terminal
         ? item.command.conflictOperationId : nil
     })
-    outbox.removeAll { resolved.contains($0.id) }
     // Retain bounded terminal receipt history, not unsynced work. Quarantined old
     // generations are never replayed or rendered under the new workspace.
     if let ids = summaryCommandIds, ids.allSatisfy({ id in
-      outbox.contains { $0.id == id && ($0.projectionReconciled || $0.receipt?.status == "rejected") }
+      resolved.contains(id) || outbox.contains { $0.id == id && ($0.projectionReconciled || $0.receipt?.status == "rejected") }
     }) {
       summaryBase = nil
       summaryCommandIds = nil
     }
     let pinned = Set(summaryCommandIds ?? [])
-    let finished = outbox.filter { !pinned.contains($0.id) && ["saved", "shared"].contains($0.receipt?.status ?? "") && $0.projectionReconciled }
+    outbox.removeAll { resolved.contains($0.id) && !pinned.contains($0.id) }
+    let finished = outbox.filter { !pinned.contains($0.id) &&
+      ((["saved", "shared"].contains($0.receipt?.status ?? "") && $0.projectionReconciled) ||
+       ($0.receipt?.status == "rejected" && !$0.needsReview)) }
     let removable = Set(finished.dropLast(100).map(\.id))
     outbox.removeAll { removable.contains($0.id) }
   }

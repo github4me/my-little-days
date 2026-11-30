@@ -2,7 +2,9 @@
 "summary.today" = "Hoy";
 "summary.milk" = "Leche: %lld mL";
 "summary.nappies" = "Pañales: %lld";
-"summary.sleep" = "Sueño: %lld min";
+"summary.sleep" = "Sueño: %@";
+"milk.decrease" = "Disminuir 5 ml";
+"milk.increase" = "Aumentar 5 ml";
 "summary.includes_watch_pending" = "Incluye registros del Watch pendientes de sincronizar";
 "summary.iphone_pending" = "Los totales de hoy del iPhone esperan sincronización";
 "summary.phone_updated" = "iPhone actualizado: %@";
@@ -13,6 +15,7 @@
 "action.awake" = "Se despertó";
 "action.try_again" = "Reintentar";
 "action.dismiss" = "Cerrar";
+"action.cancel" = "Cancelar";
 "timer.manage_on_iphone" = "Gestiona el temporizador pendiente o restringido en el iPhone.";
 "setup.open_iphone.title" = "Abrir la app del iPhone";
 "setup.open_iphone.body" = "Abre Little Days en el iPhone enlazado para verificar el acceso y actualizar este Watch.";
@@ -34,7 +37,12 @@
 "milk.none_running" = "No hay ninguna toma en curso.";
 "milk.consumed" = "Cantidad realmente tomada · mL";
 "milk.confirm_finish" = "Confirmar y finalizar";
-"milk.end_time_note" = "La hora de finalización se registró al abrir esta pantalla.";
+"milk.finish_save" = "Finalizar y guardar";
+"milk.adjust_amount" = "Ajustar cantidad de leche";
+"milk.discard" = "Descartar registro";
+"milk.discard_title" = "¿Descartar esta toma?";
+"milk.discard_message" = "Se eliminarán el temporizador y el registro de esta toma. Esta acción no se puede deshacer.";
+"milk.end_time_note" = "La hora de finalización se registra al tocar «Finalizar y guardar».";
 "nappy.wet" = "Mojado";
 "nappy.dirty" = "Sucio";
 "nappy.mixed" = "Mixto";
@@ -58,6 +66,9 @@
 "error.storage_full" = "El almacenamiento del Watch está lleno. Abre primero la app del iPhone para sincronizar.";
 "error.timer_requires_iphone" = "Este temporizador necesita la app del iPhone antes de que puedas cambiarlo aquí.";
 "notice.saved" = "Guardado en el Watch";
+"notice.feed_discarded" = "Cancelación guardada en el Watch. Pendiente de sincronizar.";
+"error.feed_changed" = "Este temporizador ha cambiado. Revísalo e inténtalo de nuevo.";
+"error.discard_failed" = "No se ha podido descartar. Se conserva el temporizador. Reinténtalo.";
 "error.save_failed" = "No se ha podido guardar. El registro no se ha añadido. Reinténtalo.";
 "error.watch_clock" = "Comprueba la hora del Watch y vuelve a intentarlo.";
 "notice.short_sleep_cancelled" = "Menos de un minuto: sueño cancelado; no se conservará ningún sueño completado.";

@@ -1,11 +1,34 @@
 "widget.gallery.name" = "今日照護";
+"widget.lock.feed" = "餵奶";
+"widget.lock.awake" = "醒後";
+"widget.lock.asleep" = "已睡";
 "widget.gallery.description" = "今日已記錄奶量、尿布次數和睡眠時長。輕點開啟今天頁面。";
+"widget.gallery.feed.description" = "大字顯示距上次餵奶多久。和「睡眠」並排可佔滿鎖定畫面一行。";
+"widget.gallery.sleep.description" = "大字顯示已睡或醒後多久。和「餵奶」並排可佔滿鎖定畫面一行。";
 "widget.today" = "今日";
 "widget.milk" = "奶量";
 "widget.nappies" = "尿布";
 "widget.sleep" = "睡眠";
 "widget.recorded_sleep" = "已記錄睡眠";
 "widget.unit.ml" = "mL";
-"widget.unit.hour_short" = "小時";
 "widget.updated" = "更新於 ";
-"widget.empty" = "開啟小日子\n查看今日記錄";
+"widget.empty" = "開啟成長小記\n查看今日記錄";
+"widget.since_feed" = "距上次餵奶 %@";
+"widget.no_feed" = "暫無餵奶記錄";
+"widget.last_feed" = "距上次餵奶";
+"widget.since_sleep" = "距上次睡醒 %@";
+"widget.asleep_for" = "已睡 %@";
+"widget.no_sleep" = "暫無睡眠記錄";
+"widget.awake" = "已醒來";
+"widget.asleep" = "已入睡";
+"widget.open_app" = "開啟 App 更新";
+"widget.no_record" = "暫無記錄";
+
+/* Lock Screen sleep recording */
+"control.sleep.title" = "睡眠記錄";
+"control.sleep.state" = "正在睡覺";
+"control.sleep.start" = "睡了";
+"control.sleep.wake" = "醒了";
+"control.sleep.pending" = "已存本機·打開App同步";
+"control.sleep.review" = "打開App檢查";
+"control.sleep.description" = "記錄睡了或醒了。先保存在本機，打開 My Little Days 後同步給家庭成員。";

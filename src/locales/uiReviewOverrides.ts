@@ -11,6 +11,7 @@ export const uiReviewEnglish = {
   diapers: "diapers",
   expressed: "Expressed milk",
   legend: "Break mark = compressed height; read the duration label.",
+  overview: "Overview",
 } as const;
 
 type TextKey = keyof typeof uiReviewEnglish;
@@ -26,6 +27,7 @@ const translations: Record<TranslatedLocale, Record<TextKey, string>> = {
     diapers: "次 尿布",
     expressed: "瓶餵母乳",
     legend: "斷線＝高度壓縮；以標籤時長為準。",
+    overview: "概覽",
   },
   fr: {
     discardTitle: "Abandonner les modifications non enregistrées ?",
@@ -38,6 +40,7 @@ const translations: Record<TranslatedLocale, Record<TextKey, string>> = {
     diapers: "couches",
     expressed: "Lait maternel tiré",
     legend: "Coupure = hauteur réduite ; consultez la durée indiquée.",
+    overview: "Vue d’ensemble",
   },
   de: {
     discardTitle: "Ungespeicherte Änderungen verwerfen?",
@@ -50,6 +53,7 @@ const translations: Record<TranslatedLocale, Record<TextKey, string>> = {
     diapers: "Windeln",
     expressed: "Abgepumpte Muttermilch",
     legend: "Unterbrechung = verkürzte Höhe; die angegebene Dauer gilt.",
+    overview: "Übersicht",
   },
   hi: {
     discardTitle: "बिना सहेजे बदलाव छोड़ दें?",
@@ -62,6 +66,7 @@ const translations: Record<TranslatedLocale, Record<TextKey, string>> = {
     diapers: "डायपर",
     expressed: "निकाला गया माँ का दूध",
     legend: "कटाव = ऊँचाई कम की गई है; अवधि का लेबल देखें।",
+    overview: "अवलोकन",
   },
   it: {
     discardTitle: "Scartare le modifiche non salvate?",
@@ -74,6 +79,7 @@ const translations: Record<TranslatedLocale, Record<TextKey, string>> = {
     diapers: "pannolini",
     expressed: "Latte materno estratto",
     legend: "Interruzione = altezza ridotta; leggi la durata indicata.",
+    overview: "Panoramica",
   },
   ja: {
     discardTitle: "未保存の変更を破棄しますか？",
@@ -86,6 +92,7 @@ const translations: Record<TranslatedLocale, Record<TextKey, string>> = {
     diapers: "おむつ",
     expressed: "搾乳した母乳",
     legend: "省略の印＝高さを短縮。ラベルの睡眠時間をご確認ください。",
+    overview: "概要",
   },
   ko: {
     discardTitle: "저장하지 않은 변경 사항을 버릴까요?",
@@ -98,6 +105,7 @@ const translations: Record<TranslatedLocale, Record<TextKey, string>> = {
     diapers: "기저귀",
     expressed: "유축 모유",
     legend: "생략 표시 = 높이 축소. 라벨의 실제 수면 시간을 확인하세요.",
+    overview: "개요",
   },
   es: {
     discardTitle: "¿Descartar los cambios sin guardar?",
@@ -110,6 +118,7 @@ const translations: Record<TranslatedLocale, Record<TextKey, string>> = {
     diapers: "pañales",
     expressed: "Leche materna extraída",
     legend: "Corte = altura reducida; consulta la duración indicada.",
+    overview: "Resumen",
   },
   th: {
     discardTitle: "ละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่?",
@@ -122,6 +131,7 @@ const translations: Record<TranslatedLocale, Record<TextKey, string>> = {
     diapers: "ผ้าอ้อม",
     expressed: "นมแม่ที่ปั๊มออก",
     legend: "รอยตัด = ย่อความสูง ให้ดูระยะเวลาจริงจากป้ายกำกับ",
+    overview: "ภาพรวม",
   },
   vi: {
     discardTitle: "Bỏ các thay đổi chưa lưu?",
@@ -134,6 +144,7 @@ const translations: Record<TranslatedLocale, Record<TextKey, string>> = {
     diapers: "tã",
     expressed: "Sữa mẹ đã vắt",
     legend: "Dấu ngắt = chiều cao rút ngắn; xem thời lượng trên nhãn.",
+    overview: "Tổng quan",
   },
 };
 const keyByEnglish = new Map<string, TextKey>(

@@ -2,7 +2,9 @@
 "summary.today" = "Aujourd’hui";
 "summary.milk" = "Lait : %lld mL";
 "summary.nappies" = "Couches : %lld";
-"summary.sleep" = "Sommeil : %lld min";
+"summary.sleep" = "Sommeil : %@";
+"milk.decrease" = "Diminuer de 5 mL";
+"milk.increase" = "Augmenter de 5 mL";
 "summary.includes_watch_pending" = "Inclut les saisies de la montre en attente de synchronisation";
 "summary.iphone_pending" = "Les totaux du jour de l’iPhone attendent la synchronisation";
 "summary.phone_updated" = "iPhone mis à jour : %@";
@@ -13,6 +15,7 @@
 "action.awake" = "Réveillé";
 "action.try_again" = "Réessayer";
 "action.dismiss" = "Fermer";
+"action.cancel" = "Annuler";
 "timer.manage_on_iphone" = "Gérez le minuteur en attente ou restreint sur l’iPhone.";
 "setup.open_iphone.title" = "Ouvrir l’app iPhone";
 "setup.open_iphone.body" = "Ouvrez Little Days sur l’iPhone jumelé pour vérifier l’accès et mettre à jour cette montre.";
@@ -34,7 +37,12 @@
 "milk.none_running" = "Aucun repas n’est en cours.";
 "milk.consumed" = "Quantité réellement bue · mL";
 "milk.confirm_finish" = "Confirmer et terminer";
-"milk.end_time_note" = "L’heure de fin a été relevée à l’ouverture de cet écran.";
+"milk.finish_save" = "Terminer et enregistrer";
+"milk.adjust_amount" = "Ajuster la quantité de lait";
+"milk.discard" = "Supprimer la saisie";
+"milk.discard_title" = "Supprimer ce repas ?";
+"milk.discard_message" = "Le minuteur et la saisie de ce repas seront supprimés. Cette action est irréversible.";
+"milk.end_time_note" = "L’heure de fin est enregistrée lorsque vous touchez « Terminer et enregistrer ».";
 "nappy.wet" = "Mouillée";
 "nappy.dirty" = "Sale";
 "nappy.mixed" = "Mixte";
@@ -58,6 +66,9 @@
 "error.storage_full" = "Le stockage de la montre est plein. Ouvrez d’abord l’app iPhone pour synchroniser.";
 "error.timer_requires_iphone" = "Ce minuteur nécessite l’app iPhone avant de pouvoir être modifié ici.";
 "notice.saved" = "Enregistré sur la montre";
+"notice.feed_discarded" = "Suppression enregistrée sur la montre. Synchronisation en attente.";
+"error.feed_changed" = "Ce minuteur a changé. Vérifiez-le et réessayez.";
+"error.discard_failed" = "Suppression impossible. Le minuteur est conservé. Réessayez.";
 "error.save_failed" = "Enregistrement impossible. La saisie n’a pas été ajoutée. Réessayez.";
 "error.watch_clock" = "Vérifiez l’heure de la montre, puis réessayez.";
 "notice.short_sleep_cancelled" = "Moins d’une minute : sommeil annulé ; aucun sommeil terminé ne sera conservé.";

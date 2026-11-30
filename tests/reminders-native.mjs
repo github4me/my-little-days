@@ -101,6 +101,10 @@ function fixture({ cancelFailures: configuredCancelFailures = {} } = {}) {
       localeDefinition: (locale) => ({ locale, formattingLocale: "en-US" }),
     },
     "./storage": {
+      loadState: async () => ({
+        profile: { name: "Second child" },
+        entries: [],
+      }),
       clearAutoFeedReminder: async () => {},
       loadAutoFeedReminder: async () => null,
       saveAutoFeedReminder: async () => {},
@@ -171,6 +175,32 @@ function fixture({ cancelFailures: configuredCancelFailures = {} } = {}) {
     },
   };
 }
+
+test("personal reminder refresh and cancellation affect only the specified child", async () => {
+  const { reminders, scheduled } = fixture();
+  const childId = "c6f41f72-7aa1-4a19-89cc-3b3955995bf1";
+  await reminders.addReminder(
+    "Second child reminder",
+    30,
+    undefined,
+    true,
+    "feed",
+    childId,
+  );
+  const [second] = await reminders.listReminders(childId);
+  assert.equal(second.title, "Second child reminder");
+  assert.equal(scheduled.get(second.id).content.data.personalChildId, childId);
+  assert.ok(
+    (await reminders.listReminders()).every((item) => item.id !== second.id),
+  );
+  await reminders.rescheduleAutoFeedReminders([], "zh", "zh-CN");
+  assert.ok(scheduled.has(second.id));
+  await reminders.cancelReminder(second.id);
+  assert.ok(scheduled.has(second.id));
+  await reminders.cancelReminder(second.id, childId);
+  assert.equal(scheduled.has(second.id), false);
+  assert.ok(scheduled.has("family"));
+});
 
 test("locale refresh preserves authored titles and exact triggers while replacing generated content", async () => {
   const f = fixture();

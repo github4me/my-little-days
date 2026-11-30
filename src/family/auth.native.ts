@@ -394,10 +394,16 @@ export async function getAccessToken(): Promise<string> {
         throw new Error("sign_in_required");
       return updated.accessToken;
     } catch (error) {
-      if (reauthenticationUser || error instanceof AuthSession.TokenError)
-        throw new Error("sign_in_required");
+      if (reauthenticationUser) throw new Error("sign_in_required");
       if (current !== generation || signedOut)
         throw new Error("session_changed");
+      // OAuth service outages use TokenError too. Keep the saved session
+      // available for the controller's existing connection retry flow.
+      if (
+        error instanceof AuthSession.TokenError &&
+        !["temporarily_unavailable", "server_error"].includes(error.code)
+      )
+        throw new Error("sign_in_required");
       throw new Error("network_unavailable");
     }
   };

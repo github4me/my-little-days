@@ -102,8 +102,8 @@ async function openDemo(page, zh) {
   await page
     .getByRole("tab", { name: zh ? "我的" : "More", exact: true })
     .click();
-  // The sharing row is directly below the baby profile and opens in one tap.
-  const profile = button(page, zh ? "展开宝宝档案" : "Expand baby profile");
+  // The sharing row is directly below child management and opens in one tap.
+  const profile = button(page, zh ? "展开孩子管理" : "Expand Manage children");
   const sharing = button(page, zh ? "家庭共享" : "Family sharing");
   const profileBox = await profile.boundingBox();
   const sharingBox = await sharing.boundingBox();
@@ -426,7 +426,7 @@ async function accountInvitationPlacementFlow(page, zh, dark, width) {
     }),
   ).toHaveCount(0);
   await expect(
-    page.getByText(/permanent deletion processing|永久删除流程/),
+    page.getByText(/enters permanent deletion and access stops|永久删除流程/),
   ).toHaveCount(0);
   const deleteBox = await deleteAccount.boundingBox();
   const signOutBox = await signOut.boundingBox();
@@ -454,7 +454,7 @@ async function accountInvitationPlacementFlow(page, zh, dark, width) {
   await deleteAccount.click();
   await confirmationPainted(page, zh);
   await expect(
-    page.getByText(/permanent deletion processing|永久删除流程/),
+    page.getByText(/enters permanent deletion and access stops|永久删除流程/),
   ).toBeVisible();
   await expect(
     button(page, label("Request account deletion", "申请删除账户")),

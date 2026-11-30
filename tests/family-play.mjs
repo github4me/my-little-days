@@ -282,9 +282,11 @@ test("member permissions disable owner settings and other members' check-ins, in
   world.sharedPlay.checkins = ["gentle-touch"];
   await world.ready();
   await world.press("Play");
-  const checkin = world.node("Done today: Gentle touch"),
-    selection = world.node("Select play activity: Gentle touch");
+  const checkin = world.node("Done today: Gentle touch");
   assert.equal(checkin?.props.disabled, true);
+  assert.equal(world.node("Select play activity: Gentle touch"), undefined);
+  await world.press("Play settings");
+  const selection = world.node("Select play activity: Gentle touch");
   assert.equal(selection?.props.disabled, true);
   checkin.props.onPress();
   selection.props.onPress();
@@ -295,6 +297,8 @@ test("owner selection updates use the family callback without writing personal s
   const world = fixture();
   await world.ready();
   await world.press("Play");
+  assert.equal(world.node("Select play activity: Gentle touch"), undefined);
+  await world.press("Play settings");
   await world.press("Select play activity: Gentle touch");
   assert.deepEqual(JSON.parse(JSON.stringify(world.calls)), [
     {

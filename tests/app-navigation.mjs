@@ -3,9 +3,10 @@ import fs from "node:fs";
 import vm from "node:vm";
 import test from "node:test";
 import ts from "typescript";
+import "./growth-history.mjs";
 
 // Test route and control wiring, not native VoiceOver or Large Content Viewer.
-function fixture(platform = "ios") {
+function fixture(platform = "ios", tab = "today") {
   const announcements = [];
   const selections = [];
   const ref = {};
@@ -64,7 +65,7 @@ function fixture(platform = "ios") {
   }
   walk(
     api.AppTabBar({
-      tab: "today",
+      tab,
       colors: { primary: "blue", muted: "gray" },
       onSelect: (value) => selections.push(value),
     }),
@@ -111,7 +112,7 @@ test("all five tabs retain labels, selected states, comfortable targets and iOS 
   assert.equal(f.controls.length, 5);
   assert.deepEqual(
     f.controls.map((control) => control.props.nativeID),
-    ["tab-today", "tab-play", "tab-records", "tab-growth", "tab-settings"],
+    ["tab-today", "tab-records", "tab-play", "tab-growth", "tab-settings"],
   );
   assert.deepEqual(
     f.controls.map((node) => node.props.accessibilityState.selected),
@@ -129,6 +130,39 @@ test("all five tabs retain labels, selected states, comfortable targets and iOS 
   assert.ok(
     f.labels.every((label) => label.props.maxFontSizeMultiplier === 1.3),
   );
+});
+
+test("Records precedes Care without changing tab destinations", () => {
+  const keys = ["today", "records", "play", "growth", "settings"];
+  for (const platform of ["ios", "android", "web"]) {
+    for (const active of ["records", "play"]) {
+      const f = fixture(platform, active);
+      assert.deepEqual(
+        f.controls.map((control) => control.props.nativeID),
+        keys.map((key) => `tab-${key}`),
+      );
+      assert.deepEqual(
+        f.controls.map((control) => control.props.accessibilityLabel),
+        ["今天", "记录", "照护", "成长", "我的"].map(
+          (label) => `localized:${label}`,
+        ),
+      );
+      assert.deepEqual(
+        f.controls.map((control) => control.props.accessibilityState.selected),
+        keys.map((key) => key === active),
+      );
+      assert.equal(
+        f.controls[1].props.children[0].props.children[0].props.d,
+        "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
+      );
+      assert.equal(
+        f.controls[2].props.children[0].props.children[0].props.d,
+        "M12 20S3 14.8 3 8.5C3 3.7 9 2.7 12 7c3-4.3 9-3.3 9 1.5C21 14.8 12 20 12 20Z",
+      );
+      f.controls.forEach((control) => control.props.onPress());
+      assert.deepEqual(f.selections, keys);
+    }
+  }
 });
 
 test("web uses roving keyboard focus; Android and web labels are not capped", () => {
@@ -149,12 +183,21 @@ test("web uses roving keyboard focus; Android and web labels are not capped", ()
   );
   f.controls[0].props.onKeyDown(event("ArrowLeft"));
   f.controls[0].props.onKeyDown(event("ArrowRight"));
+  f.controls[1].props.onKeyDown(event("ArrowRight"));
+  f.controls[2].props.onKeyDown(event("ArrowLeft"));
   f.controls[2].props.onKeyDown(event("Home"));
   f.controls[2].props.onKeyDown(event("End"));
   f.controls[2].props.onKeyDown(event("x"));
-  assert.deepEqual(f.selections, ["settings", "play", "today", "settings"]);
-  assert.deepEqual(focused, [4, 1, 0, 4]);
-  assert.equal(prevented, 4);
+  assert.deepEqual(f.selections, [
+    "settings",
+    "records",
+    "play",
+    "records",
+    "today",
+    "settings",
+  ]);
+  assert.deepEqual(focused, [4, 1, 2, 1, 0, 4]);
+  assert.equal(prevented, 6);
   f.announce("today", "Today", false);
   f.announce("records", "Records", false);
   assert.deepEqual(f.announcements, []);
@@ -257,6 +300,38 @@ test("Privacy and support is a direct More destination, not an accordion action"
   assert.match(settings, /onPress=\{onOpenPrivacy\}/);
 });
 
+test("Privacy and support resets scrolling on entry and return", () => {
+  const app = ts.createSourceFile(
+    "App.tsx",
+    fs.readFileSync("App.tsx", "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const elements = [];
+  const visit = (node) => {
+    if (ts.isJsxSelfClosingElement(node)) elements.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(app);
+  for (const [component, callback, destination] of [
+    ["Settings", "onOpenPrivacy", "privacy"],
+    ["PrivacySupport", "onBack", "main"],
+  ]) {
+    const element = elements.find(
+      (node) => node.tagName.getText(app) === component,
+    );
+    const handler = element.attributes.properties
+      .find((node) => ts.isJsxAttribute(node) && node.name.text === callback)
+      .initializer.expression.getText(app);
+    assert.ok(handler.includes(`setSettingsPage("${destination}")`));
+    assert.match(
+      handler,
+      /mainScroll\.current\?\.scrollTo\(\{ y: 0, animated: false \}\)/,
+    );
+  }
+});
+
 test("Growth initially shows all measurement series", () => {
   const app = fs.readFileSync("App.tsx", "utf8");
   assert.match(app, /useState<Metric>\("all"\)/);
@@ -299,5 +374,246 @@ test("unresolved family recovery omits every Back handler", () => {
     attribute(recoveryScreens[0], "onBack"),
     undefined,
     "Recovery must not expose a Back action unless it has a real destination",
+  );
+});
+
+function todayRefreshSource() {
+  const source = ts.createSourceFile(
+    "App.tsx",
+    fs.readFileSync("App.tsx", "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  let handler;
+  let scroll;
+  const visit = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === "refreshToday")
+      handler = node;
+    if (
+      ts.isJsxOpeningElement(node) &&
+      node.tagName.getText(source) === "ScrollView" &&
+      node.attributes.properties.some(
+        (attribute) =>
+          ts.isJsxAttribute(attribute) &&
+          attribute.name.text === "ref" &&
+          attribute.initializer?.expression?.getText(source) === "mainScroll",
+      )
+    )
+      scroll = node;
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  assert.ok(handler, "Today refresh uses the actual App handler");
+  assert.ok(scroll, "Today refresh is attached to the main scroll view");
+  const expression = (name) => {
+    const attribute = scroll.attributes.properties.find(
+      (node) => ts.isJsxAttribute(node) && node.name.text === name,
+    );
+    assert.ok(attribute, `Main scroll view supplies ${name}`);
+    assert.ok(ts.isJsxExpression(attribute.initializer));
+    return attribute.initializer.expression.getText(source);
+  };
+  return { source, handler, expression };
+}
+
+function todayRefreshFixture() {
+  const { source, handler } = todayRefreshSource();
+  const events = [];
+  let refresh = async () => {};
+  let clock = 1000;
+  let refreshing = false;
+  const inFlight = { current: false };
+  const run = vm.runInNewContext(
+    ts.transpileModule(`${handler.getText(source)}; refreshToday;`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    {
+      todayRefreshInFlight: inFlight,
+      setRefreshingToday(value) {
+        refreshing = value;
+        events.push(["refreshing", value]);
+      },
+      setNow(value) {
+        events.push(["now", value]);
+      },
+      Date: { now: () => clock++ },
+      family: {
+        refreshSleepFeed() {
+          events.push(["request"]);
+          return refresh();
+        },
+        refresh() {
+          assert.fail(
+            "Today must not request a complete family/status refresh",
+          );
+        },
+      },
+    },
+  );
+  return {
+    run,
+    events,
+    inFlight,
+    refreshing: () => refreshing,
+    setRefresh: (callback) => {
+      refresh = callback;
+    },
+  };
+}
+
+test("Today pull-to-refresh keeps its spinner active and ignores duplicate gestures until completion", async () => {
+  const view = todayRefreshFixture();
+  let finish;
+  view.setRefresh(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const pending = view.run();
+  assert.equal(view.refreshing(), true);
+  assert.equal(view.inFlight.current, true);
+  assert.deepEqual(view.events, [
+    ["refreshing", true],
+    ["now", 1000],
+    ["request"],
+  ]);
+  await view.run();
+  assert.equal(view.refreshing(), true);
+  assert.equal(view.events.filter(([event]) => event === "request").length, 1);
+  finish();
+  await pending;
+  assert.equal(view.refreshing(), false);
+  assert.equal(view.inFlight.current, false);
+  assert.deepEqual(view.events.slice(-2), [
+    ["refreshing", false],
+    ["now", 1001],
+  ]);
+});
+
+test("Today pull-to-refresh ends its spinner after failure and permits a fresh retry", async () => {
+  const view = todayRefreshFixture();
+  let fail;
+  view.setRefresh(
+    () =>
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+  );
+  const pending = view.run();
+  assert.equal(view.refreshing(), true);
+  fail(new Error("network_unavailable"));
+  await assert.doesNotReject(pending);
+  assert.equal(view.refreshing(), false);
+  assert.equal(view.inFlight.current, false);
+  view.setRefresh(async () => {});
+  await view.run();
+  assert.equal(view.events.filter(([event]) => event === "request").length, 2);
+  assert.equal(view.refreshing(), false);
+  assert.equal(view.inFlight.current, false);
+});
+
+test("Today pull-to-refresh requests only sleep and feeding without cache reload or fake success", () => {
+  const { source, handler } = todayRefreshSource();
+  const calls = new Set();
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) calls.add(node.expression.getText(source));
+    ts.forEachChild(node, visit);
+  };
+  visit(handler);
+  assert.deepEqual([...calls].sort(), [
+    "Date.now",
+    "family.refreshSleepFeed",
+    "setNow",
+    "setRefreshingToday",
+  ]);
+});
+
+test("native pull-to-refresh belongs only to Today and ignores automatic sync activity", () => {
+  const { source, expression } = todayRefreshSource();
+  const initializers = new Map();
+  const collectInitializers = (node) => {
+    if (ts.isVariableDeclaration(node))
+      initializers.set(
+        node.name.getText(source),
+        node.initializer?.getText(source),
+      );
+    ts.forEachChild(node, collectInitializers);
+  };
+  collectInitializers(source);
+  assert.equal(
+    initializers.get("[refreshingToday, setRefreshingToday]"),
+    "useState(false)",
+  );
+  assert.equal(initializers.get("todayRefreshInFlight"), "useRef(false)");
+  assert.ok(
+    source.statements.some(
+      (node) =>
+        ts.isImportDeclaration(node) &&
+        node.moduleSpecifier.text === "react-native" &&
+        node.importClause?.namedBindings?.elements?.some(
+          (item) => item.name.text === "RefreshControl",
+        ),
+    ),
+  );
+  const onRefresh = () => {};
+  const colors = { primary: "blue", card: "white" };
+  const evaluate = (name, values) =>
+    vm.runInNewContext(
+      ts.transpileModule(`(${expression(name)});`, {
+        compilerOptions: {
+          target: ts.ScriptTarget.ES2022,
+          jsx: ts.JsxEmit.React,
+        },
+        fileName: "refresh-control.tsx",
+      }).outputText,
+      {
+        React: { createElement: (type, props) => ({ type, props }) },
+        RefreshControl: "RefreshControl",
+        refreshToday: onRefresh,
+        c: colors,
+        ...values,
+      },
+    );
+  for (const platform of ["ios", "android"]) {
+    for (const refreshingToday of [false, true]) {
+      const values = {
+        tab: "today",
+        Platform: { OS: platform },
+        refreshingToday,
+        family: { syncing: !refreshingToday },
+      };
+      assert.equal(evaluate("alwaysBounceVertical", values), true);
+      const control = evaluate("refreshControl", values);
+      assert.equal(control.type, "RefreshControl");
+      assert.equal(control.props.refreshing, refreshingToday);
+      assert.equal(control.props.onRefresh, onRefresh);
+      assert.equal(control.props.tintColor, colors.primary);
+      assert.deepEqual(Array.from(control.props.colors), [colors.primary]);
+      assert.equal(control.props.progressBackgroundColor, colors.card);
+    }
+  }
+  for (const tab of ["play", "records", "growth", "settings"]) {
+    for (const platform of ["ios", "android", "web"]) {
+      const values = {
+        tab,
+        Platform: { OS: platform },
+        refreshingToday: true,
+        family: { syncing: true },
+      };
+      assert.equal(evaluate("alwaysBounceVertical", values), undefined);
+      assert.equal(evaluate("refreshControl", values), undefined);
+    }
+  }
+  assert.equal(
+    evaluate("refreshControl", {
+      tab: "today",
+      Platform: { OS: "web" },
+      refreshingToday: true,
+      family: { syncing: true },
+    }),
+    undefined,
+    "Web keeps its original ScrollView instead of a no-op refresh wrapper",
   );
 });

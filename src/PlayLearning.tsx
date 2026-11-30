@@ -125,7 +125,9 @@ export default function PlayLearning({
   supplementsEnabled = !sharedMode,
   careVersions,
   canEditCare,
+  canDeleteCare,
   sharedPlay,
+  personalChildId,
 }: {
   birthDate: string;
   now: number;
@@ -133,9 +135,11 @@ export default function PlayLearning({
   onSaveCare: (record: CareRecord, baseVersion?: string) => Promise<void>;
   onDeleteCare: (id: string, baseVersion?: string) => Promise<void>;
   sharedMode?: boolean;
+  personalChildId?: string;
   supplementsEnabled?: boolean;
   careVersions?: Record<string, string>;
   canEditCare?: (id: string) => boolean;
+  canDeleteCare?: (id: string) => boolean;
   sharedPlay?: {
     selection: PlaySelection;
     checkins: string[];
@@ -198,7 +202,7 @@ export default function PlayLearning({
       setCheckins({ day, ids: [] });
       return;
     }
-    void loadPlayCheckins(day)
+    void loadPlayCheckins(day, personalChildId)
       .then((ids) => {
         if (active) setCheckins({ day, ids });
       })
@@ -208,7 +212,7 @@ export default function PlayLearning({
     return () => {
       active = false;
     };
-  }, [day, checkinRetry, sharedMode]);
+  }, [day, checkinRetry, sharedMode, personalChildId]);
   async function toggleCheckin(id: string) {
     if (!checkinsReady || checkinLock.current || !canToggleCheckin(id)) return;
     checkinLock.current = true;
@@ -218,7 +222,7 @@ export default function PlayLearning({
       : [...doneToday, id];
     try {
       if (sharedMode) await sharedPlay!.onToggleCheckin(id);
-      else await savePlayCheckins(day, next);
+      else await savePlayCheckins(day, next, personalChildId);
       if (currentDay.current === day) {
         if (!sharedMode) setCheckins({ day, ids: next });
         setCheckinError(null);
@@ -238,7 +242,7 @@ export default function PlayLearning({
       setReady(true);
       return;
     }
-    void loadPlaySelection()
+    void loadPlaySelection(personalChildId)
       .then((value) => {
         if (active) {
           setSelection(value);
@@ -252,7 +256,7 @@ export default function PlayLearning({
     return () => {
       active = false;
     };
-  }, [retry, sharedMode]);
+  }, [retry, sharedMode, personalChildId]);
   useEffect(() => {
     setManualMonths(null);
     setExpanded(null);
@@ -272,7 +276,13 @@ export default function PlayLearning({
       ? activitiesForBand(months)
       : playActivities.filter((a) => selectedIds.includes(a.id));
   function requestSelection(id: string) {
-    if (!canChangeSelection || !selectionReady || lock.current) return;
+    if (
+      mode !== "choose" ||
+      !canChangeSelection ||
+      !selectionReady ||
+      lock.current
+    )
+      return;
     const a = playActivities.find((v) => v.id === id)!;
     if (
       !selectedIds.includes(id) &&
@@ -284,14 +294,20 @@ export default function PlayLearning({
     void updateSelection(id, !selectedIds.includes(id));
   }
   async function updateSelection(id: string, selected: boolean) {
-    if (!canChangeSelection || !selectionReady || lock.current) return;
+    if (
+      mode !== "choose" ||
+      !canChangeSelection ||
+      !selectionReady ||
+      lock.current
+    )
+      return;
     lock.current = true;
     setSaving(true);
     try {
       const next = changePlaySelection(currentSelection, id, selected);
       if (sharedMode) await sharedPlay!.onChangeSelection(next);
       else {
-        await savePlaySelection(next);
+        await savePlaySelection(next, personalChildId);
         setSelection(next);
       }
       setPendingSelection(null);
@@ -529,6 +545,7 @@ export default function PlayLearning({
           sharedMode={sharedMode}
           versions={careVersions}
           canEdit={canEditCare}
+          canDelete={canDeleteCare}
         />
       ) : (
         <>
@@ -561,13 +578,15 @@ export default function PlayLearning({
               ) : null}
             </View>
           ) : null}
-          <T raw style={{ color: c.muted, fontSize: 12 }}>
-            {text(
-              "已选 {count} 项。默认随实际月龄选择；手动增减会保留。",
-              "{count} selected. Defaults follow actual age; manual choices are kept.",
-              { count: selectedIds.length },
-            )}
-          </T>
+          {mode === "choose" ? (
+            <T raw style={{ color: c.muted, fontSize: 12 }}>
+              {text(
+                "已选 {count} 项。默认随实际月龄选择；手动增减会保留。",
+                "{count} selected. Defaults follow actual age; manual choices are kept.",
+                { count: selectedIds.length },
+              )}
+            </T>
+          ) : null}
           {mode === "today" ? (
             <T raw style={{ color: c.muted, fontSize: 12 }}>
               {day} ·{" "}
@@ -785,40 +804,44 @@ export default function PlayLearning({
                       </T>
                     </Pressable>
                   ) : null}
-                  <Pressable
-                    accessibilityRole="checkbox"
-                    aria-checked={saved}
-                    accessibilityLabel={text(
-                      "选择早教活动：{title}",
-                      "Select play activity: {title}",
-                      { title: copy(a.title) },
-                    )}
-                    accessibilityState={{
-                      checked: saved,
-                      busy: saving,
-                      disabled:
-                        !selectionReady || saving || !canChangeSelection,
-                    }}
-                    disabled={!selectionReady || saving || !canChangeSelection}
-                    onPress={() => requestSelection(a.id)}
-                    style={{
-                      minHeight: 44,
-                      flexShrink: 1,
-                      justifyContent: "center",
-                      paddingHorizontal: 4,
-                      opacity:
-                        selectionReady && !saving && canChangeSelection
-                          ? 1
-                          : 0.5,
-                    }}
-                  >
-                    <T raw style={{ color: c.primary, fontSize: 13 }}>
-                      {saved ? "☑ " : "□ "}
-                      {saved
-                        ? text("已选早教活动", "Selected")
-                        : text("加入早教活动", "Add to activities")}
-                    </T>
-                  </Pressable>
+                  {mode === "choose" ? (
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      aria-checked={saved}
+                      accessibilityLabel={text(
+                        "选择早教活动：{title}",
+                        "Select play activity: {title}",
+                        { title: copy(a.title) },
+                      )}
+                      accessibilityState={{
+                        checked: saved,
+                        busy: saving,
+                        disabled:
+                          !selectionReady || saving || !canChangeSelection,
+                      }}
+                      disabled={
+                        !selectionReady || saving || !canChangeSelection
+                      }
+                      onPress={() => requestSelection(a.id)}
+                      style={{
+                        minHeight: 44,
+                        flexShrink: 1,
+                        justifyContent: "center",
+                        paddingHorizontal: 4,
+                        opacity:
+                          selectionReady && !saving && canChangeSelection
+                            ? 1
+                            : 0.5,
+                      }}
+                    >
+                      <T raw style={{ color: c.primary, fontSize: 13 }}>
+                        {saved ? "☑ " : "□ "}
+                        {saved
+                          ? text("已选早教活动", "Selected")
+                          : text("加入早教活动", "Add to activities")}
+                      </T>
+                    </Pressable>
+                  ) : null}
                 </View>
               </Card>
             );

@@ -104,6 +104,7 @@ function fixture() {
     "./familyReminderPlan": {
       isFamilyReminderData: (data) => data?.familyReminder === true,
       familyReminderPlans: () => [],
+      familyReminderPlansForChildren: () => [],
     },
   };
   function load(filename = "src/family/familyReminders.native.ts") {

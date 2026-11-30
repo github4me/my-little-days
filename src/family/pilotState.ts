@@ -5,9 +5,12 @@ import type {
   SharedFeed,
   SharedFeedInput,
 } from "./contracts";
+import { isSleepStartId } from "./contracts";
 import type { QueuedRecord } from "./fullState";
+import { restoreChildWorkspace, type ChildWorkspace } from "./childWorkspace";
 import { finishLiveSleep } from "../sleepTimer";
 import { finishFeed } from "../feedFinish";
+import { validateEntry } from "../domain";
 import { validateWatchLedger, type WatchLedger } from "../watchProtocol";
 
 export type FeedDraft = {
@@ -67,6 +70,7 @@ export type PilotState = {
   records?: QueuedRecord[];
   watchLedger?: WatchLedger;
   watchVerifiedAt?: string;
+  childWorkspace?: ChildWorkspace;
 };
 export const emptyPilotState = (): PilotState => ({
   schema: 2,
@@ -313,6 +317,10 @@ export function applySnapshot(
     acknowledgedRevision: sameGrant ? state.acknowledgedRevision : null,
     watchLedger: sameGrant ? state.watchLedger : undefined,
     watchVerifiedAt: sameGrant ? state.watchVerifiedAt : undefined,
+    childWorkspace:
+      sameGrant && matchesOrigin(state.childWorkspace?.directory, snapshot)
+        ? state.childWorkspace
+        : undefined,
   };
 }
 export function projectedFeeds(state: PilotState, author: string): PilotFeed[] {
@@ -404,8 +412,20 @@ export function parseStoredPilot(raw: string | null): PilotState {
       !["entry", "care", "extra"].includes(q.operation.collection) ||
       !["create", "update", "delete"].includes(q.operation.kind) ||
       !["pending", "accepted", "failed"].includes(q.status) ||
+      (q.recordType !== undefined &&
+        (!["sleep", "feed"].includes(q.recordType) ||
+          q.operation.collection !== "entry" ||
+          q.operation.kind !== "delete")) ||
       (q.serverConflict !== undefined &&
         (q.serverConflict !== true || q.status !== "failed")) ||
+      (q.sleepActionIgnored !== undefined &&
+        (q.sleepActionIgnored !== true || q.status !== "accepted")) ||
+      (q.operation.observedSleepStartId !== undefined &&
+        (!isSleepStartId(q.operation.observedSleepStartId) ||
+          q.operation.collection !== "entry" ||
+          q.operation.kind !== "create" ||
+          q.operation.entry?.type !== "sleep" ||
+          !!q.operation.entry.end)) ||
       (q.operation.replacesOperationId !== undefined &&
         (typeof q.operation.replacesOperationId !== "string" ||
           !q.operation.replacesOperationId ||
@@ -415,8 +435,27 @@ export function parseStoredPilot(raw: string | null): PilotState {
       (q.operation.timerCompletion !== undefined &&
         (!["sleep", "feed"].includes(q.operation.timerCompletion) ||
           q.operation.collection !== "entry" ||
-          q.operation.kind !== "update" ||
-          q.operation.entry?.type !== q.operation.timerCompletion))
+          !(q.operation.kind === "update"
+            ? q.operation.entry?.type === q.operation.timerCompletion
+            : q.operation.kind === "delete" &&
+              q.operation.timerCompletion === "sleep" &&
+              q.operation.entry === undefined)))
+    )
+      throw new Error("local_data_invalid");
+  for (const q of state.records ?? [])
+    if (
+      q.operation.editPolicy !== undefined &&
+      (!(
+        (q.operation.editPolicy === "last-server-save-wins-v1" &&
+          (q.operation.kind === "create" || q.operation.kind === "update")) ||
+        (q.operation.editPolicy === "first-delete-wins-v1" &&
+          q.operation.kind === "delete")
+      ) ||
+        q.operation.replacesOperationId ||
+        (q.operation.collection === "extra" &&
+          ["avatar", "play-selection", "reminder-settings"].includes(
+            q.operation.recordId,
+          )))
     )
       throw new Error("local_data_invalid");
   for (const q of state.records ?? [])
@@ -429,6 +468,42 @@ export function parseStoredPilot(raw: string | null): PilotState {
     )
       throw new Error("local_data_invalid");
   for (const q of state.records ?? []) {
+    if (q.discardFollowUp !== undefined) {
+      try {
+        const discard = q.discardFollowUp;
+        const entry = validateEntry(q.operation.entry);
+        if (
+          !discard ||
+          typeof discard.operationId !== "string" ||
+          !discard.operationId ||
+          q.sleepFollowUp !== undefined ||
+          q.feedFollowUp !== undefined ||
+          q.timerCompletion !== undefined ||
+          q.operation.timerCompletion !== undefined ||
+          q.operation.replacesOperationId !== undefined ||
+          q.operation.collection !== "entry" ||
+          q.operation.kind === "delete" ||
+          entry.id !== q.operation.recordId ||
+          entry.type !== "feed" ||
+          entry.feedRunning !== true ||
+          !!entry.end ||
+          state.queue.some(
+            (item) => item.operation.operationId === discard.operationId,
+          ) ||
+          (state.records ?? []).some(
+            (item) =>
+              item.operation.operationId === discard.operationId ||
+              item.sleepFollowUp?.operationId === discard.operationId ||
+              item.feedFollowUp?.operationId === discard.operationId ||
+              (item !== q &&
+                item.discardFollowUp?.operationId === discard.operationId),
+          )
+        )
+          throw new Error("local_data_invalid");
+      } catch {
+        throw new Error("local_data_invalid");
+      }
+    }
     if (q.sleepFollowUp === undefined && q.feedFollowUp === undefined) continue;
     try {
       const followUp = q.sleepFollowUp ?? q.feedFollowUp;
@@ -462,7 +537,9 @@ export function parseStoredPilot(raw: string | null): PilotState {
     state.transition &&
     (!state.transition.operationId ||
       !state.transition.userId ||
-      !/^\/v[12]\//.test(state.transition.path ?? "") ||
+      (!/^\/v[12]\//.test(state.transition.path ?? "") &&
+        // The only V3 lifecycle request: creating a family with its children.
+        state.transition.path !== "/v3/families") ||
       !["pending", "committed", "rejected"].includes(state.transition.phase))
   )
     throw new Error("local_data_invalid");
@@ -471,6 +548,7 @@ export function parseStoredPilot(raw: string | null): PilotState {
     records: (state.records ?? []).filter((q) =>
       matchesOrigin(q.origin, state.snapshot),
     ),
+    childWorkspace: restoreChildWorkspace(state),
     transition: state.transition ?? null,
     draft: matchesOrigin(state.draft?.origin, state.snapshot)
       ? state.draft

@@ -21,10 +21,6 @@ export const careOptions = [
       "有需要时测量，不要求每日测温。",
       "Measure when needed, not as a daily target.",
     ),
-    safety: words(
-      "记录原始读数，不按测量部位自行加减。",
-      "Record the reading without adding or subtracting for the measurement site.",
-    ),
     url: "https://www.healthdirect.gov.au/types-of-thermometer",
   },
   {

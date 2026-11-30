@@ -2,7 +2,9 @@
 "summary.today" = "今日";
 "summary.milk" = "ミルク：%lld mL";
 "summary.nappies" = "おむつ：%lld 回";
-"summary.sleep" = "睡眠：%lld 分";
+"summary.sleep" = "睡眠：%@";
+"milk.decrease" = "5 mL 減らす";
+"milk.increase" = "5 mL 増やす";
 "summary.includes_watch_pending" = "同期待ちのWatch記録を含みます";
 "summary.iphone_pending" = "iPhoneの今日の合計は同期待ちです";
 "summary.phone_updated" = "iPhone更新：%@";
@@ -13,6 +15,7 @@
 "action.awake" = "起きた";
 "action.try_again" = "もう一度試す";
 "action.dismiss" = "閉じる";
+"action.cancel" = "キャンセル";
 "timer.manage_on_iphone" = "保留中または制限中のタイマーはiPhoneで管理してください。";
 "setup.open_iphone.title" = "iPhoneアプリを開く";
 "setup.open_iphone.body" = "ペアリングしたiPhoneでLittle Daysを開き、アクセスを確認してこのWatchを更新してください。";
@@ -34,7 +37,12 @@
 "milk.none_running" = "授乳タイマーは動作していません。";
 "milk.consumed" = "実際に飲んだ量 · mL";
 "milk.confirm_finish" = "確認して終了";
-"milk.end_time_note" = "終了時刻はこの画面を開いた時点で記録されています。";
+"milk.finish_save" = "終了して保存";
+"milk.adjust_amount" = "ミルク量を調整";
+"milk.discard" = "記録を破棄";
+"milk.discard_title" = "今回の授乳を破棄しますか？";
+"milk.discard_message" = "タイマーと今回の授乳記録が削除されます。この操作は取り消せません。";
+"milk.end_time_note" = "「終了して保存」をタップした時刻が終了時刻になります。";
 "nappy.wet" = "おしっこ";
 "nappy.dirty" = "うんち";
 "nappy.mixed" = "両方";
@@ -58,6 +66,9 @@
 "error.storage_full" = "Watchのストレージがいっぱいです。先にiPhoneアプリを開いて同期してください。";
 "error.timer_requires_iphone" = "このタイマーをここで変更するには、先にiPhoneアプリが必要です。";
 "notice.saved" = "Watchに保存しました";
+"notice.feed_discarded" = "破棄操作をWatchに保存しました。同期待ちです。";
+"error.feed_changed" = "このタイマーは変更されています。確認してからもう一度お試しください。";
+"error.discard_failed" = "破棄できませんでした。タイマーは保持されています。もう一度お試しください。";
 "error.save_failed" = "保存できませんでした。記録は追加されていません。もう一度試してください。";
 "error.watch_clock" = "Watchの時刻を確認して、もう一度試してください。";
 "notice.short_sleep_cancelled" = "1分未満：睡眠を取り消しました。完了した睡眠記録は残りません。";

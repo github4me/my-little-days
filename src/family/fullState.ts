@@ -16,6 +16,7 @@ import type {
   SharedEntryRecord,
   SharedRecord,
 } from "./contracts";
+import { isSleepStartId } from "./contracts";
 import {
   isSingletonExtraId,
   validateExtraRecord,
@@ -39,6 +40,10 @@ export type QueuedRecord = {
   // Snapshot drift alone is not proof that the server issued a conflict receipt.
   serverConflict?: boolean;
   receiptRevision?: string;
+  sleepActionIgnored?: true;
+  // Local scope metadata for a queued deletion whose server row may disappear
+  // during a sleep/feed-only read. Never part of the immutable operation body.
+  recordType?: "sleep" | "feed";
   // Only enqueueTimerFinish can create this marker. A fresh snapshot rechecks
   // the exact active-to-finished transition before the operation may send.
   timerCompletion?: "sleep" | "feed";
@@ -46,6 +51,8 @@ export type QueuedRecord = {
   // payload immutable until its receipt and an authorized snapshot arrive.
   sleepFollowUp?: { operationId: string; stoppedAt: string };
   feedFollowUp?: { operationId: string; stoppedAt: string; amount?: number };
+  // Local intent only: never mutate or cancel a start that may be in flight.
+  discardFollowUp?: { operationId: string };
 };
 const revision = (value: string) => {
   if (!/^\d{1,20}$/.test(value)) throw new Error("invalid_response");
@@ -83,6 +90,8 @@ export function validateFullSnapshot(
   )
     throw new Error("full_sharing_unavailable");
   revision(value.revision);
+  if (value.sleepStartId !== undefined && !isSleepStartId(value.sleepStartId))
+    throw new Error("invalid_response");
   if (
     value.careSchemaVersion !== undefined &&
     value.careSchemaVersion !== 1 &&
@@ -102,6 +111,11 @@ export function validateFullSnapshot(
   if (
     value.conflictReplacementEnabled !== undefined &&
     typeof value.conflictReplacementEnabled !== "boolean"
+  )
+    throw new Error("invalid_response");
+  if (
+    value.collaborativeEditingEnabled !== undefined &&
+    typeof value.collaborativeEditingEnabled !== "boolean"
   )
     throw new Error("invalid_response");
   const profile = validateState({
@@ -215,7 +229,7 @@ export function validateFullSnapshot(
     ...(extraRecords ? { extraRecords } : {}),
   };
 }
-export function canEditRecord(
+function canMutateAuthoredRecord(
   snapshot: FullFamilySnapshot,
   collection: "entry" | "care" | "extra",
   id: string,
@@ -236,6 +250,50 @@ export function canEditRecord(
     !record ||
     snapshot.family.role === "owner" ||
     record.recordedBy === originForSnapshot(snapshot).userId
+  );
+}
+function collaborativeRecord(
+  snapshot: FullFamilySnapshot,
+  collection: "entry" | "care" | "extra",
+  id: string,
+) {
+  return (
+    snapshot.collaborativeEditingEnabled === true &&
+    (collection !== "extra" ||
+      (snapshot.extrasSchemaVersion === 1 && !isSingletonExtraId(id)))
+  );
+}
+export function canEditRecord(
+  snapshot: FullFamilySnapshot,
+  collection: "entry" | "care" | "extra",
+  id: string,
+) {
+  return (
+    canMutateAuthoredRecord(snapshot, collection, id) ||
+    collaborativeRecord(snapshot, collection, id)
+  );
+}
+export function canDeleteRecord(
+  snapshot: FullFamilySnapshot,
+  collection: "entry" | "care" | "extra",
+  id: string,
+) {
+  return (
+    !(collection === "extra" && isSingletonExtraId(id)) &&
+    canEditRecord(snapshot, collection, id)
+  );
+}
+function collaborativeOperation(
+  snapshot: FullFamilySnapshot,
+  operation: RecordOperation,
+) {
+  return (
+    ((operation.kind !== "delete" &&
+      operation.editPolicy === "last-server-save-wins-v1") ||
+      (operation.kind === "delete" &&
+        operation.editPolicy === "first-delete-wins-v1")) &&
+    !operation.replacesOperationId &&
+    collaborativeRecord(snapshot, operation.collection, operation.recordId)
   );
 }
 function enqueueRecordOperation(
@@ -261,8 +319,57 @@ function enqueueRecordOperation(
           );
   if (operation.kind !== "create" && !record) throw new Error("record_changed");
   if (
+    snapshot.sleepStartId !== undefined &&
+    operation.kind === "create" &&
+    timerStartKind(operation) === "sleep" &&
+    operation.observedSleepStartId === undefined
+  ) {
+    const preceding = (state.records ?? [])
+      .slice()
+      .reverse()
+      .find(
+        (q) =>
+          q.status !== "failed" &&
+          !q.sleepActionIgnored &&
+          matchesOrigin(q.origin, snapshot) &&
+          q.operation.kind === "create" &&
+          timerStartKind(q.operation) === "sleep",
+      );
+    operation = {
+      ...operation,
+      observedSleepStartId:
+        preceding?.operation.operationId ?? snapshot.sleepStartId,
+    };
+  }
+  if (
+    operation.kind === "delete" &&
+    operation.collection === "extra" &&
+    isSingletonExtraId(operation.recordId)
+  )
+    throw new Error("invalid_extra_record");
+  if (
+    !operation.replacesOperationId &&
+    collaborativeRecord(snapshot, operation.collection, operation.recordId)
+  )
+    operation = {
+      ...operation,
+      editPolicy:
+        operation.kind === "delete"
+          ? "first-delete-wins-v1"
+          : "last-server-save-wins-v1",
+    };
+  if (
+    operation.editPolicy !== undefined &&
+    !collaborativeOperation(snapshot, operation)
+  )
+    throw new Error("full_sharing_unavailable");
+  if (
     !timerCompletion &&
-    !canEditRecord(snapshot, operation.collection, operation.recordId)
+    !(operation.kind === "delete" ? canDeleteRecord : canEditRecord)(
+      snapshot,
+      operation.collection,
+      operation.recordId,
+    )
   )
     throw new Error("record_forbidden");
   if (
@@ -275,6 +382,7 @@ function enqueueRecordOperation(
   )
     throw new Error("record_pending");
   if ((state.records ?? []).length >= 200) throw new Error("queue_full");
+  requireUnusedRecordOperationId(state, operation.operationId);
   if (operation.entry) validateEntry(operation.entry);
   if (operation.careRecord) validateCareRecord(operation.careRecord);
   if (
@@ -295,8 +403,7 @@ function enqueueRecordOperation(
     if (
       operation.entry ||
       operation.careRecord ||
-      (operation.kind === "delete" &&
-        (operation.extraRecord || isSingletonExtraId(operation.recordId)))
+      (operation.kind === "delete" && operation.extraRecord)
     )
       throw new Error("invalid_extra_record");
     if (
@@ -339,7 +446,8 @@ function controllableEntry(state: PilotState, id: string): Entry | undefined {
   if (queued)
     return queued.operation.kind !== "delete" &&
       !queued.sleepFollowUp &&
-      !queued.feedFollowUp
+      !queued.feedFollowUp &&
+      !queued.discardFollowUp
       ? queued.operation.entry
       : undefined;
   const record = snapshot.entries.find((item) => item.entry.id === id);
@@ -361,12 +469,120 @@ export function canControlFeed(state: PilotState, id: string): boolean {
   return entry?.type === "feed" && !!entry.feedRunning && !entry.end;
 }
 
+export function canDiscardFeed(state: PilotState, id: string): boolean {
+  if (!canControlFeed(state, id) || !isFullSnapshot(state.snapshot))
+    return false;
+  if (
+    (state.records ?? []).some(
+      (q) =>
+        q.status !== "failed" &&
+        q.operation.collection === "entry" &&
+        q.operation.recordId === id &&
+        q.operation.replacesOperationId &&
+        matchesOrigin(q.origin, state.snapshot),
+    )
+  )
+    return false;
+  // Older APIs may allow only completion of somebody else's timer. Shared
+  // deletion requires the collaboration capability (or original-author access).
+  return canDeleteRecord(state.snapshot, "entry", id);
+}
+
+function requireUnusedRecordOperationId(state: PilotState, id: string) {
+  if (
+    !id ||
+    (state.records ?? []).some(
+      (q) =>
+        q.operation.operationId === id ||
+        q.sleepFollowUp?.operationId === id ||
+        q.feedFollowUp?.operationId === id ||
+        q.discardFollowUp?.operationId === id,
+    ) ||
+    state.queue.some((q) => q.operation.operationId === id)
+  )
+    throw new Error("invalid_operation");
+}
+
+export function enqueueFeedDiscard(
+  state: PilotState,
+  id: string,
+  operationId: string,
+  baseVersion?: string,
+  expectedEntry?: Entry,
+): PilotState {
+  const snapshot = state.snapshot;
+  if (!isFullSnapshot(snapshot)) throw new Error("full_sharing_unavailable");
+  if (state.transition) throw new Error("transition_pending");
+  const queued = (state.records ?? []).find(
+    (q) =>
+      q.operation.collection === "entry" &&
+      q.operation.recordId === id &&
+      q.status !== "failed" &&
+      matchesOrigin(q.origin, snapshot),
+  );
+  if (
+    queued?.sleepFollowUp ||
+    queued?.feedFollowUp ||
+    queued?.discardFollowUp ||
+    queued?.operation.replacesOperationId ||
+    queued?.operation.kind === "delete"
+  )
+    throw new Error("record_pending");
+  const record = snapshot.entries.find((r) => r.entry.id === id);
+  const entry = queued?.operation.entry ?? record?.entry;
+  if (!entry || activeTimerKind(entry) !== "feed")
+    throw new Error("record_changed");
+  if (!canDiscardFeed(state, id)) throw new Error("record_forbidden");
+  if (
+    (baseVersion !== undefined && record?.version !== baseVersion) ||
+    (expectedEntry && !sameEntry(entry, expectedEntry)) ||
+    (!queued &&
+      baseVersion === undefined &&
+      record?.lastEditedBy !== originForSnapshot(snapshot).userId)
+  )
+    throw new Error("record_changed");
+  requireUnusedRecordOperationId(state, operationId);
+  if (queued)
+    return {
+      ...state,
+      records: state.records!.map((q) =>
+        q === queued ? { ...q, discardFollowUp: { operationId } } : q,
+      ),
+    };
+  return enqueueRecordOperation(state, {
+    operationId,
+    recordId: id,
+    collection: "entry",
+    kind: "delete",
+    baseVersion: record!.version,
+    membershipId: snapshot.family.membershipId,
+    historyId: snapshot.historyId,
+  });
+}
+
 export function enqueueSleepFinish(
   state: PilotState,
   id: string,
   stoppedAt: string,
   operationId: string,
 ): PilotState {
+  const snapshot = state.snapshot;
+  if (
+    !state.transition &&
+    isFullSnapshot(snapshot) &&
+    snapshot.sleepStartId !== undefined &&
+    !snapshot.entries.some(
+      ({ entry }) => entry.id === id && entry.type === "sleep" && !entry.end,
+    ) &&
+    !(state.records ?? []).some(
+      (q) =>
+        q.status !== "failed" &&
+        q.operation.recordId === id &&
+        q.operation.collection === "entry" &&
+        matchesOrigin(q.origin, snapshot),
+    )
+  )
+    return state;
   return enqueueTimerFinish(state, id, stoppedAt, operationId, "sleep");
 }
 
@@ -414,6 +630,7 @@ function enqueueTimerFinish(
   if (
     queued?.sleepFollowUp ||
     queued?.feedFollowUp ||
+    queued?.discardFollowUp ||
     queued?.operation.kind === "delete"
   )
     throw new Error("record_pending");
@@ -446,16 +663,7 @@ function enqueueTimerFinish(
       ? (finishLiveSleep(entry, stoppedAt) ??
         (crossMember ? validateEntry({ ...entry, end: stoppedAt }) : null))
       : finishLiveFeed(entry, stoppedAt, amount);
-  if (
-    !operationId ||
-    (state.records ?? []).some(
-      (q) =>
-        q.operation.operationId === operationId ||
-        q.sleepFollowUp?.operationId === operationId ||
-        q.feedFollowUp?.operationId === operationId,
-    )
-  )
-    throw new Error("invalid_operation");
+  requireUnusedRecordOperationId(state, operationId);
   if (queued) {
     return {
       ...state,
@@ -492,7 +700,9 @@ function enqueueTimerFinish(
       ...(finished ? { entry: finished } : {}),
       ...(finished && snapshot.conflictReplacementEnabled === true
         ? { timerCompletion: type }
-        : {}),
+        : !finished && type === "sleep" && snapshot.sleepStartId !== undefined
+          ? { timerCompletion: "sleep" as const }
+          : {}),
     },
     finished ? type : undefined,
   );
@@ -517,6 +727,42 @@ function timerStartKind(operation: RecordOperation): "sleep" | "feed" | null {
   if (operation.kind === "delete" || operation.collection !== "entry")
     return null;
   return operation.entry ? activeTimerKind(operation.entry) : null;
+}
+
+function isServerSleepAction(
+  snapshot: FullFamilySnapshot,
+  operation: RecordOperation,
+) {
+  return (
+    snapshot.sleepStartId !== undefined &&
+    (operation.observedSleepStartId !== undefined ||
+      operation.timerCompletion === "sleep")
+  );
+}
+
+function serverSleepAlreadyChanged(
+  snapshot: FullFamilySnapshot,
+  operation: RecordOperation,
+  preceding: readonly QueuedRecord[],
+) {
+  const saved = snapshot.entries.find(
+    ({ entry }) => entry.id === operation.recordId,
+  );
+  if (operation.observedSleepStartId !== undefined) {
+    return (
+      !!(saved?.entry.type === "sleep" && saved.entry.end) ||
+      hasOtherActiveTimer(snapshot, operation, preceding) ||
+      (snapshot.sleepStartId !== operation.observedSleepStartId &&
+        snapshot.sleepStartId !== operation.operationId &&
+        !preceding.some(
+          (q) =>
+            q.status !== "failed" &&
+            !q.sleepActionIgnored &&
+            q.operation.operationId === operation.observedSleepStartId,
+        ))
+    );
+  }
+  return !saved || saved.entry.type !== "sleep" || !!saved.entry.end;
 }
 
 function hasOtherActiveTimer(
@@ -587,16 +833,29 @@ function timerCompletionAlreadyApplied(
         sameEntry(record.entry, intended);
 }
 
-function promoteTimerFinish(
+function promoteRecordFollowUp(
   q: QueuedRecord,
   snapshot: FullFamilySnapshot,
 ): QueuedRecord[] {
-  const followUp = q.sleepFollowUp ?? q.feedFollowUp;
+  if (q.sleepActionIgnored) return [];
+  const followUp = q.sleepFollowUp ?? q.feedFollowUp ?? q.discardFollowUp;
   if (!followUp) return [];
   const record = snapshot.entries.find(
     (r) => r.entry.id === q.operation.recordId,
   );
-  if (!canEditRecord(snapshot, "entry", q.operation.recordId))
+  if (
+    q.sleepFollowUp &&
+    snapshot.sleepStartId !== undefined &&
+    (!record || (record.entry.type === "sleep" && !!record.entry.end))
+  )
+    return [];
+  if (
+    !(q.discardFollowUp ? canDeleteRecord : canEditRecord)(
+      snapshot,
+      "entry",
+      q.operation.recordId,
+    )
+  )
     return [{ ...q, status: "failed", error: "record_forbidden" }];
   // A receipt only gives the family revision, not the record's row version.
   // Never adopt a newer version if somebody changed the original result.
@@ -607,13 +866,15 @@ function promoteTimerFinish(
     !sameEntry(record.entry, q.operation.entry)
   )
     return [{ ...q, status: "failed", error: "record_changed" }];
-  const finished = q.sleepFollowUp
-    ? finishLiveSleep(q.operation.entry, q.sleepFollowUp.stoppedAt)
-    : finishLiveFeed(
-        q.operation.entry,
-        q.feedFollowUp!.stoppedAt,
-        q.feedFollowUp!.amount,
-      );
+  const finished = q.discardFollowUp
+    ? null
+    : q.sleepFollowUp
+      ? finishLiveSleep(q.operation.entry, q.sleepFollowUp.stoppedAt)
+      : finishLiveFeed(
+          q.operation.entry,
+          q.feedFollowUp!.stoppedAt,
+          q.feedFollowUp!.amount,
+        );
   return [
     {
       origin: q.origin,
@@ -633,6 +894,13 @@ function promoteTimerFinish(
         baseVersion: record.version,
         membershipId: q.origin.membershipId,
         historyId: q.origin.historyId,
+        ...(collaborativeRecord(snapshot, "entry", q.operation.recordId)
+          ? {
+              editPolicy: finished
+                ? ("last-server-save-wins-v1" as const)
+                : ("first-delete-wins-v1" as const),
+            }
+          : {}),
         ...(finished ? { entry: finished } : {}),
         ...(finished && snapshot.conflictReplacementEnabled === true
           ? {
@@ -640,7 +908,9 @@ function promoteTimerFinish(
                 ? ("sleep" as const)
                 : ("feed" as const),
             }
-          : {}),
+          : !finished && q.sleepFollowUp && snapshot.sleepStartId !== undefined
+            ? { timerCompletion: "sleep" as const }
+            : {}),
       },
     },
   ];
@@ -654,7 +924,12 @@ function activeEntryRecord(
   const record = snapshot.entries.find(
     (item) => item.entry.id === operation.recordId,
   );
-  if (!record || record.version !== operation.baseVersion) return undefined;
+  if (
+    !record ||
+    (record.version !== operation.baseVersion &&
+      !collaborativeOperation(snapshot, operation))
+  )
+    return undefined;
   if (
     snapshot.family.role !== "owner" &&
     record.recordedBy !== originForSnapshot(snapshot).userId &&
@@ -724,6 +999,7 @@ export function canReplaceRecordConflict(
   const intended = item?.operation.entry;
   if (
     !item ||
+    item.discardFollowUp ||
     item.operation.kind !== "update" ||
     item.operation.collection !== "entry" ||
     !intended ||
@@ -774,15 +1050,7 @@ export function replaceRecordConflict(
   )!;
   if (expectedVersion !== undefined && current.version !== expectedVersion)
     throw new Error("conflict_resolution_changed");
-  if (
-    (state.records ?? []).some(
-      (record) =>
-        record.operation.operationId === replacementOperationId ||
-        record.sleepFollowUp?.operationId === replacementOperationId ||
-        record.feedFollowUp?.operationId === replacementOperationId,
-    )
-  )
-    throw new Error("invalid_operation");
+  requireUnusedRecordOperationId(state, replacementOperationId);
   return {
     ...state,
     records: [
@@ -825,6 +1093,7 @@ export function applyFullSnapshot(
   const next = applySnapshot(state, snapshot);
   if (next === state) return state;
   const records: QueuedRecord[] = [];
+  let watchLedger = next.watchLedger;
   for (const queued of state.records ?? []) {
     if (!matchesOrigin(queued.origin, snapshot)) continue;
     let q = queued;
@@ -833,7 +1102,46 @@ export function applyFullSnapshot(
       q.receiptRevision &&
       revision(snapshot.revision) >= revision(q.receiptRevision)
     ) {
-      records.push(...promoteTimerFinish(q, snapshot));
+      const followUps = promoteRecordFollowUp(q, snapshot);
+      records.push(...followUps);
+      const finishId = q.sleepFollowUp?.operationId;
+      const watchFinish = finishId ? watchLedger?.[finishId] : undefined;
+      if (finishId && watchFinish && followUps.length === 0) {
+        watchLedger = {
+          ...watchLedger,
+          [finishId]: {
+            ...watchFinish,
+            receipt: { ...watchFinish.receipt, status: "shared" },
+          },
+        };
+      }
+      continue;
+    }
+    if (q.status === "pending" && isServerSleepAction(snapshot, q.operation)) {
+      // A scoped read may already show the winner. Watch commands still get
+      // an authoritative receipt through the normal durable write path.
+      if (
+        !state.watchLedger?.[q.operation.operationId] &&
+        !(
+          q.sleepFollowUp && state.watchLedger?.[q.sleepFollowUp.operationId]
+        ) &&
+        serverSleepAlreadyChanged(snapshot, q.operation, records)
+      )
+        continue;
+      records.push(q);
+      continue;
+    }
+    if (
+      q.status === "pending" &&
+      (q.operation.observedSleepStartId !== undefined ||
+        (q.operation.kind === "delete" &&
+          q.operation.timerCompletion === "sleep"))
+    ) {
+      records.push({
+        ...q,
+        status: "failed",
+        error: "full_sharing_unavailable",
+      });
       continue;
     }
     if (
@@ -845,6 +1153,25 @@ export function applyFullSnapshot(
         status: "failed",
         error: "active_timer_conflict",
       });
+      continue;
+    }
+    if (q.operation.editPolicy !== undefined) {
+      const exists =
+        q.operation.collection === "entry"
+          ? snapshot.entries.some((r) => r.entry.id === q.operation.recordId)
+          : q.operation.collection === "care"
+            ? snapshot.careRecords.some(
+                (r) => r.record.id === q.operation.recordId,
+              )
+            : snapshot.extraRecords?.some(
+                (r) => r.record.id === q.operation.recordId,
+              );
+      records.push(
+        collaborativeOperation(snapshot, q.operation) &&
+          (q.operation.kind !== "update" || exists)
+          ? q
+          : { ...q, status: "failed", error: "record_changed" },
+      );
       continue;
     }
     if (q.timerCompletion) {
@@ -877,11 +1204,17 @@ export function applyFullSnapshot(
       records.push(q);
       continue;
     }
-    if (!canEditRecord(snapshot, q.operation.collection, q.operation.recordId))
+    if (
+      !(q.operation.kind === "delete" ? canDeleteRecord : canEditRecord)(
+        snapshot,
+        q.operation.collection,
+        q.operation.recordId,
+      )
+    )
       q = { ...q, status: "failed", error: "record_forbidden" };
     records.push(q);
   }
-  return { ...next, records };
+  return { ...next, records, watchLedger };
 }
 export function acceptRecordReceipt(
   state: PilotState,
@@ -893,6 +1226,11 @@ export function acceptRecordReceipt(
     receipt.historyId !== state.snapshot?.historyId
   )
     throw new Error("history_changed");
+  if (
+    receipt.sleepActionIgnored !== undefined &&
+    typeof receipt.sleepActionIgnored !== "boolean"
+  )
+    throw new Error("invalid_response");
   const floor = state.acknowledgedRevision
     ? revision(state.acknowledgedRevision)
     : 0n;
@@ -904,7 +1242,14 @@ export function acceptRecordReceipt(
         : state.acknowledgedRevision,
     records: (state.records ?? []).map((q) =>
       q.operation.operationId === id
-        ? { ...q, status: "accepted", receiptRevision: receipt.revision }
+        ? {
+            ...q,
+            status: "accepted",
+            receiptRevision: receipt.revision,
+            ...(receipt.sleepActionIgnored
+              ? { sleepActionIgnored: true as const }
+              : {}),
+          }
         : q,
     ),
     watchLedger: state.watchLedger?.[id]
@@ -956,7 +1301,10 @@ export function recordsForSend(durable: PilotState, visible: PilotState) {
       )
     )
       return false;
-    return !hasOtherActiveTimer(snapshot, q.operation, preceding);
+    return (
+      isServerSleepAction(snapshot, q.operation) ||
+      !hasOtherActiveTimer(snapshot, q.operation, preceding)
+    );
   });
 }
 export function projectedFullState(state: PilotState): State | null {
@@ -966,9 +1314,21 @@ export function projectedFullState(state: PilotState): State | null {
   const care = new Map(
     snapshot.careRecords.map((r) => [r.record.id, r.record]),
   );
+  const preceding: QueuedRecord[] = [];
   for (const q of state.records ?? []) {
-    if (q.status === "failed" || !matchesOrigin(q.origin, snapshot)) continue;
+    if (
+      q.status === "failed" ||
+      q.sleepActionIgnored ||
+      !matchesOrigin(q.origin, snapshot)
+    )
+      continue;
     const op = q.operation;
+    if (
+      isServerSleepAction(snapshot, op) &&
+      serverSleepAlreadyChanged(snapshot, op, preceding)
+    )
+      continue;
+    preceding.push(q);
     // A conflict replacement is intentionally non-optimistic. Keep charts and
     // records on the reviewed family version until a fresh authoritative
     // snapshot contains the accepted replacement.
@@ -990,6 +1350,7 @@ export function projectedFullState(state: PilotState): State | null {
             q.feedFollowUp.amount,
           ),
         );
+      if (q.discardFollowUp) entries.delete(op.recordId);
     } else if (op.collection === "care") {
       if (op.kind === "delete") care.delete(op.recordId);
       else if (op.careRecord) care.set(op.recordId, op.careRecord);

@@ -145,6 +145,16 @@ already returned predictions can remain until expiry/context change.
   and signed artifact proofs are unchanged. TestFlight availability and
   signed-in physical-device AI acceptance are still outstanding. No real-child
   diagnostic request sent.
+- Final bounded Apple readback at 10:55:57 UTC (21:55 Melbourne), about ten
+  minutes after upload: delivery remains PROCESSING with no errors/warnings;
+  build64 is not yet indexed in TestFlight. Do not re-upload or describe it as
+  available/installed. Recheck using the read-only `apple-status.cjs` helper.
+  The public App Store version remains unchanged. The release/activation
+  checkpoint was published through GitHub plugin as
+  `857122d60ea2f6b170332986ec88365983cb66a1` on `feature/family-invitations`:
+  only this operation document and an additive remote runbook section changed,
+  with expected-head lease and exact readback. This final polling note is local
+  follow-up evidence; the published checkpoint retains its earlier timestamp.
 
 ## Owner device acceptance after TestFlight processing
 

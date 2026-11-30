@@ -1,6 +1,6 @@
 # My Little Days — project lessons and working memory
 
-Last reviewed: **28 September 2026**, after reconciling the remote care-icon release with local UI/Watch work and locally building/uploading TestFlight build 46. Apple processing confirmed tester availability; physical acceptance remains a separate checkpoint in the runbook.
+Last reviewed: **2 October 2026**, during the owner-approved coffee rollout. The TestFlight build 47 WatchConnectivity startup fix remains preserved. Apple processing and tester availability remain separate from physical acceptance.
 
 This retrospective records the project's observed failures, decisions and safeguards—not a new security audit or a claim that every device scenario passed. Durable rules live in [AGENTS.md](../AGENTS.md); current environment values and deployment evidence belong in the [manual runbook](AZURE-MANUAL-SETUP-RUNBOOK.md). Historical observations below must not be treated as today's live configuration without checking.
 
@@ -9,6 +9,50 @@ This retrospective records the project's observed failures, decisions and safegu
 Most repeated failures happened at boundaries, not in the core recording logic: cloud configuration versus code assumptions, authentication versus authorization, local persistence versus server acknowledgement, and build/deploy success versus actual availability. The fastest reliable approach is to identify the failing boundary, verify its real inputs, change only that part, then test the user-visible outcome.
 
 We should have established a clearer identity/configuration inventory, production terminology and end-to-end acceptance path earlier. Several rounds of user screenshots and manual Azure setup could have been avoided. The user's physical-phone testing exposed important gaps that browser tests and healthy endpoints did not cover.
+
+### Optional StoreKit rollout lessons
+
+- An active Paid Apps Agreement does not create the product catalog. Verify the
+  exact app/SKUs, approved base prices, storefront availability and localizations.
+  App-level availability can be unset before first release; do not invent a region
+  selection or change the app's distribution to make IAP setup work.
+- A screenshot's `$` is not proof of AUD: build 53's reported 1.99/2.99/5.99 matched
+  the then-current automatic US prices. Confirm currency before editing commercial
+  settings. Changing the AUS base also changes automatic equivalents; never hardcode
+  AUD labels to disguise another storefront's actual checkout currency. Existing
+  StoreKit-driven price changes require propagation/product refresh, not a new IPA.
+- A live catalog response is a quote, not a guarantee of the subsequent Apple
+  payment-sheet price. Build 53 exposed a `$2.99`/`$3.99` mismatch; the matching
+  USD/AUD prices and recent change leave the device-level cause unproven. Preserve
+  StoreKit price, currency and storefront; show the currency code, refresh on page
+  entry/foreground and just before checkout, and require another tap if the quote
+  changes. Fail closed on missing metadata or timeout. Serialize native reads so
+  late queries cannot reverse the cache, and never auto-purchase after a retry or
+  foreground return. Authoritative transaction recovery outranks a quote notice.
+  Apple exposes no force-refresh/atomic-checkout guarantee; sandbox propagation
+  and physical acceptance remain separate from the app-side safeguard.
+- Treat owner-confirmed commerce status, API readback, native packaging, TestFlight
+  processing, device sandbox purchases and public IAP approval as separate evidence.
+  Apple permits sandbox testing before review submission; `MISSING_METADATA` is not
+  proof that the purchase API works or that public review requirements are complete.
+- Deferred approval can arrive after the purchase promise rejects with a pending
+  status. A SKU cannot correlate repeatable tips. Use Apple's echoed fresh
+  per-attempt UUID, not a family/account identifier or timestamp guess; ignore stale
+  uncorrelated global error callbacks. Test the enabled provider, not only its reducer.
+- Keep temporary purchase correlation in memory and StoreKit's unfinished queue as
+  recovery authority. Do not send receipts, attempt UUIDs or payment identity to
+  Azure or include them in family backups. No Apple Pay entitlement is needed.
+- Inspect actual signed Hermes flags as well as source: coffee enabled, demo off.
+  Preserve Phone/Watch/Widget signing and their exact dSYM UUIDs. Never use mock
+  price screenshots as native/App Review evidence.
+- A successful Apple upload can take several minutes to appear in the builds list.
+  Keep the delivery UUID; inspect its `buildUploads` state and then the actual build
+  and beta groups. Build 53 took roughly ten minutes from upload success to confirmed
+  internal availability. Empty initial lists do not authorize duplicate uploading.
+- Browser regressions expecting an unconfigured family service must export with
+  `EXPO_NO_DOTENV=1`, cleared Metro cache and public family/Entra variables unset.
+  A local `.env.local` production configuration changes that fixture; fix the test
+  invocation, not the product's release configuration or the expected privacy guard.
 
 ## 1. Setup and deployment lessons
 
@@ -52,6 +96,14 @@ existing profiles and a direct Apple upload. A fresh `git archive` contains no
 or plugin resolution stops before Xcode. When piping build logs through `tee`,
 enable `pipefail` so a failed build cannot appear successful merely because the
 log copy completed. Keep source, Apple build number and artifact SHA separate.
+
+For an isolated source under macOS temporary storage, resolve `EAS_PROJECT_ROOT`
+with `realpath` before invoking EAS. On 5 October, using the `/var/...` alias
+while Node's working directory resolved to `/private/var/...` produced an invalid
+relative project path and a missing-package.json failure before compilation.
+The canonical path fixed it without changing credentials or source. A failed
+attempt may already increment the staged build number: inspect it and restore
+only that staging overlay before retrying the same unused Apple build number.
 
 An Xcode Debug install is not a standalone offline app. Its generated
 `AppDelegate.swift` requests the JS URL from Metro and the Debug build omits
@@ -103,12 +155,30 @@ creation passed: verify the IPA signature, version/build, Phone/Watch/Widget bun
 identifiers, App Group placement, entitlements, OTA setting and expected native
 resources first. Preserve the archive and hash the exact IPA intended for upload.
 
+At every release preflight, compare the proposed marketing version with the live
+approved/public App Store version, not just the highest TestFlight build number.
+On 26 October, a new 0.2.5(81) binary passed local checks but Apple rejected the
+closed 0.2.5 pre-release train (90062/90186). A higher build number does not reopen
+it. Rebuild a new frozen candidate with a higher app/runtime version; preserve the
+rejected artifact and public version, and verify again before upload.
+
 Watch and Widget support are release targets, not incidental files. A passing phone
 compile does not prove extension signing or packaging. The successful production
 archive assigned the existing App Store profiles to all three targets, ran both
 Swift suites, signed both embedded products and passed a deep signature check.
 Physical acceptance still separately requires a connected iPhone, paired Watch,
 Widget placement, background transfer/refresh and StoreKit sandbox purchase tests.
+
+Two build-47 iPhone crash reports on 29 September showed the same immediate
+`libxpc _xpc_api_misuse` trap while `WCSession.activate()` ran simultaneously
+from the Expo app-delegate subscriber and module `OnCreate` on different threads.
+The source fix makes startup activation main-queue serialized and idempotent,
+removes the module's duplicate call, and retains reactivation after Watch
+deactivation. Apple defines activation as asynchronous; an activation-state
+check alone is not an in-flight guard. Build 48 was already uploaded with the
+old native code, so it cannot prove this fix. Require a new native build and
+repeated cold-launch/Watch-switch testing on a physical iPhone without
+uninstalling its data-bearing app before claiming device acceptance.
 
 Toolchain failures must be diagnosed before rotating Apple credentials. On macOS
 Tahoe 26, EAS CLI `24.7.0` imported the existing distribution certificate into its
@@ -179,10 +249,19 @@ Users reported that a partner's feeds and sleeps reached Today late. The review 
 
 - Sleep/feed controls were confusing when visible state waited for the API. Ordinary records should project locally, persist their intent, then synchronize. Show local failure, pending sync and server conflict honestly; never call a pending write synchronized.
 - Stopping a timer while its start request is in flight needs a durable follow-up, not alteration of an already-sent request. Preserve operation IDs and version checks so retries cannot duplicate data or overwrite another member's edit.
-- A rowversion mismatch alone is not authority to offer last-write-wins. Persist a bounded conflict receipt tied to account, grant, history, exact intent and the reviewed server version; resolve with a new operation ID. If another write wins again, require another review. Keep replacement non-optimistic so records and charts remain on the authoritative version until a fresh snapshot confirms success. Phone and Watch must use the same durable queue and receipt semantics rather than inventing platform-specific overwrite paths. A terminal Watch rejection can arrive before that fresh snapshot, so recompute its displayed conflict detail instead of freezing the stale cached version; an already-issued resolution must remain deliverable if the separate gate for creating new Watch records is later paused.
+- A rowversion mismatch alone is not authority to offer last-write-wins. Legacy strict edits use a bounded conflict receipt tied to account, grant, history, exact intent and the reviewed server version; resolve with a new operation ID and review again if another write wins. Keep reviewed replacement non-optimistic until its receipt and a fresh snapshot confirm success. On 24 October 2026 the user explicitly approved a different policy for new collaborative record creates/updates: advertised server capability plus an immutable `last-server-save-wins-v1` request marker, ordered by successful server commit. The user subsequently clarified **first deletion wins**: new `first-delete-wins-v1` deletes may use a stale observed version; the first tombstone is final, later deletes acknowledge without changing it, and no save may resurrect the ID. Do not convert old queued requests/replays into either policy or apply them to profile/admin/account lifecycle actions. Legacy unmarked deletes stay strict-versioned. See [the staged contract](FAMILY-API-CONTRACT.md#collaborative-record-editing-and-deletion-24-october-2026-not-deployed). Phone and Watch must use the same durable queue and receipt semantics rather than inventing platform-specific overwrite paths. A terminal Watch rejection can arrive before that fresh snapshot, so recompute its displayed conflict detail instead of freezing the stale cached version; an already-issued resolution must remain deliverable if the separate gate for creating new Watch records is later paused.
+- A terminal outcome is not an immutable presentation: phone discard/replacement or target deletion must retire the corresponding Watch review notice without rewriting failure as success or deleting pending work. Both native transport layers must pass amended rejection detail and ignore older/resurrecting receipts. Watch timer-only snapshots cannot prove a historical record was deleted; use the scoped phone ledger/full snapshot. Keep Apple-only duration formatting outside the Foundation protocol target, which CI also builds on Linux.
 - Foreground retry improvements initially missed cold-process startup. Test both, plus logout/account switching during each. Render permitted same-account cache first; use bounded quiet retries for temporary connectivity failures, without suppressing confirmed expiry/removal or real storage/conflict errors.
 - A token-refresh timeout and HTTP timeout need separate budgets. Late results must not restore an obsolete account after logout. Do not retry non-idempotent management writes blindly after an ambiguous response.
 - Create/join, invitations, removal, ownership transfer and deletion still require authoritative outcomes. “Move the UI update before the API” is not a blanket rule for changing permissions or replacing data.
+- A scoped record refresh is not a complete newer family snapshot. Keep other
+  collections/outboxes and full-cache/Watch verification time intact, preserve a
+  monotonic full-read floor, and retain local deletion-type metadata when the
+  server has already removed the row; never change the immutable operation body.
+  Inspect helper SQL rather than trusting names: the shared budget check also
+  loaded photo/extra bodies. The29October scoped path skips only that full-response
+  accounting after the unchanged scalar storage guard, with SQL interception and
+  retained full-quota regression tests. See the sleep/feed refresh release record.
 
 See [responsiveness review and follow-ups](API-RESPONSIVENESS-REVIEW.md).
 
@@ -204,7 +283,7 @@ These were clarified through repeated review; do not reopen them accidentally th
 - Invitations are checked in-app after verified sign-in; no invitation email or automatic joining. Five non-admin places include active members and valid pending invitations. Creating/accepting a family declines the other pending invitations after the agreed warning. An active member cannot create another group; a removed member can be invited again with a new grant.
 - Leave/removal ends server access and retains contributions. Detected revocation clears the applicable local family workspace, queues and reminders; it must never copy another family's data into personal storage or a new family. A disconnected phone cannot detect removal instantly, and screenshots/prior external copies cannot be recalled.
 - Transfer is confirmed by the nominee before ownership/administrator permissions change atomically. Record authorship is not rewritten merely because the admin changes.
-- **Account deletion is not ordinary leaving.** Current documented cleanup includes records created or last edited by the user, potentially including someone else's original record. This is a known product-integrity/privacy decision requiring explicit review before changing or broadening release; do not promise it has the same retention semantics as removal. Ownership prerequisites remain enforced.
+- **Account deletion and shared records:** on 26 October 2026, the owner explicitly required shared records to remain available to other members after an account is deleted. The staged cleanup now retains current shared content, conflict summaries and deletion tombstones, clears the deleting account's record attribution, and still revokes access and deletes account/identity metadata. Family closure remains a separate whole-family purge and ownership prerequisites remain enforced. This is not deployed yet; coordinate the API, app confirmation and public deletion disclosures. Do not describe the retained shared content as erased or fully anonymized, and do not remove first-delete markers during account cleanup. See [the implementation checkpoint](ACCOUNT-RETENTION-AND-LOCKSCREEN-FIX-2026-10-26.md).
 
 Authoritative detail: [API contract](FAMILY-API-CONTRACT.md), [owner onboarding](FAMILY-OWNER-ONBOARDING.md), [security review: product and family flow](SECURITY-REVIEW-2026-09-17.md#product-and-family-flow-review). These points are not a claim that every edge case has passed on two physical devices.
 
@@ -257,6 +336,41 @@ What worked: explicit paid authorization, exact target/GUID checks, provider pre
 - **Branch promotion:** `feature/family-invitations` is the recorded trusted release branch; default branch is `master`. A future merge/release-branch change requires reviewing workflow discovery/triggers, trusted-branch variables, environment branch rules, OIDC bindings and stale-revision checks. A merge itself is not inherently forbidden, nor proof those settings migrate automatically.
 - **Production acceptance:** preview uses real services/data. Complete two-phone acceptance, signed-device backup/notification/avatar checks, retention/disclosure review and independent restore evidence. Never run destructive smoke tests against a real family.
 - **Capacity:** Basic removes SQL sleep, not hosting startup, network or authentication delays. Measure real workload latency/DTU/I/O/storage before claiming scalability or approving a higher paid tier. Sustained Basic load testing is still outstanding.
-- **Policy:** explicitly revisit the documented account-deletion attribution trade-off before broader release; do not silently change it while simplifying copy.
+- **Policy rollout:** the 26 October shared-record retention choice is now explicit, but backend deployment, coordinated deletion disclosures and physical family acceptance remain pending. Do not treat the old author/last-editor purge as the intended future behavior.
 
 This file and AGENTS.md are repository-backed memory for future project sessions, not a guarantee of personal/global memory outside this checkout. No credentials or private family records belong here.
+
+### Lock Screen controls and custom symbols (18 November 2026)
+
+- A custom symbol can pass actool compilation and still render with filled-in
+  details. The first baby-face SVG strokes became solid silhouettes in native
+  UIImage rendering. Convert the strokes into filled outline paths, then inspect
+  real symbol rendering in both appearances; a generated concept picture is not
+  acceptance evidence.
+- Custom symbol catalogs also need Small/Medium/Large designs. Build 101's
+  medium-only assets compiled and passed the default-size native preview, but
+  UIImage returned nil for explicit small/large configurations. Verify all
+  scale/weight combinations and inspect the signed Assets.car masters; host
+  rendering may choose a different scale from a standalone preview.
+- A WidgetKit App Intent must persist its action before returning. A separate
+  extension inbox needs a bounded cross-process lock, scoped durable IDs and
+  explicit import receipts; the Watch transport's process-local memory cache
+  cannot safely become a shared-file writer. Keep local persistence distinct
+  from family acknowledgement and do not extend authorization leases for widget
+  actions. Reuse the authoritative phone ledger/outbox on import.
+- An installed synthetic host on a locked physical iPhone may still be denied
+  launch. Simulator/native-model acceptance does not establish that the actual
+  Lock Screen control performs correctly while fully locked. Keep that gap
+  explicit through TestFlight distribution.
+
+### Custom control alignment follow-up (19 November 2026, local)
+
+- Build 103 was confirmed installed on the reporting iPhone; its large standalone
+  Image preview did not establish the system control's final scale/alignment.
+  The old custom symbols omitted template-version and explicit margin guides,
+  and their vertical transform still used the former cap-height positioning.
+- Center outlined artwork in the cap-height band and supply template v3 margins
+  for every master. Keep decorations inside the face silhouette so the sleep
+  and wake symbols share a footprint. Validate a real system-hosted control;
+  do not repeat a standalone preview as proof that Lock Screen clipping or
+  alignment is fixed. Renamed assets avoid conflating cached old symbols.

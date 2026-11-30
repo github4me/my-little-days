@@ -2,6 +2,16 @@
 
 The database now has its own .NET 10 console project, **LittleDays.DatabaseMigrator**, using DbUp. It belongs to `server/LittleDays.slnx` alongside the API and their tests. Initial schema creation and future changes use the same numbered SQL scripts. The API uses EF Core for data access only; it cannot run migrations.
 
+**Current checkpoint, 29 September 2026:** live SQL contains migrations 0001–0008
+with matching source checksums; `0009_ConflictReplacementAudit.sql` remains
+pending. Existing migration identities are already bootstrapped. The trusted
+release branch and environment restrictions still select
+`feature/family-invitations`; the branch move to `master` has not been configured.
+The [master readiness review](MASTER-DEPLOYMENT-READINESS-2026-09-29.md) records
+live evidence, proposed workflow verification improvements and the exact
+cutover/release sequence. Setup/create instructions below are historical
+bootstrap guidance, not instructions to recreate existing resources.
+
 The release workflow is **Deploy family API and database** (`deploy-family-pilot.yml`):
 
 `Reviewed commit → CI + real SQL tests → database approval → DbUp → firewall cleanup → API approval/deploy → liveness`

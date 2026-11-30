@@ -2,7 +2,9 @@
 "summary.today" = "Oggi";
 "summary.milk" = "Latte: %lld mL";
 "summary.nappies" = "Pannolini: %lld";
-"summary.sleep" = "Sonno: %lld min";
+"summary.sleep" = "Sonno: %@";
+"milk.decrease" = "Diminuisci di 5 mL";
+"milk.increase" = "Aumenta di 5 mL";
 "summary.includes_watch_pending" = "Include registrazioni di Watch in attesa di sincronizzazione";
 "summary.iphone_pending" = "I totali di oggi su iPhone attendono la sincronizzazione";
 "summary.phone_updated" = "iPhone aggiornato: %@";
@@ -13,6 +15,7 @@
 "action.awake" = "Sveglio";
 "action.try_again" = "Riprova";
 "action.dismiss" = "Chiudi";
+"action.cancel" = "Annulla";
 "timer.manage_on_iphone" = "Gestisci il timer in sospeso o con restrizioni su iPhone.";
 "setup.open_iphone.title" = "Apri l’app su iPhone";
 "setup.open_iphone.body" = "Apri Little Days sull’iPhone abbinato per verificare l’accesso e aggiornare questo Watch.";
@@ -34,7 +37,12 @@
 "milk.none_running" = "Nessuna poppata in corso.";
 "milk.consumed" = "Quantità effettivamente bevuta · mL";
 "milk.confirm_finish" = "Conferma e termina";
-"milk.end_time_note" = "L’ora di fine è stata acquisita quando hai aperto questa schermata.";
+"milk.finish_save" = "Termina e salva";
+"milk.adjust_amount" = "Regola la quantità di latte";
+"milk.discard" = "Elimina registrazione";
+"milk.discard_title" = "Eliminare questa poppata?";
+"milk.discard_message" = "Il timer e la registrazione di questa poppata verranno eliminati. L’operazione non può essere annullata.";
+"milk.end_time_note" = "L’ora di fine viene registrata quando tocchi «Termina e salva».";
 "nappy.wet" = "Bagnato";
 "nappy.dirty" = "Sporco";
 "nappy.mixed" = "Misto";
@@ -58,6 +66,9 @@
 "error.storage_full" = "Lo spazio su Watch è esaurito. Apri prima l’app su iPhone per sincronizzare.";
 "error.timer_requires_iphone" = "Questo timer richiede l’app su iPhone prima di poterlo modificare qui.";
 "notice.saved" = "Salvato su Watch";
+"notice.feed_discarded" = "Eliminazione salvata su Watch. In attesa di sincronizzazione.";
+"error.feed_changed" = "Questo timer è cambiato. Controllalo e riprova.";
+"error.discard_failed" = "Impossibile eliminare. Il timer è conservato. Riprova.";
 "error.save_failed" = "Impossibile salvare. La registrazione non è stata aggiunta. Riprova.";
 "error.watch_clock" = "Controlla l’ora del Watch, poi riprova.";
 "notice.short_sleep_cancelled" = "Meno di un minuto: sonno annullato; non verrà conservato alcun sonno completato.";

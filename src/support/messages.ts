@@ -1,3 +1,5 @@
+import { localizedSupportMessages } from "./localizedMessages";
+
 export type SupportTranslationValues = Record<string, string | number>;
 
 export type SupportTranslate = (
@@ -24,6 +26,7 @@ const englishMessages = {
   "support.action.select": "Choose an amount",
   "support.action.support": "Support {price}",
   "support.action.loading": "Loading support options",
+  "support.action.checkingPrice": "Checking price",
   "support.action.unavailable": "Support unavailable",
   "support.action.purchasing": "Opening Apple payment",
   "support.action.pending": "Waiting for approval",
@@ -33,6 +36,11 @@ const englishMessages = {
   "support.link.errorTitle": "Couldn’t open Apple support",
   "support.link.error": "Check your connection and try again.",
   "support.status.loading": "Loading support options…",
+  "support.status.checkingPrice": "Checking the latest price with Apple…",
+  "support.status.priceChanged":
+    "The price or currency changed. Please review the updated amount before continuing.",
+  "support.status.priceUnavailable":
+    "Couldn’t confirm the latest price. Reload the options and try again. Payment hasn’t started.",
   "support.status.unavailable": "Support purchases aren't available right now.",
   "support.status.purchasing": "Opening Apple's payment sheet…",
   "support.status.pending": "Waiting for approval. You can keep using the app.",
@@ -72,7 +80,7 @@ export type SupportMessageKey = keyof typeof englishMessages;
 const simplifiedChineseMessages: Record<SupportMessageKey, string> = {
   "support.back": "返回我的",
   "support.title": "请我喝杯咖啡",
-  "support.intro": "如果小日子对你有帮助，可以留下一点心意。",
+  "support.intro": "如果成长小记对你有帮助，可以留下一点心意。",
   "support.essential": "自愿、单次支持，不会订阅或解锁额外功能。",
   "support.options.title": "选择支持金额",
   "support.options.accessibilityLabel": "支持金额",
@@ -86,6 +94,7 @@ const simplifiedChineseMessages: Record<SupportMessageKey, string> = {
   "support.action.select": "请先选择金额",
   "support.action.support": "支持 {price}",
   "support.action.loading": "正在读取支持选项",
+  "support.action.checkingPrice": "正在核对价格",
   "support.action.unavailable": "暂时无法支持",
   "support.action.purchasing": "正在打开 Apple 付款",
   "support.action.pending": "等待批准",
@@ -95,10 +104,15 @@ const simplifiedChineseMessages: Record<SupportMessageKey, string> = {
   "support.link.errorTitle": "无法打开 Apple 支持",
   "support.link.error": "请检查网络连接后重试。",
   "support.status.loading": "正在读取支持选项…",
+  "support.status.checkingPrice": "正在向 Apple 核对最新价格…",
+  "support.status.priceChanged":
+    "价格或货币已变更。请先确认更新后的金额，再继续。",
+  "support.status.priceUnavailable":
+    "无法确认最新价格。请重新载入选项后重试。付款尚未开始。",
   "support.status.unavailable": "目前无法使用支持购买。",
   "support.status.purchasing": "正在打开 Apple 付款页面…",
   "support.status.pending": "正在等待批准。你可以继续使用应用。",
-  "support.status.success": "谢谢你支持小日子。",
+  "support.status.success": "谢谢你支持成长小记。",
   "support.status.error": "购买未完成。你可以重新选择金额后再试。",
   "support.status.uncertain":
     "暂时无法确认结果。再次尝试前，请先查看 Apple 购买记录。",
@@ -108,13 +122,13 @@ const simplifiedChineseMessages: Record<SupportMessageKey, string> = {
   "support.purchase.pending": "正在等待批准。你可以继续使用应用。",
   "support.purchase.finalizing":
     "购买已经确认，但处理尚未完成。你不需要再次付款。",
-  "support.purchase.success": "谢谢你支持小日子。",
+  "support.purchase.success": "谢谢你支持成长小记。",
   "support.purchase.error.ambiguous":
     "暂时无法确认结果。再次尝试前，请先查看 Apple 购买记录。",
   "support.about.title": "关于支持",
   "support.about.oneTime": "每次支持都是可重复选择的单次付款，不是订阅。",
   "support.about.appleBilling":
-    "付款由 Apple 管理。小日子不会收到你的银行卡或 Apple 账户详细信息。",
+    "付款由 Apple 管理。成长小记不会收到你的银行卡或 Apple 账户详细信息。",
   "support.about.noBenefits": "支持不会解锁功能，也不会改变应用的使用方式。",
   "support.about.history": "你可以在 Apple 购买记录中查看已完成的付款。",
   "support.about.historyAction": "查看 Apple 购买记录",
@@ -127,6 +141,7 @@ export const supportMessages: Readonly<Record<string, SupportMessageCatalog>> =
   {
     "en-US": englishMessages,
     "zh-CN": simplifiedChineseMessages,
+    ...localizedSupportMessages,
   };
 
 export type SupportMessageCatalog = Record<string, string>;

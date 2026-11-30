@@ -1,11 +1,34 @@
 "widget.gallery.name" = "Heutige Pflege";
+"widget.lock.feed" = "Milch";
+"widget.lock.awake" = "Wach";
+"widget.lock.asleep" = "Schläft";
 "widget.gallery.description" = "Heute erfasste Milch, Windelwechsel und Schlaf. Tippe, um Heute zu öffnen.";
+"widget.gallery.feed.description" = "Zeit seit der letzten Mahlzeit in großer Schrift. Neben „Schlaf“ füllt es die Zeile auf dem Sperrbildschirm.";
+"widget.gallery.sleep.description" = "Schlaf- oder Wachzeit in großer Schrift. Neben „Milch“ füllt es die Zeile auf dem Sperrbildschirm.";
 "widget.today" = "Heute";
 "widget.milk" = "Milch";
 "widget.nappies" = "Windeln";
 "widget.sleep" = "Schlaf";
 "widget.recorded_sleep" = "Erfasster Schlaf";
 "widget.unit.ml" = "mL";
-"widget.unit.hour_short" = "Std.";
 "widget.updated" = "Aktualisiert: ";
 "widget.empty" = "Little Days öffnen,\num Heute zu aktualisieren";
+"widget.since_feed" = "Letzte Mahlzeit: vor %@";
+"widget.no_feed" = "Keine Mahlzeit erfasst";
+"widget.since_sleep" = "Wach seit %@";
+"widget.asleep_for" = "Schläft seit %@";
+"widget.no_sleep" = "Kein Schlaf erfasst";
+"widget.last_feed" = "Letzte Mahlzeit";
+"widget.awake" = "Wach";
+"widget.asleep" = "Schläft";
+"widget.open_app" = "Zum Aktualisieren App öffnen";
+"widget.no_record" = "Kein Eintrag";
+
+/* Lock Screen sleep recording */
+"control.sleep.title" = "Sleep recording";
+"control.sleep.state" = "Sleeping";
+"control.sleep.start" = "Fell asleep";
+"control.sleep.wake" = "Woke up";
+"control.sleep.pending" = "Saved on this iPhone · open app to sync";
+"control.sleep.review" = "Open app to check";
+"control.sleep.description" = "Record falling asleep or waking up. Saved on this iPhone; open My Little Days to sync with your family.";

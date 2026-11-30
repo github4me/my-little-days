@@ -1,3 +1,10 @@
+import { primaryChildId } from "./personalChildren";
+import {
+  assertPersonalChildRemovable,
+  loadState,
+  removePersonalChildData,
+  setPersonalChildArchived,
+} from "./storage";
 import * as Notifications from "expo-notifications";
 import { randomUUID } from "expo-crypto";
 import { Platform } from "react-native";
@@ -48,17 +55,29 @@ type ScheduledReminder = Awaited<
   ReturnType<typeof Notifications.getAllScheduledNotificationsAsync>
 >[number];
 
-function isPersonalReminder(reminder: ScheduledReminder) {
-  return !isFamilyReminderData(reminder.content.data);
+function reminderChildId(reminder: ScheduledReminder) {
+  const value = reminder.content.data?.personalChildId;
+  return typeof value === "string" ? value : primaryChildId;
+}
+
+function isPersonalReminder(
+  reminder: ScheduledReminder,
+  childId = primaryChildId,
+) {
+  return (
+    !isFamilyReminderData(reminder.content.data) &&
+    reminderChildId(reminder) === childId
+  );
 }
 
 function logicalReminderGroup(
   scheduled: readonly ScheduledReminder[],
   ruleId: string,
+  childId: string,
 ) {
   return scheduled.filter(
     (reminder) =>
-      isPersonalReminder(reminder) &&
+      isPersonalReminder(reminder, childId) &&
       reminderRuleId(reminder.identifier, reminder.content.data) === ruleId,
   );
 }
@@ -151,6 +170,7 @@ async function scheduleReminder(
   formattingLocale: string,
   ruleId: string,
   revision: number,
+  childId = primaryChildId,
 ) {
   const channelId = await prepareChannel(settings.silent, locale);
   const time = trigger.type === "date" ? trigger.time : null;
@@ -180,6 +200,7 @@ async function scheduleReminder(
       sound: settings.silent ? false : "default",
       data: {
         detail,
+        ...(childId !== primaryChildId ? { personalChildId: childId } : {}),
         reminderMode: settings.mode,
         reminderKind: settings.kind,
         minutes: settings.minutes,
@@ -249,6 +270,7 @@ async function reconcileReminderGroup(
       formattingLocale,
       ruleId,
       nextRevision,
+      reminderChildId(authority),
     );
   }
 
@@ -268,10 +290,12 @@ async function reconcileReminderGroup(
   return keep;
 }
 
-export async function listReminders(): Promise<Reminder[]> {
+export async function listReminders(
+  childId = primaryChildId,
+): Promise<Reminder[]> {
   const scheduled = (
     await Notifications.getAllScheduledNotificationsAsync()
-  ).filter(isPersonalReminder);
+  ).filter((reminder) => isPersonalReminder(reminder, childId));
   const canonical = new Map<string, ScheduledReminder>();
   for (const reminder of scheduled) {
     const ruleId = reminderRuleId(reminder.identifier, reminder.content.data);
@@ -294,38 +318,44 @@ export async function listReminders(): Promise<Reminder[]> {
   });
 }
 
-export async function captureReminderRecords(): Promise<FamilyExtraRecord[]> {
+export async function captureReminderRecords(
+  childId = primaryChildId,
+): Promise<FamilyExtraRecord[]> {
   const [scheduled, automatic] = await Promise.all([
     Notifications.getAllScheduledNotificationsAsync(),
-    loadAutoFeedReminder(),
+    loadAutoFeedReminder(childId),
   ]);
-  return captureScheduledReminderRecords(scheduled, automatic);
+  return captureScheduledReminderRecords(
+    scheduled.filter((item) => isPersonalReminder(item, childId)),
+    automatic,
+  );
 }
 
-export async function cancelReminder(id: string) {
+export async function cancelReminder(id: string, childId = primaryChildId) {
   return reminderWrite(async () => {
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     const reminder = scheduled.find((item) => item.identifier === id);
-    if (!reminder) {
-      await Notifications.cancelScheduledNotificationAsync(id);
-      return;
-    }
+    if (!reminder || !isPersonalReminder(reminder, childId)) return;
     const ruleId = reminderRuleId(id, reminder.content.data);
-    const group = logicalReminderGroup(scheduled, ruleId);
+    const group = logicalReminderGroup(scheduled, ruleId, childId);
     for (const item of group)
       await Notifications.cancelScheduledNotificationAsync(item.identifier);
     if (reminder.content.data?.reminderMode === autoFeedMode)
-      await clearAutoFeedReminder();
+      await clearAutoFeedReminder(childId);
   });
 }
 
-export async function updateReminderSilent(id: string, silent: boolean) {
+export async function updateReminderSilent(
+  id: string,
+  silent: boolean,
+  childId = primaryChildId,
+) {
   return reminderWrite(async () => {
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     const reminder = scheduled.find((item) => item.identifier === id);
-    if (!reminder) return;
+    if (!reminder || !isPersonalReminder(reminder, childId)) return;
     const ruleId = reminderRuleId(id, reminder.content.data);
-    const group = logicalReminderGroup(scheduled, ruleId);
+    const group = logicalReminderGroup(scheduled, ruleId, childId);
     const authority = latestReminder(group);
     const title = authority.content.title ?? t("照护提醒");
     const settings = settingsFromReminderData(title, authority.content.data);
@@ -337,7 +367,7 @@ export async function updateReminderSilent(id: string, silent: boolean) {
     );
     if (!trigger) return;
     const next = { ...settings, silent };
-    if (next.mode === "after-feed") await saveAutoFeedReminder(next);
+    if (next.mode === "after-feed") await saveAutoFeedReminder(next, childId);
     await reconcileReminderGroup(
       group,
       next,
@@ -354,8 +384,10 @@ export async function addReminder(
   dailyTime?: string,
   silent = true,
   kind: ReminderKind = "feed",
+  childId = primaryChildId,
 ) {
   return reminderWrite(async () => {
+    await loadState(childId);
     const locale = currentLocale();
     await requirePermission(locale);
     let trigger: ReminderSchedule;
@@ -382,6 +414,7 @@ export async function addReminder(
       currentFormattingLocale(),
       randomUUID(),
       0,
+      childId,
     );
   });
 }
@@ -391,26 +424,33 @@ export async function addAutoFeedReminder(
   minutes: number,
   silent: boolean,
   entries: Entry[],
+  childId = primaryChildId,
 ) {
   return reminderWrite(async () => {
+    await loadState(childId);
     validMinutes(minutes);
     const time = feedReminderTime(entries, minutes);
     if (time === null)
       throw new Error(t("请先保存一条喂养记录，再启用自动提醒"));
     const locale = currentLocale();
     await requirePermission(locale);
-    await saveAutoFeedReminder({
-      kind: "feed",
-      mode: "after-feed",
-      title,
-      minutes,
-      dailyTime: "",
-      silent,
-    });
+    await saveAutoFeedReminder(
+      {
+        kind: "feed",
+        mode: "after-feed",
+        title,
+        minutes,
+        dailyTime: "",
+        silent,
+      },
+      childId,
+    );
     await rescheduleAutoFeedRemindersCore(
       entries,
       locale,
       currentFormattingLocale(),
+      () => true,
+      childId,
     );
   });
 }
@@ -420,6 +460,7 @@ export async function rescheduleAutoFeedReminders(
   locale: SupportedLocale = currentLocale(),
   formattingLocale: string = currentFormattingLocale(),
   shouldContinue: () => boolean = () => true,
+  childId = primaryChildId,
 ) {
   return reminderWrite(() =>
     shouldContinue()
@@ -428,6 +469,7 @@ export async function rescheduleAutoFeedReminders(
           locale,
           formattingLocale,
           shouldContinue,
+          childId,
         )
       : Promise.resolve(),
   );
@@ -438,11 +480,13 @@ async function rescheduleAutoFeedRemindersCore(
   locale: SupportedLocale,
   formattingLocale: string,
   shouldContinue: () => boolean = () => true,
+  childId = primaryChildId,
 ) {
+  await loadState(childId);
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   if (!shouldContinue()) return;
-  const personal = scheduled.filter(
-    (reminder) => !isFamilyReminderData(reminder.content.data),
+  const personal = scheduled.filter((reminder) =>
+    isPersonalReminder(reminder, childId),
   );
   const automatic = personal.filter(
     (reminder) => reminder.content.data?.reminderMode === autoFeedMode,
@@ -455,11 +499,11 @@ async function rescheduleAutoFeedRemindersCore(
       ),
     )
     .find((settings) => settings?.mode === "after-feed");
-  const storedSettings = await loadAutoFeedReminder();
+  const storedSettings = await loadAutoFeedReminder(childId);
   if (!shouldContinue()) return;
   const settings = storedSettings ?? legacySettings;
   if (!storedSettings && legacySettings)
-    await saveAutoFeedReminder(legacySettings);
+    await saveAutoFeedReminder(legacySettings, childId);
   if (!shouldContinue()) return;
   if (settings) {
     const time = feedReminderTime(entries, settings.minutes);
@@ -491,6 +535,7 @@ async function rescheduleAutoFeedRemindersCore(
             -1,
             ...automatic.map((item) => reminderRevision(item.content.data)),
           ) + 1,
+          childId,
         );
       }
     }
@@ -533,4 +578,27 @@ async function rescheduleAutoFeedRemindersCore(
       shouldContinue,
     );
   }
+}
+
+export async function archivePersonalChild(childId: string) {
+  return reminderWrite(async () => {
+    if ((await listReminders(childId)).length > 0)
+      throw new Error("child_scheduled_reminders");
+    await setPersonalChildArchived(childId, true);
+  });
+}
+
+export async function removePersonalChild(childId: string) {
+  return reminderWrite(async () => {
+    // Reject a running timer before removing any reminder. The storage routine
+    // validates again at commit time, so stale actions cannot erase a child.
+    await assertPersonalChildRemovable(childId);
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    for (const reminder of scheduled)
+      if (isPersonalReminder(reminder, childId))
+        await Notifications.cancelScheduledNotificationAsync(
+          reminder.identifier,
+        );
+    await removePersonalChildData(childId);
+  });
 }

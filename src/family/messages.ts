@@ -259,6 +259,26 @@ const messages = {
     "请先结束并保存正在计时的喂养或睡眠，再重新查看家庭设置。",
     "Finish and save the running feeding or sleep timer, then review the family setup again.",
   ],
+  ownerNoVisibleChildError: [
+    "这台设备上的孩子档案都已隐藏。请先在孩子管理中重新显示至少一个孩子，再设置家庭共享；原有记录没有变动。",
+    "Every child profile on this device is hidden. Show at least one child again in Manage children before setting up family sharing. Your records are unchanged.",
+  ],
+  ownerNoChildError: [
+    "这台设备上没有孩子档案。请先添加一个孩子，再设置家庭共享。",
+    "There is no child profile on this device. Add a child before setting up family sharing.",
+  ],
+  ownerChildrenUnsupportedError: [
+    "家庭服务暂时不能一次上传多个孩子。没有上传任何资料，这台设备上的全部记录都还在。请稍后重试。",
+    "The family service can’t upload several children at once yet. Nothing was uploaded and every record is still on this device. Try again later.",
+  ],
+  ownerChildLimitError: [
+    "这台设备上的孩子档案超过了一个家庭可包含的数量。没有上传任何资料。",
+    "This device has more child profiles than one family can hold. Nothing was uploaded.",
+  ],
+  ownerDataTooLargeError: [
+    "要上传的资料超过了大小限制。没有上传任何资料，这台设备上的全部记录都还在。",
+    "The data to upload is over the size limit. Nothing was uploaded and every record is still on this device.",
+  ],
   ownerChangedError: [
     "宝宝资料或记录已变更。请关闭确认窗口，重新查看最新资料后再保存。",
     "The baby profile or records changed. Close this confirmation and review the latest data before saving.",
@@ -323,6 +343,10 @@ const messages = {
   sharingDescription: [
     "成员可查看家庭记录，并修改或删除自己添加的记录。管理员可修改或删除任何记录。成员离开或被移除时，已共享的记录不会自动删除。",
     "Members can view family records and edit or delete their own. Admins can edit or delete any record. Leaving or removal does not automatically delete shared contributions.",
+  ],
+  sharingCollaborativeDescription: [
+    "每位家庭成员都能修改或删除共享记录。以最后一次成功保存到服务器的内容为准，首次成功删除后不能恢复。成员离开或删除账户时，共享记录仍留给其他成员。",
+    "Every family member can edit or delete shared records. The last successful server save wins; the first successful deletion is final. Shared records remain for other members when someone leaves or deletes their account.",
   ],
   inviteSection: ["邀请照护者", "Invite a caregiver"],
   recipientEmail: ["受邀邮箱", "Recipient email"],
@@ -443,12 +467,12 @@ const messages = {
   deleteAccount: ["申请删除账户", "Request account deletion"],
   deleteAccountTitle: ["删除你的试点账户？", "Delete your pilot account?"],
   deleteAccountDescription: [
-    "服务接受申请后，账户访问将立即停止，账户及相关服务数据会进入永久删除流程。此试点会删除你创建或最后修改的家庭记录，即使最初由其他成员创建。这与离开家庭不同：离开会保留共享记录。身份账户删除可能需要额外处理，只有服务确认完成后才算完成。原有离线宝宝记录不受影响。",
-    "Once the service accepts your request, account access stops and your account and associated data enter permanent deletion processing. This pilot removes family records you created or last edited, even if another member originally created them. This differs from leaving, which keeps shared records. Identity-account deletion may need further processing and is complete only when the service confirms it. Your original offline baby records are unaffected.",
+    "服务接受申请后，账户将进入永久删除流程，访问立即停止。你创建或编辑的共享家庭记录会保留给其他成员，并移除你的账户归属信息。身份账户删除只有在服务确认后才算完成；不会恢复已迁移的原本机资料。",
+    "Once accepted, your account enters permanent deletion and access stops. Shared family records you created or edited remain available to other members, with your account attribution removed. Identity deletion is complete only when the service confirms it. Previously migrated local data is not restored.",
   ],
   deleteAccountConsent: [
-    "我了解账户删除会删除我的关联数据，包括已共享的贡献记录。",
-    "I understand account deletion removes my associated data, including shared contributions.",
+    "我了解账户将被删除，共享家庭记录仍会保留给其他成员。",
+    "I understand my account will be deleted and shared family records will remain for other members.",
   ],
   deleteAccountBlocked: [
     "你仍是家庭管理员，暂不能删除账户。请让新管理员接受转让，或先移除其他成员并关闭家庭，再回来删除账户。",
@@ -849,6 +873,27 @@ const errorMessages: Record<string, FamilyMessageKey> = {
 };
 
 export function familyErrorMessage(locale: AppLocale, code: string): string {
+  if (code === "personal_child_archived")
+    return localize(
+      "请先在孩子管理中重新显示至少一个孩子，再启用家庭共享。原有记录没有变动。",
+      "Show at least one child again in Manage children before setting up family sharing. Your records are unchanged.",
+      undefined,
+      locale,
+    );
+  if (code === "personal_child_removed")
+    return localize(
+      "这台设备上没有孩子档案。请先添加一个孩子，再设置家庭共享。",
+      "There is no child profile on this device. Add a child before setting up family sharing.",
+      undefined,
+      locale,
+    );
+  if (code === "multi_child_family_unsupported")
+    return localize(
+      "这台设备上有多个孩子档案，这一步暂时无法包含全部孩子。没有上传或删除任何资料，全部个人记录都还在这台设备上。",
+      "This device has more than one child profile, and this step can’t include all of them yet. Nothing was uploaded or removed, and every personal record is still on this device.",
+      undefined,
+      locale,
+    );
   if (code === "conflict_resolution_unavailable")
     return conflictMessage(locale, "unavailable");
   if (code === "conflict_resolution_changed")
@@ -983,8 +1028,8 @@ const fullMessages: Partial<Record<FamilyMessageKey, [string, string]>> = {
   title: ["家庭共享", "Family sharing"],
   account: ["我的账户", "My account"],
   deleteAccountDescription: [
-    "服务接受删除申请后会立即停用账户访问，并处理关联资料及身份账户的永久删除。账户删除会清理你创建或最后编辑的家庭记录（包括最初由别人创建的记录）；普通退出则保留家庭贡献。身份删除只有在服务确认后才算完成。已迁移的原本机资料不会恢复。",
-    "Once accepted, account access stops and associated data and identity enter permanent deletion processing. Account deletion removes family records you created or last edited, including records originally created by someone else; ordinary departure retains contributions. Identity deletion is complete only when the service confirms it. Previously migrated local data is not restored.",
+    "服务接受申请后，账户将进入永久删除流程，访问立即停止。你创建或编辑的共享家庭记录会保留给其他成员，并移除你的账户归属信息。身份账户删除只有在服务确认后才算完成；不会恢复已迁移的原本机资料。",
+    "Once accepted, your account enters permanent deletion and access stops. Shared family records you created or edited remain available to other members, with your account attribution removed. Identity deletion is complete only when the service confirms it. Previously migrated local data is not restored.",
   ],
   signIn: ["登录", "Login"],
   leave: ["离开家庭", "Leave family"],

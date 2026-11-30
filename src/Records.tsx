@@ -11,8 +11,15 @@ import { Entry, summarize } from "./domain";
 import { Theme, T, Card, Chips, row } from "./ui";
 import { elapsed, formatDate, formatNumber, formatTime, t } from "./i18n";
 import RecordsCalendar from "./RecordsCalendar";
+import RoutineTimeline from "./RoutineTimelineSection";
+import SleepGuidanceSection from "./SleepGuidanceSection";
+import type { AiSleepViewModel } from "./aiSleepView";
 import RecordActionButton from "./RecordActionButton";
 import type { RecordView } from "./recordCalendar";
+import {
+  DEFAULT_RECORD_EXPANSION_DEFAULTS,
+  type RecordExpansionDefaults,
+} from "./recordPreferences";
 import { layoutSleepChart, SLEEP_CHART_INSET } from "./sleepChartLayout";
 import {
   chartAxisLayout,
@@ -29,11 +36,25 @@ const ranges: { value: RecordRange; label: string; title: string }[] = [
   { value: "7d", label: "7 天", title: "近 7 天" },
   { value: "2w", label: "2 周", title: "近 2 周" },
   { value: "1m", label: "1 个月", title: "近 1 个月" },
-  { value: "3m", label: "3 个月", title: "近 3 个月" },
-  { value: "6m", label: "6 个月", title: "近 6 个月" },
   { value: "all", label: "全部", title: "全部记录" },
 ];
 type Kind = "feed" | "diaper" | "sleep";
+function DisclosureChevron({
+  expanded,
+  color,
+}: {
+  expanded: boolean;
+  color: string;
+}) {
+  const tip = expanded ? 5 : 11;
+  const ends = expanded ? 10 : 6;
+  return (
+    <Svg width={16} height={16} viewBox="0 0 16 16" aria-hidden>
+      <Line x1={3} y1={ends} x2={8} y2={tip} stroke={color} strokeWidth={2} />
+      <Line x1={8} y1={tip} x2={13} y2={ends} stroke={color} strokeWidth={2} />
+    </Svg>
+  );
+}
 const dayKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const midnight = (d: Date) =>
@@ -109,24 +130,56 @@ function Bars({
     values ? 18 : 30,
     (layout.plotWidth / Math.max(1, bars.length)) * 0.6,
   );
+  const axisWidth = values ? 0 : layout.left;
   return (
     <View
       testID="record-bars"
+      style={{ flexDirection: "row" }}
       onLayout={(event) => {
         const measured = event.nativeEvent.layout.width;
         if (measured > 0 && Math.abs(measured - availableWidth) > 1)
           setAvailableWidth(measured);
       }}
     >
+      {!values ? (
+        <Svg
+          testID="record-bars-fixed-axis"
+          width={axisWidth}
+          height={layout.height}
+          viewBox={`0 0 ${axisWidth} ${layout.height}`}
+          accessible={false}
+        >
+          {[0, 0.5, 1].map((fraction, index) => (
+            <Label
+              key={fraction}
+              testID="record-bars-y-label"
+              x={axisWidth - 8}
+              y={
+                layout.baseline -
+                fraction * layout.plotHeight +
+                layout.fontSize * 0.35
+              }
+              fill={c.muted}
+              fontSize={layout.fontSize}
+              fontFamily={chartFontFamily(Platform.OS)}
+              textAnchor="end"
+            >
+              {yLabels[index]}
+            </Label>
+          ))}
+        </Svg>
+      ) : null}
       <ScrollView
+        testID="record-bars-scroll"
         horizontal
+        style={{ flex: 1 }}
         showsHorizontalScrollIndicator={layout.width > availableWidth + 1}
       >
         <Svg
           testID="record-bars-plot"
-          width={layout.width}
+          width={layout.width - axisWidth}
           height={layout.height}
-          viewBox={`0 0 ${layout.width} ${layout.height}`}
+          viewBox={`${axisWidth} 0 ${layout.width - axisWidth} ${layout.height}`}
           accessible
           accessibilityRole="image"
           accessibilityLabel={t("统计图，单位{unit}，数值见每日汇总和明细", {
@@ -134,31 +187,14 @@ function Bars({
           })}
         >
           {[0, 0.5, 1].map((f) => (
-            <React.Fragment key={f}>
-              <Line
-                x1={layout.left}
-                x2={layout.width - layout.right}
-                y1={layout.baseline - f * layout.plotHeight}
-                y2={layout.baseline - f * layout.plotHeight}
-                stroke={c.line}
-              />
-              {!values ? (
-                <Label
-                  x={layout.left - 8}
-                  y={
-                    layout.baseline -
-                    f * layout.plotHeight +
-                    layout.fontSize * 0.35
-                  }
-                  fill={c.muted}
-                  fontSize={layout.fontSize}
-                  fontFamily={chartFontFamily(Platform.OS)}
-                  textAnchor="end"
-                >
-                  {yLabels[Math.round(f * 2)]}
-                </Label>
-              ) : null}
-            </React.Fragment>
+            <Line
+              key={f}
+              x1={layout.left}
+              x2={layout.width - layout.right}
+              y1={layout.baseline - f * layout.plotHeight}
+              y2={layout.baseline - f * layout.plotHeight}
+              stroke={c.line}
+            />
           ))}
           {bars.map((b, i) => (
             <React.Fragment key={i}>
@@ -263,16 +299,7 @@ function SleepBars({ bars }: { bars: Bar[] }) {
         const measured = event.nativeEvent.layout.width;
         if (measured > 0 && Math.abs(measured - width) > 1) setWidth(measured);
       }}
-      style={{ gap: 4 }}
     >
-      {layout.compressed ? (
-        <T
-          testID="sleep-chart-compression-legend"
-          style={{ fontSize: 12, color: c.muted }}
-        >
-          断线＝高度压缩；以标签时长为准。
-        </T>
-      ) : null}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={layout.width > width + 1}
@@ -416,28 +443,17 @@ function SleepBars({ bars }: { bars: Bar[] }) {
           ))}
         </Svg>
       </ScrollView>
-      {layout.compressed ? (
-        <T
-          testID="sleep-chart-compression-note"
-          style={{ fontSize: 12, color: c.muted }}
-        >
-          长睡眠柱已缩短至其他睡眠的平均高度；断线标记和标签显示实际时长。
-        </T>
-      ) : null}
-      {layout.clustered ? (
-        <T
-          testID="sleep-chart-crowding-note"
-          style={{ fontSize: 12, color: c.muted }}
-        >
-          相邻睡眠柱已错开；底部标记表示本日片段的开始时间。
-        </T>
-      ) : null}
     </View>
   );
 }
 type RecordsProps = {
+  aiSleep?: AiSleepViewModel;
+  birthDate?: string;
+  onOpenProfile?: () => void;
+  expansionDefaults?: RecordExpansionDefaults;
   authorLabel?: (id: string) => string;
   canEdit?: (id: string) => boolean;
+  canDelete?: (id: string) => boolean;
   entries: Entry[];
   now: number;
   onEdit: (e: Entry) => void;
@@ -550,47 +566,48 @@ export function RecordsViewToggle({
 }
 export default function Records({
   view,
+  onViewChange,
   ...props
-}: RecordsProps & { view: RecordView }) {
-  return (
-    <View style={{ gap: 16 }}>
-      <View
-        style={{ display: view === "calendar" ? "flex" : "none" }}
-        accessibilityElementsHidden={view !== "calendar"}
-        importantForAccessibility={
-          view !== "calendar" ? "no-hide-descendants" : "auto"
-        }
-      >
-        <RecordsCalendar {...props} />
-      </View>
-      <View
-        style={{ display: view === "bars" ? "flex" : "none", gap: 16 }}
-        accessibilityElementsHidden={view !== "bars"}
-        importantForAccessibility={
-          view !== "bars" ? "no-hide-descendants" : "auto"
-        }
-      >
-        <BarRecords {...props} />
-      </View>
-    </View>
-  );
+}: RecordsProps & {
+  view: RecordView;
+  onViewChange: (value: RecordView) => void;
+}) {
+  return <RecordContent {...props} view={view} onViewChange={onViewChange} />;
 }
-function BarRecords({
+function RecordContent({
+  aiSleep,
   entries,
+  birthDate = "",
+  onOpenProfile,
   now,
   onEdit,
   onDelete,
   authorLabel,
   canEdit,
-}: RecordsProps) {
+  canDelete = canEdit,
+  expansionDefaults = DEFAULT_RECORD_EXPANSION_DEFAULTS,
+  view,
+  onViewChange,
+}: RecordsProps & {
+  view: RecordView;
+  onViewChange: (value: RecordView) => void;
+}) {
   const { fontScale } = useWindowDimensions();
   const largeText = fontScale >= 1.3;
   const c = useContext(Theme),
     [kind, setKind] = useState<Kind>("feed"),
     [unit, setUnit] = useState("mL"),
     [range, setRange] = useState<RecordRange>("7d"),
+    [overviewExpanded, setOverviewExpanded] = useState(
+      expansionDefaults.overview,
+    ),
+    [dayChartOverrides, setDayChartOverrides] = useState<
+      Record<string, boolean>
+    >({}),
     [olderDayPages, setOlderDayPages] = useState(0),
-    [expandedDays, setExpandedDays] = useState<Set<string>>(() => new Set()),
+    [expandedTimeDays, setExpandedTimeDays] = useState<Set<string>>(
+      () => new Set(),
+    ),
     [expandedDayEntries, setExpandedDayEntries] = useState<Set<string>>(
       () => new Set(),
     );
@@ -702,97 +719,240 @@ function BarRecords({
       : kind === "sleep"
         ? "小时"
         : "次";
-  return (
-    <View style={{ gap: 20 }}>
-      <Chips
-        value={kind}
-        iconized
-        options={[
-          { label: "喂奶", value: "feed", careIcon: "feed" },
-          { label: "尿布", value: "diaper", careIcon: "diaper" },
-          { label: "睡眠", value: "sleep", careIcon: "sleep" },
-        ]}
-        onChange={(v) => {
-          setKind(v as Kind);
-          setOlderDayPages(0);
-          setExpandedDays(new Set());
-          setExpandedDayEntries(new Set());
-        }}
-      />
+  const summaryChart = (
+    <View testID="record-history-summary">
       <Card>
-        <View testID="record-range-options">
-          <Chips
-            value={range}
-            options={ranges}
-            onChange={(next) => {
-              setRange(next as RecordRange);
-              setOlderDayPages(0);
-              setExpandedDays(new Set());
-              setExpandedDayEntries(new Set());
-            }}
-          />
+        <View
+          testID="record-overview-header"
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <Pressable
+            testID="record-overview-toggle"
+            accessibilityRole="button"
+            accessibilityLabel={t(
+              overviewExpanded ? "收起{section}" : "展开{section}",
+              {
+                section: t("概览"),
+              },
+            )}
+            accessibilityState={{ expanded: overviewExpanded }}
+            aria-expanded={overviewExpanded}
+            onPress={() => setOverviewExpanded((expanded) => !expanded)}
+            style={({ pressed }) => ({
+              minHeight: 44,
+              minWidth: 128,
+              maxWidth: "100%",
+              flexGrow: 1,
+              flexShrink: 1,
+              flexBasis: largeText ? "100%" : undefined,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              opacity: pressed ? 0.72 : 1,
+            })}
+          >
+            <T style={{ flex: 1, fontSize: 18, fontWeight: "700" }}>概览</T>
+            <DisclosureChevron expanded={overviewExpanded} color={c.primary} />
+          </Pressable>
+          {overviewExpanded ? (
+            <RecordsViewToggle value={view} onChange={onViewChange} />
+          ) : null}
         </View>
         <View
-          style={[
-            row,
-            largeText && { flexDirection: "column", alignItems: "stretch" },
-          ]}
+          testID="record-overview-content"
+          style={{ display: overviewExpanded ? "flex" : "none", gap: 12 }}
+          accessibilityElementsHidden={!overviewExpanded}
+          importantForAccessibility={
+            overviewExpanded ? "auto" : "no-hide-descendants"
+          }
         >
-          <T style={{ flex: 1, fontSize: 18, fontWeight: "700" }}>
-            {ranges.find((option) => option.value === range)!.title}
-          </T>
-          {kind === "feed" ? (
-            <Chips
-              value={unit}
-              iconized
-              compact
-              options={[
-                { label: "mL", value: "mL", careIcon: "feed" },
-                { label: "时长", value: "hours", icon: "◷" },
-              ]}
-              onChange={setUnit}
+          <View
+            testID="record-overview-calendar"
+            style={{ display: view === "calendar" ? "flex" : "none" }}
+            accessibilityElementsHidden={view !== "calendar"}
+            importantForAccessibility={
+              view === "calendar" ? "auto" : "no-hide-descendants"
+            }
+          >
+            <RecordsCalendar
+              entries={entries}
+              now={now}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              authorLabel={authorLabel}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              embedded
+              active={overviewExpanded && view === "calendar"}
             />
-          ) : (
-            <T style={{ color: c.muted }}>{displayUnit}</T>
-          )}
-        </View>
-        <Bars
-          unit={displayUnit}
-          maxX={chartDays.length}
-          bars={chartDays.map((d, i) => ({
-            x: i + 0.5,
-            value: d.total,
-            color: kind === "sleep" ? c.chartSleep : c.chartFeed,
-          }))}
-          labels={chartDays.flatMap((d, i) =>
-            chartLabelIndices.has(i)
-              ? [
-                  {
+          </View>
+          <View
+            testID="record-overview-bars"
+            style={{ display: view === "bars" ? "flex" : "none", gap: 12 }}
+            accessibilityElementsHidden={view !== "bars"}
+            importantForAccessibility={
+              view === "bars" ? "auto" : "no-hide-descendants"
+            }
+          >
+            {overviewExpanded && view === "bars" ? (
+              <>
+                <View testID="record-range-options">
+                  <ScrollView horizontal contentContainerStyle={{ gap: 8 }}>
+                    {ranges.map((option) => (
+                      <Pressable
+                        key={option.value}
+                        accessibilityRole="button"
+                        accessibilityLabel={t(option.label)}
+                        accessibilityState={{
+                          selected: range === option.value,
+                        }}
+                        aria-selected={range === option.value}
+                        onPress={() => {
+                          setRange(option.value);
+                          setOlderDayPages(0);
+                          setExpandedTimeDays(new Set());
+                          setExpandedDayEntries(new Set());
+                        }}
+                        style={({ pressed }) => ({
+                          minWidth: 44,
+                          minHeight: 44,
+                          paddingHorizontal: 10,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          borderRadius: 14,
+                          borderWidth: range === option.value ? 2 : 1,
+                          borderColor:
+                            range === option.value ? c.primary : c.line,
+                          backgroundColor:
+                            range === option.value ? c.soft : c.card,
+                          opacity: pressed ? 0.72 : 1,
+                        })}
+                      >
+                        <T
+                          numberOfLines={1}
+                          dynamicTypeRamp="subheadline"
+                          style={{
+                            color: range === option.value ? c.primary : c.muted,
+                            fontSize: 13,
+                            lineHeight: 19,
+                            fontWeight: range === option.value ? "700" : "500",
+                          }}
+                        >
+                          {option.label}
+                        </T>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </View>
+                <View
+                  style={[
+                    row,
+                    largeText && {
+                      flexDirection: "column",
+                      alignItems: "stretch",
+                    },
+                  ]}
+                >
+                  <T style={{ flex: 1, fontSize: 18, fontWeight: "700" }}>
+                    {ranges.find((option) => option.value === range)!.title}
+                  </T>
+                  {kind === "feed" ? (
+                    <Chips
+                      value={unit}
+                      iconized
+                      compact
+                      options={[
+                        { label: "mL", value: "mL", careIcon: "feed" },
+                        { label: "时长", value: "hours", icon: "◷" },
+                      ]}
+                      onChange={setUnit}
+                    />
+                  ) : (
+                    <T style={{ color: c.muted }}>{displayUnit}</T>
+                  )}
+                </View>
+                <Bars
+                  unit={displayUnit}
+                  maxX={chartDays.length}
+                  bars={chartDays.map((d, i) => ({
                     x: i + 0.5,
-                    text: `${d.date.getMonth() + 1}/${d.date.getDate()}`,
-                  },
-                ]
-              : [],
-          )}
-        />
-        <T style={{ fontSize: 12, color: c.muted }}>
-          {`${dayKey(rangeStart)} – ${today}`}
-        </T>
-        {daysPerBar > 1 ? (
-          <T style={{ fontSize: 12, color: c.muted }}>
-            {t("每根柱为最多 {count} 天合计；下方可展开每日明细。", {
-              count: daysPerBar,
-            })}
-          </T>
-        ) : null}
-        <T style={{ fontSize: 12, color: c.muted }}>
-          {kind === "feed"
-            ? "● 瓶喂　● 亲喂只计时长，不估算奶量"
-            : kind === "sleep"
-              ? "已记录睡眠，跨日拆分；重叠时段只计一次"
-              : "一次混合尿布按一次更换统计"}
-        </T>
+                    value: d.total,
+                    color: kind === "sleep" ? c.chartSleep : c.chartFeed,
+                  }))}
+                  labels={chartDays.flatMap((d, i) =>
+                    chartLabelIndices.has(i)
+                      ? [
+                          {
+                            x: i + 0.5,
+                            text: `${d.date.getMonth() + 1}/${d.date.getDate()}`,
+                          },
+                        ]
+                      : [],
+                  )}
+                />
+                <T style={{ fontSize: 12, color: c.muted }}>
+                  {`${dayKey(rangeStart)} – ${today}`}
+                </T>
+                {daysPerBar > 1 ? (
+                  <T style={{ fontSize: 12, color: c.muted }}>
+                    {t("每根柱为最多 {count} 天合计；下方可展开每日明细。", {
+                      count: daysPerBar,
+                    })}
+                  </T>
+                ) : null}
+                <T style={{ fontSize: 12, color: c.muted }}>
+                  {kind === "feed"
+                    ? "● 瓶喂　● 亲喂只计时长，不估算奶量"
+                    : kind === "sleep"
+                      ? "已记录睡眠，跨日拆分；重叠时段只计一次"
+                      : "一次混合尿布按一次更换统计"}
+                </T>
+              </>
+            ) : null}
+          </View>
+        </View>
       </Card>
+    </View>
+  );
+  return (
+    <View style={{ gap: 20 }}>
+      <View testID="record-kind-options">
+        <Chips
+          value={kind}
+          iconized
+          options={[
+            { label: "喂奶", value: "feed", careIcon: "feed" },
+            { label: "睡眠", value: "sleep", careIcon: "sleep" },
+            { label: "尿布", value: "diaper", careIcon: "diaper" },
+          ]}
+          onChange={(v) => {
+            setKind(v as Kind);
+            setOlderDayPages(0);
+            setExpandedTimeDays(new Set());
+            setExpandedDayEntries(new Set());
+            setDayChartOverrides({});
+          }}
+        />
+      </View>
+      {summaryChart}
+      <RoutineTimeline
+        entries={entries}
+        now={now}
+        authorLabel={authorLabel}
+        defaultExpanded={expansionDefaults.rhythm}
+      />
+      <SleepGuidanceSection
+        ai={aiSleep}
+        entries={entries}
+        birthDate={birthDate}
+        now={now}
+        onOpenProfile={onOpenProfile}
+      />
       {!rangeDays.length ? (
         <Card>
           <T style={{ color: c.muted }}>
@@ -807,7 +967,10 @@ function BarRecords({
       {visibleDays.map(({ date, events }) => {
         const { s } = perDay(date, events);
         const key = dayKey(date);
-        const detailsExpanded = key === today || expandedDays.has(key);
+        const chartExpanded =
+          key === today ||
+          (dayChartOverrides[key] ?? expansionDefaults.pastDays);
+        const timesExpanded = expandedTimeDays.has(key);
         const dayEntriesExpanded = expandedDayEntries.has(key);
         const recentEvents = events.slice(0, 5);
         const olderEventCount = events.length - recentEvents.length;
@@ -844,276 +1007,116 @@ function BarRecords({
                 : undefined,
           };
         });
-        return (
-          <View key={key} style={{ gap: 8 }}>
-            <T
-              raw
-              accessibilityRole="header"
-              style={{ fontSize: 17, fontWeight: "600" }}
-            >
-              {key === today ? (
-                <T raw style={{ color: c.primary, fontWeight: "700" }}>
-                  {t("今天")} ·{" "}
-                </T>
-              ) : null}
-              {formatDate(date, {
-                month: "long",
-                day: "numeric",
-                weekday: "long",
-              })}{" "}
-              <T style={{ fontSize: 12, color: c.muted }}>
-                {date.getFullYear()}
-              </T>
-            </T>
-            <Card
-              style={{
-                padding: 16,
-                gap: 8,
-                borderWidth: key === today ? 2 : 1,
-                borderColor: key === today ? c.primary : c.line,
-              }}
-            >
-              <Pressable
-                disabled={key === today}
-                accessibilityRole="button"
-                accessibilityLabel={t(
-                  detailsExpanded ? "收起当日明细" : "展开当日明细",
-                )}
-                accessibilityState={{
-                  expanded: detailsExpanded,
-                  disabled: key === today,
-                }}
-                onPress={() =>
-                  setExpandedDays((current) => {
-                    const next = new Set(current);
-                    if (next.has(key)) next.delete(key);
-                    else next.add(key);
-                    return next;
+        const summary = (
+          <T style={{ fontSize: 16, color: c.muted, flex: 1 }}>
+            {kind === "feed"
+              ? t("{count} 次喂奶 · {amount} mL · {duration}", {
+                  count: events.length,
+                  amount: s.feedMl,
+                  duration: elapsed(minutes * 60000),
+                })
+              : kind === "sleep"
+                ? t("{count} 段睡眠 · {duration}", {
+                    count: events.length,
+                    duration: elapsed(s.sleepMinutes * 60000),
                   })
-                }
-                style={{
-                  minHeight: 44,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                }}
+                : t("{count} 次更换 · 有尿 {wet} 次 · 有便 {dirty} 次", {
+                    count: s.diaperCount,
+                    wet: s.wetCount,
+                    dirty: s.dirtyCount,
+                  })}
+          </T>
+        );
+        return (
+          <React.Fragment key={key}>
+            <View
+              testID={key === today ? "record-today" : `record-past-day-${key}`}
+              style={{ gap: 8 }}
+            >
+              <T
+                raw
+                accessibilityRole="header"
+                style={{ fontSize: 17, fontWeight: "600" }}
               >
-                <T style={{ fontSize: 16, color: c.muted, flex: 1 }}>
-                  {kind === "feed"
-                    ? t("{count} 次喂奶 · {amount} mL · {duration}", {
-                        count: events.length,
-                        amount: s.feedMl,
-                        duration: elapsed(minutes * 60000),
-                      })
-                    : kind === "sleep"
-                      ? t("{count} 段睡眠 · {duration}", {
-                          count: events.length,
-                          duration: elapsed(s.sleepMinutes * 60000),
-                        })
-                      : t("{count} 次更换 · 有尿 {wet} 次 · 有便 {dirty} 次", {
-                          count: s.diaperCount,
-                          wet: s.wetCount,
-                          dirty: s.dirtyCount,
-                        })}
-                </T>
-                {key !== today ? (
-                  <T style={{ color: c.primary }}>
-                    {detailsExpanded ? "▴" : "▾"}
+                {key === today ? (
+                  <T raw style={{ color: c.primary, fontWeight: "700" }}>
+                    {t("今天")} ·{" "}
                   </T>
                 ) : null}
-              </Pressable>
-              {detailsExpanded ? (
-                <>
-                  {kind === "sleep" ? (
-                    <SleepBars bars={dailyBars} />
-                  ) : (
-                    <Bars
-                      values
-                      unit={displayUnit}
-                      bars={dailyBars}
-                      labels={[0, 6, 12, 18, 24].map((x) => ({
-                        x,
-                        text: String(x).padStart(2, "0"),
-                      }))}
+                {formatDate(date, {
+                  month: "long",
+                  day: "numeric",
+                  weekday: "long",
+                })}{" "}
+                <T style={{ fontSize: 12, color: c.muted }}>
+                  {date.getFullYear()}
+                </T>
+              </T>
+              <Card
+                style={{
+                  padding: 16,
+                  gap: 8,
+                  borderWidth: key === today ? 2 : 1,
+                  borderColor: key === today ? c.primary : c.line,
+                }}
+              >
+                {key === today ? (
+                  <View style={row}>{summary}</View>
+                ) : (
+                  <Pressable
+                    testID="record-day-chart-toggle"
+                    accessibilityRole="button"
+                    accessibilityLabel={t(
+                      chartExpanded ? "收起{section}" : "展开{section}",
+                      {
+                        section: `${formatDate(date, { month: "long", day: "numeric" })} · ${t("柱状图")}`,
+                      },
+                    )}
+                    accessibilityState={{ expanded: chartExpanded }}
+                    aria-expanded={chartExpanded}
+                    onPress={() =>
+                      setDayChartOverrides((current) => ({
+                        ...current,
+                        [key]: !chartExpanded,
+                      }))
+                    }
+                    style={({ pressed }) => [
+                      row,
+                      { minHeight: 44, gap: 8, opacity: pressed ? 0.72 : 1 },
+                    ]}
+                  >
+                    {summary}
+                    <DisclosureChevron
+                      expanded={chartExpanded}
+                      color={c.primary}
                     />
-                  )}
-                  {visibleEvents.map((e) => {
-                    const index = selected.findIndex((v) => v.id === e.id),
-                      prev = selected[index + 1];
-                    return (
-                      <View
-                        key={e.id}
-                        style={{
-                          borderTopWidth: 1,
-                          borderColor: c.line,
-                          paddingVertical: 7,
-                          gap: 2,
-                        }}
-                      >
-                        <View
-                          style={[
-                            row,
-                            largeText && {
-                              flexDirection: "column",
-                              alignItems: "stretch",
-                            },
-                          ]}
-                        >
-                          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                            <View style={[row, { flexWrap: "wrap", gap: 8 }]}>
-                              <T
-                                style={{
-                                  fontSize: 13,
-                                  lineHeight: 19,
-                                  fontWeight: "600",
-                                }}
-                              >
-                                {clock(e.start)}
-                                {kind === "sleep"
-                                  ? `–${e.end ? clock(e.end) : t("正在睡")}`
-                                  : ""}
-                              </T>
-                              <T style={{ fontSize: 13, lineHeight: 19 }}>
-                                {kind === "feed"
-                                  ? e.amount !== undefined
-                                    ? `${formatNumber(e.amount)} mL`
-                                    : t("亲喂")
-                                  : kind === "diaper"
-                                    ? t(
-                                        {
-                                          wet: "尿",
-                                          dirty: "便",
-                                          mixed: "尿＋便",
-                                        }[e.diaperKind!],
-                                      )
-                                    : elapsed(
-                                        Date.parse(
-                                          e.end ?? new Date(now).toISOString(),
-                                        ) - Date.parse(e.start),
-                                      )}
-                              </T>
-                              {kind === "feed" ? (
-                                <T
-                                  style={{
-                                    color: c.muted,
-                                    fontSize: 11,
-                                    lineHeight: 16,
-                                  }}
-                                >
-                                  {e.end
-                                    ? elapsed(
-                                        Date.parse(e.end) - Date.parse(e.start),
-                                      )
-                                    : t("未记时长")}
-                                </T>
-                              ) : null}
-                            </View>
-                            {kind === "feed" ? (
-                              <T
-                                style={{
-                                  fontSize: 11,
-                                  lineHeight: 16,
-                                  color: c.muted,
-                                }}
-                              >
-                                {t("距上次 {duration}", {
-                                  duration: prev
-                                    ? elapsed(
-                                        Date.parse(e.start) -
-                                          Date.parse(prev.start),
-                                      )
-                                    : "—",
-                                })}
-                              </T>
-                            ) : null}
-                            {kind === "sleep" &&
-                            dayKey(new Date(e.start)) !== dayKey(date) ? (
-                              <T
-                                style={{
-                                  fontSize: 11,
-                                  lineHeight: 16,
-                                  color: c.muted,
-                                }}
-                              >
-                                {t("开始于 {date}；本日时长见汇总", {
-                                  date: dayKey(new Date(e.start)),
-                                })}
-                              </T>
-                            ) : null}
-                            {authorLabel ? (
-                              <T raw style={{ fontSize: 11, color: c.muted }}>
-                                {authorLabel(e.id)}
-                              </T>
-                            ) : null}
-                            {e.note ? (
-                              <T
-                                raw
-                                style={{
-                                  fontSize: 15,
-                                  lineHeight: 21,
-                                  color: c.muted,
-                                }}
-                              >
-                                {e.note}
-                              </T>
-                            ) : null}
-                          </View>
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              gap: 8,
-                              flexWrap: "wrap",
-                            }}
-                          >
-                            <RecordActionButton
-                              action="edit"
-                              accessibilityLabel={`${t("编辑{kind}", {
-                                kind: t(
-                                  kind === "feed"
-                                    ? "喂奶"
-                                    : kind === "sleep"
-                                      ? "睡眠"
-                                      : "尿布",
-                                ),
-                              })} · ${formatDate(e.start)} ${formatTime(e.start)}${e.end ? `–${formatTime(e.end)}` : ""}`}
-                              accessibilityHint={t("打开记录编辑界面")}
-                              onPress={() => onEdit(e)}
-                              disabled={canEdit && !canEdit(e.id)}
-                            />
-                            <RecordActionButton
-                              action="delete"
-                              accessibilityLabel={`${t("删除{kind}", {
-                                kind: t(
-                                  kind === "feed"
-                                    ? "喂奶"
-                                    : kind === "sleep"
-                                      ? "睡眠"
-                                      : "尿布",
-                                ),
-                              })} · ${formatDate(e.start)} ${formatTime(e.start)}${e.end ? `–${formatTime(e.end)}` : ""}`}
-                              accessibilityHint={t("打开删除确认")}
-                              onPress={() => onDelete(e)}
-                              disabled={canEdit && !canEdit(e.id)}
-                            />
-                          </View>
-                        </View>
-                      </View>
-                    );
-                  })}
-                  {olderEventCount > 0 ? (
+                  </Pressable>
+                )}
+                {chartExpanded ? (
+                  <View testID="record-day-chart" style={{ gap: 8 }}>
+                    {kind === "sleep" ? (
+                      <SleepBars bars={dailyBars} />
+                    ) : (
+                      <Bars
+                        values
+                        unit={displayUnit}
+                        bars={dailyBars}
+                        labels={[0, 6, 12, 18, 24].map((x) => ({
+                          x,
+                          text: String(x).padStart(2, "0"),
+                        }))}
+                      />
+                    )}
                     <Pressable
+                      testID="record-day-times-toggle"
                       accessibilityRole="button"
-                      accessibilityLabel={
-                        dayEntriesExpanded
-                          ? t("收起当天较早记录")
-                          : t("显示 {count} 条更早记录", {
-                              count: olderEventCount,
-                            })
-                      }
-                      accessibilityState={{ expanded: dayEntriesExpanded }}
+                      accessibilityLabel={t(
+                        timesExpanded ? "收起当日明细" : "展开当日明细",
+                      )}
+                      accessibilityState={{ expanded: timesExpanded }}
+                      aria-expanded={timesExpanded}
                       onPress={() =>
-                        setExpandedDayEntries((current) => {
+                        setExpandedTimeDays((current) => {
                           const next = new Set(current);
                           if (next.has(key)) next.delete(key);
                           else next.add(key);
@@ -1121,34 +1124,258 @@ function BarRecords({
                         })
                       }
                       style={({ pressed }) => ({
-                        alignSelf: "flex-start",
                         minHeight: 44,
-                        minWidth: 44,
-                        paddingHorizontal: 8,
-                        paddingVertical: 8,
-                        justifyContent: "center",
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8,
+                        borderTopWidth: 1,
+                        borderColor: c.line,
                         opacity: pressed ? 0.72 : 1,
                       })}
                     >
                       <T
                         style={{
+                          flex: 1,
                           color: c.primary,
-                          fontSize: 12,
-                          fontWeight: "700",
+                          fontSize: 13,
+                          fontWeight: "600",
                         }}
                       >
-                        {dayEntriesExpanded
-                          ? t("收起当天较早记录")
-                          : t("显示 {count} 条更早记录", {
-                              count: olderEventCount,
-                            })}
+                        {timesExpanded ? "收起当日明细" : "展开当日明细"}
                       </T>
+                      <DisclosureChevron
+                        expanded={timesExpanded}
+                        color={c.primary}
+                      />
                     </Pressable>
-                  ) : null}
-                </>
-              ) : null}
-            </Card>
-          </View>
+                    {timesExpanded ? (
+                      <>
+                        {visibleEvents.map((e) => {
+                          const index = selected.findIndex(
+                              (v) => v.id === e.id,
+                            ),
+                            prev = selected[index + 1];
+                          return (
+                            <View
+                              key={e.id}
+                              style={{
+                                borderTopWidth: 1,
+                                borderColor: c.line,
+                                paddingVertical: 7,
+                                gap: 2,
+                              }}
+                            >
+                              <View
+                                style={[
+                                  row,
+                                  largeText && {
+                                    flexDirection: "column",
+                                    alignItems: "stretch",
+                                  },
+                                ]}
+                              >
+                                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                                  <View
+                                    style={[row, { flexWrap: "wrap", gap: 8 }]}
+                                  >
+                                    <T
+                                      style={{
+                                        fontSize: 13,
+                                        lineHeight: 19,
+                                        fontWeight: "600",
+                                      }}
+                                    >
+                                      {clock(e.start)}
+                                      {kind === "sleep"
+                                        ? `–${e.end ? clock(e.end) : t("正在睡")}`
+                                        : ""}
+                                    </T>
+                                    <T style={{ fontSize: 13, lineHeight: 19 }}>
+                                      {kind === "feed"
+                                        ? e.amount !== undefined
+                                          ? `${formatNumber(e.amount)} mL`
+                                          : t("亲喂")
+                                        : kind === "diaper"
+                                          ? t(
+                                              {
+                                                wet: "尿",
+                                                dirty: "便",
+                                                mixed: "尿＋便",
+                                              }[e.diaperKind!],
+                                            )
+                                          : elapsed(
+                                              Date.parse(
+                                                e.end ??
+                                                  new Date(now).toISOString(),
+                                              ) - Date.parse(e.start),
+                                            )}
+                                    </T>
+                                    {kind === "feed" ? (
+                                      <T
+                                        style={{
+                                          color: c.muted,
+                                          fontSize: 11,
+                                          lineHeight: 16,
+                                        }}
+                                      >
+                                        {e.end
+                                          ? elapsed(
+                                              Date.parse(e.end) -
+                                                Date.parse(e.start),
+                                            )
+                                          : t("未记时长")}
+                                      </T>
+                                    ) : null}
+                                  </View>
+                                  {kind === "feed" ? (
+                                    <T
+                                      style={{
+                                        fontSize: 11,
+                                        lineHeight: 16,
+                                        color: c.muted,
+                                      }}
+                                    >
+                                      {t("距上次 {duration}", {
+                                        duration: prev
+                                          ? elapsed(
+                                              Date.parse(e.start) -
+                                                Date.parse(prev.start),
+                                            )
+                                          : "—",
+                                      })}
+                                    </T>
+                                  ) : null}
+                                  {kind === "sleep" &&
+                                  dayKey(new Date(e.start)) !== dayKey(date) ? (
+                                    <T
+                                      style={{
+                                        fontSize: 11,
+                                        lineHeight: 16,
+                                        color: c.muted,
+                                      }}
+                                    >
+                                      {t("开始于 {date}；本日时长见汇总", {
+                                        date: dayKey(new Date(e.start)),
+                                      })}
+                                    </T>
+                                  ) : null}
+                                  {authorLabel ? (
+                                    <T
+                                      raw
+                                      style={{ fontSize: 11, color: c.muted }}
+                                    >
+                                      {authorLabel(e.id)}
+                                    </T>
+                                  ) : null}
+                                  {e.note ? (
+                                    <T
+                                      raw
+                                      style={{
+                                        fontSize: 15,
+                                        lineHeight: 21,
+                                        color: c.muted,
+                                      }}
+                                    >
+                                      {e.note}
+                                    </T>
+                                  ) : null}
+                                </View>
+                                <View
+                                  style={{
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 8,
+                                    flexWrap: "wrap",
+                                  }}
+                                >
+                                  <RecordActionButton
+                                    action="edit"
+                                    accessibilityLabel={`${t("编辑{kind}", {
+                                      kind: t(
+                                        kind === "feed"
+                                          ? "喂奶"
+                                          : kind === "sleep"
+                                            ? "睡眠"
+                                            : "尿布",
+                                      ),
+                                    })} · ${formatDate(e.start)} ${formatTime(e.start)}${e.end ? `–${formatTime(e.end)}` : ""}`}
+                                    accessibilityHint={t("打开记录编辑界面")}
+                                    onPress={() => onEdit(e)}
+                                    disabled={canEdit && !canEdit(e.id)}
+                                  />
+                                  <RecordActionButton
+                                    action="delete"
+                                    accessibilityLabel={`${t("删除{kind}", {
+                                      kind: t(
+                                        kind === "feed"
+                                          ? "喂奶"
+                                          : kind === "sleep"
+                                            ? "睡眠"
+                                            : "尿布",
+                                      ),
+                                    })} · ${formatDate(e.start)} ${formatTime(e.start)}${e.end ? `–${formatTime(e.end)}` : ""}`}
+                                    accessibilityHint={t("打开删除确认")}
+                                    onPress={() => onDelete(e)}
+                                    disabled={canDelete && !canDelete(e.id)}
+                                  />
+                                </View>
+                              </View>
+                            </View>
+                          );
+                        })}
+                        {olderEventCount > 0 ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              dayEntriesExpanded
+                                ? t("收起当天较早记录")
+                                : t("显示 {count} 条更早记录", {
+                                    count: olderEventCount,
+                                  })
+                            }
+                            accessibilityState={{
+                              expanded: dayEntriesExpanded,
+                            }}
+                            onPress={() =>
+                              setExpandedDayEntries((current) => {
+                                const next = new Set(current);
+                                if (next.has(key)) next.delete(key);
+                                else next.add(key);
+                                return next;
+                              })
+                            }
+                            style={({ pressed }) => ({
+                              alignSelf: "flex-start",
+                              minHeight: 44,
+                              minWidth: 44,
+                              paddingHorizontal: 8,
+                              paddingVertical: 8,
+                              justifyContent: "center",
+                              opacity: pressed ? 0.72 : 1,
+                            })}
+                          >
+                            <T
+                              style={{
+                                color: c.primary,
+                                fontSize: 12,
+                                fontWeight: "700",
+                              }}
+                            >
+                              {dayEntriesExpanded
+                                ? t("收起当天较早记录")
+                                : t("显示 {count} 条更早记录", {
+                                    count: olderEventCount,
+                                  })}
+                            </T>
+                          </Pressable>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </View>
+                ) : null}
+              </Card>
+            </View>
+          </React.Fragment>
         );
       })}
       {nextDayCount > 0 ? (

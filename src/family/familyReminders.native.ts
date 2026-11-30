@@ -13,7 +13,9 @@ import {
 } from "./familyReminderCoordinator";
 import {
   familyReminderPlans,
+  familyReminderPlansForChildren,
   isFamilyReminderData,
+  type FamilyReminderSource,
 } from "./familyReminderPlan";
 
 let database: Promise<SQLite.SQLiteDatabase> | undefined;
@@ -168,11 +170,13 @@ export function syncFamilyReminders(
   records: readonly FamilyExtraRecord[],
   entries: readonly Entry[],
   locale: SupportedLocale = "en",
+  children: readonly FamilyReminderSource[] = [],
 ) {
-  return coordinator.sync(
-    origin,
-    familyReminderPlans(records, entries, Date.now(), locale),
-  );
+  const now = Date.now();
+  return coordinator.sync(origin, [
+    ...familyReminderPlans(records, entries, now, locale),
+    ...familyReminderPlansForChildren(children, now, locale),
+  ]);
 }
 export function shouldShowFamilyNotification(
   data: Record<string, unknown> | undefined,

@@ -2,7 +2,9 @@
 "summary.today" = "วันนี้";
 "summary.milk" = "นม: %lld mL";
 "summary.nappies" = "ผ้าอ้อม: %lld";
-"summary.sleep" = "นอน: %lld นาที";
+"summary.sleep" = "นอน: %@";
+"milk.decrease" = "ลด 5 มล.";
+"milk.increase" = "เพิ่ม 5 มล.";
 "summary.includes_watch_pending" = "รวมรายการจาก Watch ที่รอซิงค์";
 "summary.iphone_pending" = "ยอดรวมวันนี้บน iPhone รอการซิงค์";
 "summary.phone_updated" = "อัปเดต iPhone: %@";
@@ -13,6 +15,7 @@
 "action.awake" = "ตื่นแล้ว";
 "action.try_again" = "ลองอีกครั้ง";
 "action.dismiss" = "ปิด";
+"action.cancel" = "ยกเลิก";
 "timer.manage_on_iphone" = "จัดการตัวจับเวลาที่รอดำเนินการหรือถูกจำกัดบน iPhone";
 "setup.open_iphone.title" = "เปิดแอปบน iPhone";
 "setup.open_iphone.body" = "เปิด Little Days บน iPhone ที่จับคู่ไว้เพื่อยืนยันสิทธิ์และอัปเดต Watch เรือนนี้";
@@ -34,7 +37,12 @@
 "milk.none_running" = "ไม่มีการให้นมที่กำลังจับเวลา";
 "milk.consumed" = "ปริมาณที่กินจริง · mL";
 "milk.confirm_finish" = "ยืนยันและสิ้นสุด";
-"milk.end_time_note" = "บันทึกเวลาสิ้นสุดเมื่อคุณเปิดหน้าจอนี้";
+"milk.finish_save" = "สิ้นสุดและบันทึก";
+"milk.adjust_amount" = "ปรับปริมาณนม";
+"milk.discard" = "ลบรายการ";
+"milk.discard_title" = "ลบการให้นมครั้งนี้หรือไม่?";
+"milk.discard_message" = "ตัวจับเวลาและบันทึกการให้นมครั้งนี้จะถูกลบ การดำเนินการนี้ไม่สามารถยกเลิกได้";
+"milk.end_time_note" = "เวลาสิ้นสุดจะถูกบันทึกเมื่อคุณแตะ “สิ้นสุดและบันทึก”";
 "nappy.wet" = "เปียก";
 "nappy.dirty" = "อุจจาระ";
 "nappy.mixed" = "ทั้งสองอย่าง";
@@ -58,6 +66,9 @@
 "error.storage_full" = "พื้นที่บน Watch เต็ม เปิดแอปบน iPhone เพื่อซิงค์ก่อน";
 "error.timer_requires_iphone" = "ต้องใช้แอปบน iPhone ก่อนจึงจะเปลี่ยนตัวจับเวลานี้ที่นี่ได้";
 "notice.saved" = "บันทึกบน Watch แล้ว";
+"notice.feed_discarded" = "บันทึกการยกเลิกบน Watch แล้ว กำลังรอซิงค์";
+"error.feed_changed" = "ตัวจับเวลานี้มีการเปลี่ยนแปลง โปรดตรวจสอบแล้วลองอีกครั้ง";
+"error.discard_failed" = "ลบไม่ได้ ตัวจับเวลายังคงอยู่ โปรดลองอีกครั้ง";
 "error.save_failed" = "บันทึกไม่ได้ รายการยังไม่ถูกเพิ่ม โปรดลองอีกครั้ง";
 "error.watch_clock" = "ตรวจสอบเวลาบน Watch แล้วลองอีกครั้ง";
 "notice.short_sleep_cancelled" = "น้อยกว่าหนึ่งนาที: ยกเลิกการนอนและจะไม่เก็บรายการการนอนที่เสร็จสิ้น";

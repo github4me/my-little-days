@@ -48,6 +48,20 @@ export function useFamilyDemo(scenario: FamilyDemoScenario): ReturnType<
     throw new Error("record_changed");
   }
   return {
+    aiSleepAccess: null,
+    aiSleepReconnecting: null,
+    childDirectory: null,
+    activeChild: null,
+    childAvatars: {},
+    childManagementPending: false,
+    saveChildProfile: unavailable,
+    saveChildAvatar: unavailable,
+    openChildDirectory: unavailable,
+    selectFamilyChild: unavailable,
+    addFamilyChild: unavailable,
+    archiveFamilyChild: unavailable,
+    deleteFamilyChild: unavailable,
+    retryChildManagement: unavailable,
     activationSerial: 0,
     activationPending: false,
     booting: false,
@@ -67,6 +81,15 @@ export function useFamilyDemo(scenario: FamilyDemoScenario): ReturnType<
       receipts: [],
       pending: [],
     }),
+    getPhoneCompanionState: () => ({
+      workspaceKey: null,
+      readableState: null,
+      snapshot: null,
+      pending: [],
+      receipts: [],
+      recordingEnabled: false,
+    }),
+    getCompanionReceipts: () => [],
     applyWatchCommand: async () => {
       throw new Error("native_required");
     },
@@ -85,9 +108,13 @@ export function useFamilyDemo(scenario: FamilyDemoScenario): ReturnType<
     recordConflicts: [],
     canReplaceRecordConflict: () => false,
     canEditRecord: () => false,
+    canDeleteRecord: () => false,
     canControlSleep: () => false,
     finishSleep: unavailable,
     canControlFeed: () => false,
+    canDiscardFeed: () => false,
+    canDiscardPrimaryFeed: () => false,
+    discardFeed: unavailable,
     finishFeed: unavailable,
     saveRecord: unavailable,
     deleteRecord: unavailable,
@@ -100,6 +127,7 @@ export function useFamilyDemo(scenario: FamilyDemoScenario): ReturnType<
       : undefined,
     createFamilyFromSeed: (draft) =>
       run({ type: "create-family-from-seed", draft }),
+    createFamilyWithChildren: unavailable,
     configured: true,
     webUnsupported: false,
     user: state.user,
@@ -127,6 +155,7 @@ export function useFamilyDemo(scenario: FamilyDemoScenario): ReturnType<
     signIn: () => run({ type: "sign-in" }),
     signOut: () => run({ type: "sign-out" }),
     refresh: () => run({ type: "refresh" }),
+    refreshSleepFeed: () => run({ type: "refresh" }),
     refreshActiveTimer: async () => ({
       refreshed: true,
       activeId: null,

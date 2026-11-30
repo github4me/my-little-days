@@ -1,6 +1,21 @@
 # Pure-AI sleep integration
 
-Status: local implementation and automated verification, 12 October 2026. Not deployed or enabled. No real child records have been submitted to a model. Synthetic fake-provider tests establish software behavior, not prediction quality or clinical effectiveness.
+**18 October 2026 local update:** the requested schema-3 remaining-day contract
+and its release status are documented in
+[Remaining-day AI predictions](AI-REMAINING-DAY-2026-10-18.md). The latest refinement
+uses the previous seven complete local days excluding today as the main baseline,
+with today's records as adjustment context, and outputs only now-to-local-midnight predictions;
+recorded facts remain in the database. The earlier dated contracts below are
+retained as historical evidence, not the schema-3 specification.
+
+Status: backend deployed and operator activation flags saved on 13 October 2026;
+the pure-AI client 0.2.3 (64) was uploaded and is processing for TestFlight. See
+[the current operation record](AI-TESTFLIGHT-2026-10-13.md) for exact source,
+privacy publication, budget, activation basis and outstanding acceptance.
+No real child diagnostic records have been submitted by this task. Synthetic
+fake-provider tests establish software behavior, not prediction quality or
+clinical effectiveness. The dated design/selection evidence below is historical,
+not a substitute for the current deployment record.
 
 ## Approved behavior
 
@@ -49,7 +64,7 @@ Strict structured output is followed by independent server and client semantic v
 - Responses expire after 15 minutes; clock ticks do not silently buy new predictions. Expired output is removed and can be refreshed. Navigating to Records or changing relevant records can request new output only with current capability, consent and authority.
 - The first-party HTTP client receives no OpenAI key. Provider keys belong only in server secrets. No request/response payload, raw provider exception or identifiable child data is logged by this feature.
 
-## Activation is blocked pending verification
+## Activation requirements
 
 The API defaults off. Enabling requires explicit configuration flags for child-data processing approval, Zero Data Retention approval and **enforced** hard spending controls, plus the explicitly selected supported model and secret key. These flags record operator decisions; they do not obtain approval or enforce provider policies by themselves.
 

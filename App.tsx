@@ -1,12 +1,16 @@
-import React, { useEffect, useRef, useState } from "react";
-import { watchSleepRanges } from "./src/watchSummary";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  watchSleepRanges,
+  widgetLastFeedAt,
+  widgetSleepTiming,
+} from "./src/watchSummary";
 import {
   View,
   ScrollView,
+  RefreshControl,
   Pressable,
   ActivityIndicator,
   Appearance,
-  AppState,
   Image,
   Keyboard,
   Platform,
@@ -39,6 +43,11 @@ import {
 import {
   loadState,
   saveState,
+  listPersonalChildren,
+  loadSelectedPersonalChild,
+  selectPersonalChild,
+  createPersonalChild,
+  setPersonalChildArchived,
   loadTheme,
   saveTheme,
   loadRecovery,
@@ -56,9 +65,12 @@ import { exportFamilyBackup, importBackup } from "./src/backup";
 import EntryEditor, { newEntry } from "./src/EntryEditor";
 import GrowthChart, { Metric } from "./src/GrowthChart";
 import GrowthMetricIcon from "./src/GrowthMetricIcon";
-import Records, { RecordsViewToggle } from "./src/Records";
+import Records from "./src/Records";
+import { useAiSleep } from "./src/useAiSleep";
 import AppVersion from "./src/AppVersion";
 import type { RecordView } from "./src/recordCalendar";
+import { useRecordExpansionDefaults } from "./src/useRecordExpansionDefaults";
+import { useBottleCapacity } from "./src/useBottleCapacity";
 import Settings from "./src/Settings";
 import PrivacySupport from "./src/PrivacySupport";
 import SupportPurchaseRoute from "./src/support/SupportPurchaseRoute";
@@ -74,28 +86,48 @@ import {
 } from "./src/family/FamilySyncStatus";
 import { useFamilyPilot } from "./src/family/useFamilyPilot";
 import { useFamilyPush } from "./src/family/useFamilyPush";
-import FamilyPushSettings from "./src/family/FamilyPushSettings";
 import { useWatchCompanion } from "./src/useWatchCompanion";
+import { useForegroundClock } from "./src/useForegroundClock";
 import { useWidgetHomeLink } from "./src/useWidgetHomeLink";
 import { summarizeToday } from "./src/todaySummary";
-import { watchBridgeAvailable } from "./src/watchBridge";
+import {
+  invalidateWatchContext,
+  suspendPhoneRecording,
+  watchBridgeAvailable,
+} from "./src/watchBridge";
 import type { WatchContext } from "./src/watchProtocol";
+import { watchTimerContextEntry } from "./src/watchTimerContext";
 import { familyErrorMessage } from "./src/family/messages";
 import { createFamilyBackup } from "./src/family/backup";
 import { conflictMessage } from "./src/family/conflictMessages";
 import SharedReminders from "./src/family/SharedReminders";
 import type { FamilyExtraRecord } from "./src/family/extras";
 import { readSelectedAvatarDataUrl } from "./src/avatar";
-import { randomUUID } from "expo-crypto";
+import {
+  CryptoDigestAlgorithm,
+  digestStringAsync,
+  randomUUID,
+} from "expo-crypto";
 import FamilyDemoScreen from "./src/family/FamilyDemoScreen";
 import { familyDemoEnabled } from "./src/family/demoConfig";
 import FeedStopButton from "./src/FeedStopButton";
 import FinishFeedDialog from "./src/FinishFeedDialog";
-import { finishFeed } from "./src/feedFinish";
+import { discardFeedEntry, finishFeed } from "./src/feedFinish";
 import { finishLiveSleep } from "./src/sleepTimer";
 import CareIcon from "./src/CareIcon";
 import PlayLearning from "./src/PlayLearning";
-import { rescheduleAutoFeedReminders } from "./src/reminders";
+import {
+  archivePersonalChild,
+  removePersonalChild,
+  rescheduleAutoFeedReminders,
+} from "./src/reminders";
+import PersonalChildrenSheet from "./src/PersonalChildrenSheet";
+import ChildProfileForm from "./src/ChildProfileForm";
+import {
+  activePersonalChild,
+  primaryChildId,
+  type PersonalChild,
+} from "./src/personalChildren";
 import { Theme, T, Card, Button, Chips, Field, row, heading } from "./src/ui";
 import {
   formatDate,
@@ -168,7 +200,7 @@ function sleepRange(start: string, end: string, now: number) {
       : `${shortDate(endDate)} ${time(end)}`;
   return `${startLabel}–${endLabel}`;
 }
-function detail(e: Entry, now: number) {
+function detail(e: Entry, now: number, metric: Metric = "all") {
   if (e.type === "feed")
     return [
       t(feedLabels[e.feedKind!]),
@@ -186,11 +218,13 @@ function detail(e: Entry, now: number) {
         });
   if (e.type === "growth")
     return [
-      e.weight !== undefined ? `${formatNumber(e.weight)} kg` : null,
-      e.length !== undefined
+      (metric === "all" || metric === "weight") && e.weight !== undefined
+        ? `${formatNumber(e.weight)} kg`
+        : null,
+      (metric === "all" || metric === "length") && e.length !== undefined
         ? t("身长 {value} cm", { value: formatNumber(e.length) })
         : null,
-      e.head !== undefined
+      (metric === "all" || metric === "head") && e.head !== undefined
         ? t("头围 {value} cm", { value: formatNumber(e.head) })
         : null,
     ]
@@ -333,6 +367,8 @@ function BabyApp({
   const systemTheme = useColorScheme();
   const [themePreference, setThemePreference] = useState<boolean | null>(null);
   const [recordView, setRecordView] = useState<RecordView>("bars");
+  const recordPreferences = useRecordExpansionDefaults();
+  const bottlePreference = useBottleCapacity();
   const [activeRecordView, setActiveRecordView] = useState<RecordView>("bars");
   const darkMode = themePreference ?? systemTheme === "dark";
   const c = selectPalette(darkMode, highContrast);
@@ -358,27 +394,145 @@ function BabyApp({
       "main" | "privacy" | "support" | "family" | "family-demo"
     >("main"),
     [now, setNow] = useState(Date.now()),
+    [refreshingToday, setRefreshingToday] = useState(false),
     [editor, setEditor] = useState<Entry | null>(null),
     [busy, setBusy] = useState(false),
     [deleting, setDeleting] = useState<Entry | null>(null);
   const stateRef = useRef<State | null>(null),
     lock = useRef(false);
   const privateDataGeneration = useRef(0);
+  const [personalChildren, setPersonalChildren] = useState<PersonalChild[]>([]);
+  const [personalChildId, setPersonalChildId] = useState(primaryChildId);
+  const [childrenOpen, setChildrenOpen] = useState(false);
+  const [childrenSettingsOpen, setChildrenSettingsOpen] = useState(false);
+  const [choosingChild, setChoosingChild] = useState(false);
+  const [childAvatarsOpen, setChildAvatarsOpen] = useState(false);
+  const [personalChildAvatars, setPersonalChildAvatars] = useState<
+    Record<string, string>
+  >({});
+  const childRef = useRef(primaryChildId);
+  const [primaryState, setPrimaryState] = useState<State | null>(null);
+  const primaryStateRef = useRef<State | null>(null);
+  function updatePrimaryState(value: State | null) {
+    primaryStateRef.current = value;
+    setPrimaryState(value);
+  }
+
   useEffect(() => {
     if (!sleepNotice) return;
     const timer = setTimeout(() => setSleepNotice(""), 5000);
     return () => clearTimeout(timer);
   }, [sleepNotice]);
-  const family = useFamilyPilot(locale);
-  const familyPush = useFamilyPush(family, () => setTab("records"));
-  useWidgetHomeLink(() => {
-    Keyboard.dismiss();
-    setTab("today");
-    setSettingsPage("main");
-    setOpenProfile(false);
-    mainScroll.current?.scrollTo({ y: 0, animated: false });
-    // Keep record-editor/finish-feed sheets and their unsaved drafts intact.
-  });
+  const family = useFamilyPilot(
+    locale,
+    tab === "settings" && settingsPage === "family",
+  );
+  // A permanently deleted original profile stays in the directory only as a
+  // compatibility placeholder; it is never listed, selected or managed.
+  const familyChildren = (family.childDirectory?.children ?? []).filter(
+    (child) => !child.deletedAt,
+  );
+  const visibleChildren = family.sharedMode
+    ? familyChildren.map((child) => ({
+        id: child.id,
+        name: child.profile.name,
+        birthDate: child.profile.birthDate,
+        sex: child.profile.sex,
+        archived: !!child.archivedAt,
+      }))
+    : personalChildren;
+  const activeChildren = visibleChildren.filter((child) => !child.archived);
+  const alternateChildren = activeChildren.filter(
+    (child) =>
+      child.id !==
+      (family.sharedMode ? family.activeChild?.id : personalChildId),
+  );
+  const personalAvatarIds = personalChildren.map(({ id }) => id).join(",");
+  useEffect(() => {
+    if (
+      family.sharedMode ||
+      (!childrenOpen &&
+        !childAvatarsOpen &&
+        !(
+          childrenSettingsOpen &&
+          tab === "settings" &&
+          settingsPage === "main"
+        )) ||
+      !personalAvatarIds
+    )
+      return;
+    let current = true;
+    void Promise.all(
+      personalAvatarIds.split(",").map(async (id) => {
+        const uri = await loadAvatarUri(id).catch(() => null);
+        return uri ? [[id, uri] as const] : [];
+      }),
+    ).then((photos) => {
+      if (current) setPersonalChildAvatars(Object.fromEntries(photos.flat()));
+    });
+    return () => {
+      current = false;
+    };
+  }, [
+    family.sharedMode,
+    childrenOpen,
+    childAvatarsOpen,
+    childrenSettingsOpen,
+    tab,
+    settingsPage,
+    personalAvatarIds,
+  ]);
+  useEffect(() => {
+    setChildAvatarsOpen(false);
+  }, [
+    tab,
+    personalChildId,
+    family.activeChild?.id,
+    family.sharedMode,
+    alternateChildren.length,
+  ]);
+  const childAvatars = family.sharedMode
+    ? family.childAvatars
+    : personalChildAvatars;
+  const showChildAvatarArc =
+    Platform.OS !== "web" &&
+    !largeType &&
+    width >= 350 &&
+    alternateChildren.length <= 3;
+  const childAvatarArcOpen = childAvatarsOpen && showChildAvatarArc;
+  const childAvatarArcHasLowerRow =
+    childAvatarArcOpen && alternateChildren.length > 1;
+  const childAvatarLowerRow =
+    alternateChildren.length === 3
+      ? { top: 80, totalsSpacing: 34 }
+      : { top: 70, totalsSpacing: 24 };
+  const childAvatarOffsets =
+    alternateChildren.length === 3 ? [80, 91, 7] : [80, 46];
+  function showChildChooser() {
+    setChoosingChild(true);
+    setChildrenOpen(true);
+  }
+  const todayRefreshInFlight = useRef(false);
+  async function refreshToday() {
+    if (todayRefreshInFlight.current) return;
+    todayRefreshInFlight.current = true;
+    setRefreshingToday(true);
+    setNow(Date.now());
+    try {
+      await family.refreshSleepFeed();
+    } catch {
+      // The sync controller owns failure feedback and preserves cached records.
+    } finally {
+      todayRefreshInFlight.current = false;
+      setRefreshingToday(false);
+      setNow(Date.now());
+    }
+  }
+  useFamilyPush(family);
+  const [widgetRequested, setWidgetRequested] = useState(false);
+  const phoneSelectionPending = useRef(false);
+  const [phoneSelectionVersion, setPhoneSelectionVersion] = useState(0);
+  useWidgetHomeLink(() => setWidgetRequested(true));
   const sharingRef = useRef(family.sharedMode || family.booting);
   sharingRef.current = family.sharedMode || family.booting;
   setPersonalStorageBlocked(family.booting || family.sharedMode);
@@ -392,11 +546,41 @@ function BabyApp({
       : null
     : privateAvatarUri;
   stateRef.current = state;
-  const familyContext = family.fullSnapshot
+  const baseFamilyContext = family.fullSnapshot
     ? `${family.user?.id}|${family.fullSnapshot.family.id}|${family.fullSnapshot.family.membershipId}|${family.fullSnapshot.historyId}`
     : family.sharedMode
       ? "family-unavailable"
-      : "private";
+      : personalChildId === primaryChildId
+        ? "private"
+        : `private:${personalChildId}`;
+  const familyContext = family.activeChild
+    ? `${baseFamilyContext}|${family.activeChild.id}|${family.activeChild.epoch}`
+    : baseFamilyContext;
+  const aiProfileContext =
+    family.activeChild?.isPrimary &&
+    family.activeChild.epoch === family.activeChild.id
+      ? baseFamilyContext
+      : familyContext;
+  // Keep automatic AI updates alive across tabs; authorization and consent are
+  // still checked by the hook for every account/baby/data revision.
+  const aiSleep = useAiSleep({
+    entries: state?.entries ?? [],
+    birthDate: state?.profile.birthDate ?? "",
+    now,
+    profileKey: JSON.stringify([
+      aiProfileContext,
+      state?.profile.name,
+      state?.profile.birthDate,
+      privateDataGeneration.current,
+    ]),
+    access: state && !family.booting ? family.aiSleepAccess : null,
+    reconnecting: state ? family.aiSleepReconnecting : null,
+    onReconnect: family.refresh,
+    onSignIn: () => {
+      setSettingsPage("family");
+      setTab("settings");
+    },
+  });
   const activeFamilyContext = useRef(familyContext);
   activeFamilyContext.current = familyContext;
   const extrasAvailable = family.fullSnapshot?.extrasSchemaVersion === 1;
@@ -414,7 +598,7 @@ function BabyApp({
     );
   const canToggleCheckin = (id: string) =>
     !!extrasAvailable &&
-    checkinsFor(id).every((r) => family.canEditRecord("extra", r.record.id));
+    checkinsFor(id).every((r) => family.canDeleteRecord("extra", r.record.id));
   async function saveExtra(record: FamilyExtraRecord, baseVersion?: string) {
     if (activeFamilyContext.current !== familyContext)
       throw new Error("membership_changed");
@@ -588,7 +772,7 @@ function BabyApp({
     setEditor(entry);
   }
   function beginDelete(entry: Entry) {
-    if (family.sharedMode && !family.canEditRecord("entry", entry.id)) return;
+    if (family.sharedMode && !family.canDeleteRecord("entry", entry.id)) return;
     deleteVersion.current = versionFor(entry.id);
     setDeleting(entry);
   }
@@ -605,6 +789,11 @@ function BabyApp({
   useEffect(() => {
     if (family.activationSerial) {
       privateDataGeneration.current++;
+      childRef.current = primaryChildId;
+      setPersonalChildId(primaryChildId);
+      setPersonalChildren([]);
+      setChildrenOpen(false);
+      updatePrimaryState(initialState);
       setState(initialState);
       setAvatarUri(null);
       setRescue(null);
@@ -624,7 +813,33 @@ function BabyApp({
     entry: Entry;
     stoppedAt: string;
     baseVersion?: string;
+    context: string;
   } | null>(null);
+  useEffect(() => {
+    if (!widgetRequested) return;
+    if (
+      family.booting ||
+      (family.sharedMode ? !family.ready : personalChildren.length === 0)
+    )
+      return;
+    setWidgetRequested(false);
+    if (editor || deleting || finishingFeed || childrenOpen) return;
+    Keyboard.dismiss();
+    setTab("today");
+    setSettingsPage("main");
+    setOpenProfile(false);
+    mainScroll.current?.scrollTo({ y: 0, animated: false });
+  }, [
+    widgetRequested,
+    family.booting,
+    family.sharedMode,
+    family.ready,
+    personalChildren,
+    editor,
+    deleting,
+    finishingFeed,
+    childrenOpen,
+  ]);
   const routeKey = tab === "settings" ? `settings/${settingsPage}` : tab;
   const routeTitle = t(
     tab === "settings" && settingsPage !== "main"
@@ -642,6 +857,7 @@ function BabyApp({
   );
   function showProfile() {
     setOpenProfile(true);
+    setChildrenSettingsOpen(true);
     setSettingsPage("main");
     setMessage("");
     setTab("settings");
@@ -651,25 +867,55 @@ function BabyApp({
     await onLanguageChange(next);
     if (stateRef.current && !family.sharedMode) {
       try {
-        await rescheduleAutoFeedReminders(stateRef.current.entries);
+        await rescheduleAutoFeedReminders(
+          stateRef.current.entries,
+          undefined,
+          undefined,
+          undefined,
+          childRef.current,
+        );
       } catch {
         // The language preference should still save if notification refresh fails.
       }
     }
   }
-  async function init() {
+  async function init(persistSelection = false) {
     const generation = privateDataGeneration.current;
     try {
-      const [s, preference, savedAvatarUri, savedRecordView] =
+      const [children, savedId, preference, savedRecordView] =
         await Promise.all([
-          loadState(),
+          listPersonalChildren(),
+          loadSelectedPersonalChild(),
           loadTheme(),
-          loadAvatarUri(),
           loadRecordView(),
         ]);
       if (generation !== privateDataGeneration.current) return;
-      if (!sharingRef.current) stateRef.current = s;
-      setState(s);
+      const childId = activePersonalChild(children, savedId)?.id;
+      const originalAvailable = children.some(
+        (child) => child.id === primaryChildId && !child.archived,
+      );
+      const [selected, original, savedAvatarUri] = await Promise.all([
+        childId ? loadState(childId) : null,
+        childId !== primaryChildId && originalAvailable
+          ? loadState().catch(() => null)
+          : null,
+        childId ? loadAvatarUri(childId) : null,
+      ]);
+      if (generation !== privateDataGeneration.current) return;
+      if (
+        persistSelection &&
+        childId &&
+        childId !== savedId &&
+        !sharingRef.current
+      )
+        await selectPersonalChild(childId);
+      if (generation !== privateDataGeneration.current) return;
+      childRef.current = childId ?? primaryChildId;
+      setPersonalChildId(childRef.current);
+      updatePrimaryState(childId === primaryChildId ? selected : original);
+      setPersonalChildren(children);
+      if (!sharingRef.current) stateRef.current = selected;
+      setState(selected);
       setAvatarUri(savedAvatarUri);
       setFatal("");
       setThemePreference(preference);
@@ -679,19 +925,101 @@ function BabyApp({
       setFatal(
         `${t("无法读取本地数据，原数据没有被覆盖。")} ${(e as Error).message}`,
       );
+      if (persistSelection) throw e;
     }
+  }
+  async function withChildChange(task: () => Promise<void>) {
+    if (
+      sharingRef.current ||
+      family.busy ||
+      aiSleep.consentBusy ||
+      lock.current ||
+      busy ||
+      editor ||
+      deleting ||
+      finishingFeed
+    )
+      throw new Error("action_busy");
+    lock.current = true;
+    setBusy(true);
+    try {
+      await task();
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  async function switchPersonalChild(childId: string) {
+    if (childRef.current === childId && stateRef.current) return;
+    await withChildChange(async () => {
+      const generation = privateDataGeneration.current;
+      const [next, photo] = await Promise.all([
+        loadState(childId),
+        loadAvatarUri(childId),
+      ]);
+      await selectPersonalChild(childId);
+      if (sharingRef.current || privateDataGeneration.current !== generation)
+        return;
+      childRef.current = childId;
+      stateRef.current = next;
+      if (childId === primaryChildId) updatePrimaryState(next);
+      setPersonalChildId(childId);
+      setState(next);
+      setAvatarUri(photo);
+      setNow(Date.now());
+      mainScroll.current?.scrollTo({ y: 0, animated: false });
+    });
+  }
+  async function selectAppChild(childId: string) {
+    if (phoneSelectionPending.current) throw new Error("action_busy");
+    phoneSelectionPending.current = true;
+    try {
+      await suspendPhoneRecording();
+      if (family.sharedMode) await family.selectFamilyChild(childId);
+      else await switchPersonalChild(childId);
+    } finally {
+      phoneSelectionPending.current = false;
+      setPhoneSelectionVersion((value) => value + 1);
+    }
+  }
+  async function openChildren() {
+    if (family.sharedMode) {
+      if (
+        busy ||
+        family.busy ||
+        aiSleep.consentBusy ||
+        lock.current ||
+        editor ||
+        deleting ||
+        finishingFeed
+      )
+        throw new Error("action_busy");
+      await family.openChildDirectory();
+      setChoosingChild(false);
+      setChildrenOpen(true);
+      return;
+    }
+    await withChildChange(async () => {
+      const children = await listPersonalChildren();
+      if (sharingRef.current) return;
+      setPersonalChildren(children);
+      setChoosingChild(false);
+      setChildrenOpen(true);
+    });
   }
   useEffect(() => {
     void init();
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    const sub = AppState.addEventListener("change", (s) => {
-      if (s === "active") setNow(Date.now());
-    });
-    return () => {
-      clearInterval(timer);
-      sub.remove();
-    };
   }, []);
+  useForegroundClock(
+    setNow,
+    tab === "today" &&
+      !editor &&
+      !deleting &&
+      !finishingFeed &&
+      !!state?.entries.some(
+        (entry) => entry.type === "feed" && entry.feedRunning,
+      ),
+  );
   const personalStateLoaded = offlineState !== null;
   useEffect(() => {
     if (!personalStateLoaded || family.booting || family.sharedMode) return;
@@ -705,6 +1033,7 @@ function BabyApp({
         active &&
         personalGeneration === privateDataGeneration.current &&
         !sharingRef.current,
+      personalChildId,
     ).catch(() => {
       // Loading personal records and changing language must still succeed if
       // native notification reconciliation is temporarily unavailable.
@@ -718,6 +1047,7 @@ function BabyApp({
     formattingLocale,
     locale,
     personalStateLoaded,
+    personalChildId,
   ]);
   useEffect(() => setAvatarFailed(false), [avatarUri]);
   async function commit(
@@ -742,6 +1072,8 @@ function BabyApp({
       );
       return;
     }
+    if (sharingRef.current || childRef.current !== personalChildId)
+      throw new Error("membership_changed");
     if (lock.current) throw new Error("正在保存，请稍后再试");
     lock.current = true;
     setBusy(true);
@@ -755,14 +1087,37 @@ function BabyApp({
         stateRef.current = checked;
         setState(checked);
       }
-      await saveState(checked, recovery);
+      await saveState(checked, recovery, personalChildId);
+      if (
+        personalChildId === primaryChildId &&
+        generation === privateDataGeneration.current
+      )
+        updatePrimaryState(checked);
       if (generation !== privateDataGeneration.current || sharingRef.current)
         return;
       stateRef.current = checked;
       setState(checked);
+      setPersonalChildren((children) =>
+        children.map((child) =>
+          child.id === personalChildId
+            ? {
+                ...child,
+                name: checked.profile.name,
+                birthDate: checked.profile.birthDate,
+                sex: checked.profile.sex,
+              }
+            : child,
+        ),
+      );
       try {
         if (sharingRef.current) return;
-        await rescheduleAutoFeedReminders(checked.entries);
+        await rescheduleAutoFeedReminders(
+          checked.entries,
+          undefined,
+          undefined,
+          undefined,
+          personalChildId,
+        );
       } catch {
         // Saving a record must not fail just because a previously configured notification cannot refresh.
       }
@@ -787,6 +1142,8 @@ function BabyApp({
     explicitVersion?: string,
     optimistic = false,
   ) {
+    if (activeFamilyContext.current !== familyContext)
+      throw new Error("membership_changed");
     const current = stateRef.current!;
     if (
       current.profile.birthDate &&
@@ -827,13 +1184,6 @@ function BabyApp({
       return;
     }
     const finished = finishLiveSleep(active, stoppedAt);
-    const sharedRecord = family.fullSnapshot?.entries.find(
-      (record) => record.entry.id === active.id,
-    );
-    const completedByDifferentMember =
-      family.sharedMode &&
-      !!sharedRecord &&
-      sharedRecord.recordedBy !== family.user?.id;
     if (family.sharedMode) await family.finishSleep(active.id, stoppedAt);
     else {
       const current = stateRef.current!;
@@ -852,15 +1202,19 @@ function BabyApp({
     }
     if (activeFamilyContext.current !== context) return;
     setMessage("");
-    if (!finished && !completedByDifferentMember)
+    if (!finished && !family.sharedMode)
       setSleepNotice(
         "本次睡眠不足 1 分钟，已按误触取消，不计入记录。如需保留，请补录睡眠。",
       );
   }
+  const privateCompanionRevision = useMemo(
+    () => [state, primaryState],
+    [state, primaryState],
+  );
   useWatchCompanion({
     recordsRevision: family.sharedMode
       ? family.companionRevision
-      : state?.entries,
+      : privateCompanionRevision,
     changeToken: JSON.stringify([
       family.booting,
       family.busy,
@@ -873,27 +1227,42 @@ function BabyApp({
       locale,
       formattingLocale,
       localDay(new Date(now)),
-      state?.profile,
-      state?.entries.filter(
+      (family.sharedMode ? state : primaryState)?.profile,
+      (family.sharedMode ? state : primaryState)?.entries.filter(
         (entry) => entry.feedRunning || (entry.type === "sleep" && !entry.end),
       ),
-      state?.entries.length,
+      (family.sharedMode ? state : primaryState)?.entries.length,
       family.watchReceipts,
+      familyContext,
+      phoneSelectionVersion,
     ]),
     context: async () => {
-      if (!watchBridgeAvailable || family.booting) return null;
+      if (
+        !watchBridgeAvailable ||
+        family.booting ||
+        phoneSelectionPending.current
+      )
+        return null;
       const shared = sharingRef.current;
       const familyState = family.getWatchState();
-      const recordingEnabled =
-        !shared || familyState.snapshot?.watchRecordingEnabled === true;
+      const phoneState = shared ? family.getPhoneCompanionState() : null;
+      const activePrivateId = childRef.current;
+      const widgetState = shared ? phoneState?.readableState : stateRef.current;
+      const recordingEnabled = shared
+        ? familyState.snapshot?.watchRecordingEnabled === true
+        : !!primaryStateRef.current;
       const current = familyState.admissionBlocked
         ? null
         : shared
           ? familyState.readableState
-          : stateRef.current;
+          : primaryStateRef.current;
       const workspaceKey = shared
         ? familyState.workspaceKey
-        : await loadWatchWorkspace();
+        : primaryStateRef.current
+          ? await loadWatchWorkspace()
+          : personalChildren.length > 0
+            ? "personal:unavailable"
+            : null;
       // Unknown identity is a recovery state, never permission to publish the
       // private workspace or another account's cached records.
       if (!workspaceKey) return null;
@@ -902,47 +1271,53 @@ function BabyApp({
       const tomorrow = new Date(today);
       tomorrow.setDate(tomorrow.getDate() + 1);
       const totals = summarize(current?.entries ?? [], today, tomorrow);
-      const widgetState = familyState.admissionBlocked
-        ? null
-        : shared
-          ? familyState.readableState
-          : stateRef.current;
+      const expiresAt = shared
+        ? familyState.expiresAt
+        : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const phoneKey = shared
+        ? phoneState?.workspaceKey
+        : widgetState
+          ? activePrivateId === primaryChildId
+            ? workspaceKey
+            : await loadWatchWorkspace(activePrivateId)
+          : null;
+      const widgetNow = new Date();
       const widgetTotals = widgetState
-        ? summarizeToday(widgetState.entries, new Date())
+        ? summarizeToday(widgetState.entries, widgetNow)
         : undefined;
+      const sleepTiming = widgetState
+        ? widgetSleepTiming(widgetState.entries, widgetNow.getTime())
+        : {};
       const context: WatchContext = {
         schemaVersion: 1,
         workspaceKey,
         mode: shared ? "family" : "personal",
         status: current ? "ready" : "unavailable",
-        expiresAt: shared
-          ? familyState.expiresAt
-          : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        expiresAt,
         language: isChineseLocale(locale) ? "zh" : "en",
         locale,
         formattingLocale,
         recordingEnabled,
+        feedDiscardEnabled: true,
         profile: current
           ? { name: current.profile.name, birthDate: current.profile.birthDate }
           : { name: "", birthDate: "" },
-        entries: (current?.entries ?? [])
-          .filter(
-            (entry) =>
-              entry.feedRunning || (entry.type === "sleep" && !entry.end),
-          )
-          .map((entry) => {
-            const server = familyState.snapshot?.entries.find(
-              (record) => record.entry.id === entry.id,
-            );
-            const pending = familyState.pending.find(
-              (record) =>
-                record.operation.recordId === entry.id &&
-                record.status !== "failed",
-            );
-            return {
-              ...entry,
-              note: "",
-              canControl:
+        entries: await Promise.all(
+          (current?.entries ?? [])
+            .filter(
+              (entry) =>
+                entry.feedRunning || (entry.type === "sleep" && !entry.end),
+            )
+            .map(async (entry) => {
+              const server = familyState.snapshot?.entries.find(
+                (record) => record.entry.id === entry.id,
+              );
+              const pending = familyState.pending.find(
+                (record) =>
+                  record.operation.recordId === entry.id &&
+                  record.status !== "failed",
+              );
+              const canControl =
                 recordingEnabled &&
                 (!shared ||
                   (!pending &&
@@ -955,15 +1330,25 @@ function BabyApp({
                     familyState.receipts.some(
                       (receipt) =>
                         receipt.commandId === pending.operation.operationId,
-                    ))),
-              ...(shared && server && !pending
-                ? { version: server.version }
-                : {}),
-              ...(shared && pending
-                ? { pendingOperationId: pending.operation.operationId }
-                : {}),
-            };
-          }),
+                    )));
+              return watchTimerContextEntry(
+                entry,
+                {
+                  mode: shared ? "family" : "personal",
+                  canControl,
+                  canDiscard: !shared || family.canDiscardPrimaryFeed(entry.id),
+                  ...(shared && server && !pending
+                    ? { version: server.version }
+                    : {}),
+                  ...(shared && pending
+                    ? { pendingOperationId: pending.operation.operationId }
+                    : {}),
+                },
+                (source) =>
+                  digestStringAsync(CryptoDigestAlgorithm.SHA256, source),
+              );
+            }),
+        ),
         totals: {
           feedMl: totals.feedMl,
           feedCount: totals.feedCount,
@@ -972,11 +1357,76 @@ function BabyApp({
         },
         totalsDate: localDay(today),
         sleepRanges: watchSleepRanges(current?.entries ?? [], today, tomorrow),
-        widgetTotals: widgetTotals && {
-          feedMl: widgetTotals.feedMl,
-          diaperCount: widgetTotals.diaperCount,
-          sleepMinutes: widgetTotals.sleepMinutes,
-        },
+        phone:
+          phoneKey && widgetState && widgetTotals
+            ? {
+                workspaceKey: phoneKey,
+                status: "ready",
+                expiresAt,
+                language: isChineseLocale(locale) ? "zh" : "en",
+                locale,
+                formattingLocale,
+                recordingEnabled: shared
+                  ? phoneState?.recordingEnabled === true
+                  : true,
+                entries: widgetState.entries
+                  .filter((entry) => entry.type === "sleep" && !entry.end)
+                  .map((entry) => {
+                    const server = phoneState?.snapshot?.entries.find(
+                      (item) => item.entry.id === entry.id,
+                    );
+                    const pending = phoneState?.pending.find(
+                      (item) =>
+                        item.operation.recordId === entry.id &&
+                        item.status !== "failed",
+                    );
+                    return {
+                      id: entry.id,
+                      type: "sleep",
+                      start: entry.start,
+                      note: "",
+                      canControl:
+                        !shared ||
+                        (phoneState?.recordingEnabled === true &&
+                          (pending
+                            ? phoneState.receipts.some(
+                                (receipt) =>
+                                  receipt.commandId ===
+                                  pending.operation.operationId,
+                              )
+                            : !!server &&
+                              (phoneState.snapshot?.family.role === "owner" ||
+                                server.recordedBy === family.user?.id ||
+                                phoneState.snapshot
+                                  ?.crossMemberTimerCompletionEnabled ===
+                                  true))),
+                      ...(pending
+                        ? { pendingOperationId: pending.operation.operationId }
+                        : server
+                          ? { version: server.version }
+                          : {}),
+                    };
+                  }),
+                totalsDate: localDay(today),
+                widgetTotals: {
+                  feedMl: widgetTotals.feedMl,
+                  diaperCount: widgetTotals.diaperCount,
+                  sleepMinutes: widgetTotals.sleepMinutes,
+                },
+                widgetLastFeedAt: widgetLastFeedAt(widgetState.entries),
+                ...sleepTiming,
+                ...(sleepTiming.widgetSleepStartedAt
+                  ? {
+                      widgetSleepTotalAnchor: new Date(
+                        Math.round(
+                          widgetNow.getTime() -
+                            widgetTotals.sleepMinutes * 60_000,
+                        ),
+                      ).toISOString(),
+                    }
+                  : {}),
+              }
+            : null,
       };
       return context;
     },
@@ -991,18 +1441,26 @@ function BabyApp({
           !sharingRef.current &&
           generation === privateDataGeneration.current
         ) {
-          stateRef.current = result.state;
-          setState(result.state);
-          void rescheduleAutoFeedReminders(result.state.entries).catch(
-            () => {},
-          );
+          if (result.childId === primaryChildId)
+            updatePrimaryState(result.state);
+          if (childRef.current === result.childId) {
+            stateRef.current = result.state;
+            setState(result.state);
+          }
+          void rescheduleAutoFeedReminders(
+            result.state.entries,
+            undefined,
+            undefined,
+            undefined,
+            result.childId,
+          ).catch(() => {});
         }
         return result.receipt;
       } finally {
         lock.current = false;
       }
     },
-    receipts: () => family.getWatchState().receipts,
+    receipts: () => family.getCompanionReceipts(),
   });
   async function updateAvatar(uri: string | null) {
     if (family.sharedMode) {
@@ -1013,8 +1471,14 @@ function BabyApp({
       );
       return;
     }
-    await saveAvatarUri(uri);
-    setAvatarUri(uri);
+    if (activeFamilyContext.current !== familyContext || sharingRef.current)
+      throw new Error("membership_changed");
+    await saveAvatarUri(uri, personalChildId);
+    if (
+      activeFamilyContext.current === familyContext &&
+      childRef.current === personalChildId
+    )
+      setAvatarUri(uri);
   }
   async function act(fn: () => Promise<void>) {
     try {
@@ -1027,6 +1491,225 @@ function BabyApp({
       );
     }
   }
+  const selectedChildId = family.sharedMode
+    ? (family.activeChild?.id ?? family.fullSnapshot?.family.id ?? "")
+    : personalChildId;
+  const manageChildrenProps = {
+    selectedId: selectedChildId,
+    shared: family.sharedMode,
+    avatars: {
+      ...childAvatars,
+      ...(avatarUri ? { [selectedChildId]: avatarUri } : {}),
+    },
+    onRetryManagement:
+      family.sharedMode && family.childManagementPending
+        ? family.retryChildManagement
+        : undefined,
+    canAdd: !family.sharedMode || family.childDirectory?.canAddChild === true,
+    canArchive: family.sharedMode
+      ? (child: PersonalChild) =>
+          family.childDirectory?.role === "owner" &&
+          (child.id !== family.childDirectory.familyId ||
+            family.childDirectory.canArchivePrimary === true)
+      : undefined,
+    // Only the family admin can permanently remove a shared child, and only
+    // when the service advertises it. A private child is always removable.
+    canDelete: family.sharedMode
+      ? () =>
+          family.childDirectory?.role === "owner" &&
+          family.childDirectory.canDeleteChild === true
+      : undefined,
+    deleteScope: family.sharedMode ? ("family" as const) : ("device" as const),
+    onSelect: selectAppChild,
+    onAdd: family.sharedMode
+      ? family.addFamilyChild
+      : (profile: State["profile"]) =>
+          withChildChange(async () => {
+            const id = await createPersonalChild(profile);
+            if (!stateRef.current) {
+              await init(true);
+              return;
+            }
+            setPersonalChildren((children) => [
+              ...children,
+              { id, ...profile, archived: false },
+            ]);
+          }),
+    onArchive: family.sharedMode
+      ? family.archiveFamilyChild
+      : (id: string, archived: boolean) =>
+          withChildChange(async () => {
+            if (archived) {
+              await archivePersonalChild(id);
+              if (id === primaryChildId) {
+                updatePrimaryState(null);
+                await invalidateWatchContext().catch(() => {});
+              }
+            } else await setPersonalChildArchived(id, false);
+            try {
+              await init(true);
+            } catch (error) {
+              if (archived && id === childRef.current) {
+                stateRef.current = null;
+                setState(null);
+              }
+              throw error;
+            }
+          }),
+    onDelete: family.sharedMode
+      ? family.deleteFamilyChild
+      : (id: string) =>
+          withChildChange(async () => {
+            const deletingCurrentChild = id === childRef.current;
+            if (deletingCurrentChild) await suspendPhoneRecording();
+            await removePersonalChild(id);
+            setPersonalChildAvatars((photos) => {
+              const next = { ...photos };
+              delete next[id];
+              return next;
+            });
+            if (deletingCurrentChild) {
+              stateRef.current = null;
+              setState(null);
+              setAvatarUri(null);
+              updatePrimaryState(null);
+              await invalidateWatchContext().catch(() => {});
+            }
+            await init(true);
+          }),
+  };
+
+  function renderChildProfile(child: PersonalChild, disabled: boolean) {
+    const scoped = familyChildren.find(({ id }) => id === child.id);
+    const profileVersion =
+      scoped?.profileVersion ?? family.fullSnapshot?.family.profileVersion;
+    const sharedOwner =
+      (family.childDirectory?.role ?? family.fullSnapshot?.family.role) ===
+      "owner";
+    return (
+      <ChildProfileForm
+        key={scoped?.epoch ?? child.id}
+        profile={{
+          name: child.name,
+          birthDate: child.birthDate,
+          sex: child.sex,
+        }}
+        profileVersion={profileVersion}
+        avatarUri={manageChildrenProps.avatars[child.id] ?? null}
+        sharedMode={family.sharedMode}
+        sharedOwner={sharedOwner}
+        sharedAvatarEditable={
+          scoped
+            ? sharedOwner && !!extrasAvailable
+            : !!extrasAvailable && family.canEditRecord("extra", "avatar")
+        }
+        disabled={disabled || busy || family.busy}
+        onSaveProfile={async (profile, baseVersion) => {
+          if (activeFamilyContext.current !== familyContext)
+            throw new Error("membership_changed");
+          if (family.sharedMode) {
+            if (!baseVersion) throw new Error("refresh_required");
+            try {
+              if (scoped)
+                await family.saveChildProfile(scoped, profile, baseVersion);
+              else await family.saveFullProfile(profile, baseVersion);
+            } catch (cause) {
+              throw new Error(
+                familyErrorMessage(
+                  locale,
+                  cause instanceof Error ? cause.message : "request_failed",
+                ),
+              );
+            }
+            return;
+          }
+          await withChildChange(async () => {
+            if (sharingRef.current) throw new Error("membership_changed");
+            const generation = privateDataGeneration.current;
+            const next = { ...(await loadState(child.id)), profile };
+            if (
+              sharingRef.current ||
+              generation !== privateDataGeneration.current
+            )
+              throw new Error("membership_changed");
+            await saveState(next, false, child.id);
+            if (
+              sharingRef.current ||
+              generation !== privateDataGeneration.current
+            )
+              return;
+            if (child.id === primaryChildId) updatePrimaryState(next);
+            if (childRef.current === child.id) {
+              stateRef.current = next;
+              setState(next);
+            }
+            setPersonalChildren((children) =>
+              children.map((item) =>
+                item.id === child.id ? { ...item, ...profile } : item,
+              ),
+            );
+          });
+        }}
+        onAvatarChange={async (uri) => {
+          if (activeFamilyContext.current !== familyContext)
+            throw new Error("membership_changed");
+          if (family.sharedMode) {
+            if (!scoped) return updateAvatar(uri);
+            const dataUrl = uri ? await readSelectedAvatarDataUrl(uri) : null;
+            if (activeFamilyContext.current !== familyContext)
+              throw new Error("membership_changed");
+            try {
+              await family.saveChildAvatar(scoped, dataUrl);
+            } catch (cause) {
+              throw new Error(
+                familyErrorMessage(
+                  locale,
+                  cause instanceof Error ? cause.message : "request_failed",
+                ),
+              );
+            }
+            return;
+          }
+          await withChildChange(async () => {
+            if (sharingRef.current) throw new Error("membership_changed");
+            const generation = privateDataGeneration.current;
+            await loadState(child.id);
+            if (
+              sharingRef.current ||
+              generation !== privateDataGeneration.current
+            )
+              throw new Error("membership_changed");
+            await saveAvatarUri(uri, child.id);
+            if (
+              sharingRef.current ||
+              generation !== privateDataGeneration.current
+            )
+              return;
+            if (childRef.current === child.id) setAvatarUri(uri);
+            setPersonalChildAvatars((photos) => {
+              const next = { ...photos };
+              if (uri) next[child.id] = uri;
+              else delete next[child.id];
+              return next;
+            });
+          });
+        }}
+      />
+    );
+  }
+
+  const childSheet =
+    childrenOpen && (!family.sharedMode || !!family.childDirectory) ? (
+      <PersonalChildrenSheet
+        {...manageChildrenProps}
+        childrenList={choosingChild ? activeChildren : visibleChildren}
+        choosing={choosingChild}
+        onRetryManagement={
+          choosingChild ? undefined : manageChildrenProps.onRetryManagement
+        }
+        onClose={() => setChildrenOpen(false)}
+      />
+    ) : null;
   if (family.booting || (family.sharedMode && !state))
     return (
       <Theme.Provider value={c}>
@@ -1042,9 +1725,26 @@ function BabyApp({
             {family.booting ? (
               <ActivityIndicator />
             ) : (
-              <FamilyScreen pilot={family} source={initialState} />
+              <>
+                {family.childDirectory && !family.activeChild ? (
+                  <>
+                    <T raw accessibilityRole="header" style={heading}>
+                      {text("暂无启用的孩子档案", "No active child profiles")}
+                    </T>
+                    <Button
+                      label={text("孩子管理", "Children")}
+                      onPress={() => {
+                        setChoosingChild(false);
+                        setChildrenOpen(true);
+                      }}
+                    />
+                  </>
+                ) : null}
+                <FamilyScreen pilot={family} source={initialState} />
+              </>
             )}
           </ScrollView>
+          {childSheet}
         </SafeAreaView>
       </Theme.Provider>
     );
@@ -1060,7 +1760,17 @@ function BabyApp({
             gap: 20,
           }}
         >
-          {fatal ? (
+          {activeChildren.length === 0 ? (
+            <>
+              <T raw accessibilityRole="header" style={heading}>
+                {text("暂无启用的孩子档案", "No active child profiles")}
+              </T>
+              <Button
+                label={text("孩子管理", "Children")}
+                onPress={() => void act(openChildren)}
+              />
+            </>
+          ) : fatal ? (
             <>
               <T>{fatal}</T>
               <Button label="重新读取" onPress={() => void init()} />
@@ -1079,7 +1789,7 @@ function BabyApp({
                 secondary
                 onPress={() =>
                   void act(async () => {
-                    const old = await loadRecovery();
+                    const old = await loadRecovery(personalChildId);
                     if (!old) throw new Error("没有恢复副本");
                     setRescue(old);
                   })
@@ -1122,12 +1832,17 @@ function BabyApp({
             </>
           )}
         </SafeAreaView>
+        {childSheet}
       </Theme.Provider>
     );
   const entries = [...state.entries].sort(
     (a, b) => Date.parse(b.start) - Date.parse(a.start),
   );
-  const growthEntries = entries.filter((entry) => entry.type === "growth");
+  const growthEntries = entries.filter(
+    (entry) =>
+      entry.type === "growth" &&
+      (metric === "all" || entry[metric] !== undefined),
+  );
   const recentGrowthEntries = growthEntries.slice(0, 5);
   const olderGrowthEntries = growthEntries.slice(5);
   const growthHistoryLabel = growthHistoryExpanded
@@ -1169,6 +1884,7 @@ function BabyApp({
     return (
       <View
         key={e.id}
+        testID="growth-history-row"
         style={{
           paddingVertical: 8,
           borderBottomWidth: 1,
@@ -1202,8 +1918,11 @@ function BabyApp({
             )}
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-            <T style={{ fontSize: 13, lineHeight: 19, fontWeight: "600" }}>
-              {detail(e, now)}
+            <T
+              testID="growth-history-detail"
+              style={{ fontSize: 13, lineHeight: 19, fontWeight: "600" }}
+            >
+              {detail(e, now, metric)}
             </T>
             <T style={{ fontSize: 11, lineHeight: 16, color: c.muted }}>
               {localDay(new Date(e.start))} · {time(e.start)}
@@ -1241,7 +1960,7 @@ function BabyApp({
               })} · ${formatDate(e.start)} ${formatTime(e.start)}`}
               accessibilityHint={t("打开删除确认")}
               disabled={
-                family.sharedMode && !family.canEditRecord("entry", e.id)
+                family.sharedMode && !family.canDeleteRecord("entry", e.id)
               }
               onPress={() => beginDelete(e)}
             />
@@ -1273,6 +1992,18 @@ function BabyApp({
           <ScrollView
             ref={mainScroll}
             nativeID={`screen-${tab}`}
+            alwaysBounceVertical={tab === "today" ? true : undefined}
+            refreshControl={
+              tab === "today" && Platform.OS !== "web" ? (
+                <RefreshControl
+                  refreshing={refreshingToday}
+                  onRefresh={refreshToday}
+                  tintColor={c.primary}
+                  colors={[c.primary]}
+                  progressBackgroundColor={c.card}
+                />
+              ) : undefined
+            }
             {...(Platform.OS === "web"
               ? { role: "tabpanel" as const, "aria-labelledby": `tab-${tab}` }
               : {})}
@@ -1312,13 +2043,22 @@ function BabyApp({
                   ]}
                 >
                   {tab === "today"
-                    ? t("{name}的小日子", { name: state.profile.name })
+                    ? state.profile.name.trim()
+                      ? t("{name}的小日子", { name: state.profile.name })
+                      : t("今天的小日子")
                     : pageTitles[tab]}
                 </T>
-                {tab === "records" ? (
-                  <RecordsViewToggle
-                    value={activeRecordView}
-                    onChange={setActiveRecordView}
+                {tab !== "settings" &&
+                tab !== "today" &&
+                activeChildren.length > 1 ? (
+                  <Button
+                    label={text("切换孩子 · {name}", "Switch child · {name}", {
+                      name: state.profile.name || text("宝宝", "Baby"),
+                    })}
+                    secondary
+                    disabled={busy || family.busy}
+                    style={{ maxWidth: largeType ? "100%" : "55%" }}
+                    onPress={showChildChooser}
                   />
                 ) : null}
               </View>
@@ -1433,7 +2173,12 @@ function BabyApp({
                   }}
                 >
                   <View style={row}>
-                    <View style={{ flex: 1 }}>
+                    <View
+                      style={{
+                        flex: 1,
+                        paddingRight: childAvatarArcOpen ? 80 : 0,
+                      }}
+                    >
                       <T
                         style={{
                           color: c.heroMuted,
@@ -1463,14 +2208,37 @@ function BabyApp({
                     </View>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={t("打开宝宝档案")}
-                      onPress={showProfile}
+                      accessibilityLabel={
+                        activeChildren.length > 1
+                          ? text("切换孩子 · {name}", "Switch child · {name}", {
+                              name: state.profile.name || text("宝宝", "Baby"),
+                            })
+                          : t("打开宝宝档案")
+                      }
+                      onPress={
+                        activeChildren.length > 1
+                          ? showChildAvatarArc
+                            ? () => setChildAvatarsOpen((open) => !open)
+                            : showChildChooser
+                          : showProfile
+                      }
+                      accessibilityState={
+                        activeChildren.length > 1 && showChildAvatarArc
+                          ? { expanded: childAvatarsOpen }
+                          : undefined
+                      }
+                      onAccessibilityEscape={() => setChildAvatarsOpen(false)}
                       style={{
                         width: 64,
                         height: 64,
                         borderRadius: 32,
+                        borderWidth: childAvatarArcOpen ? 2 : 0,
+                        borderColor: c.isDark ? c.controlLine : c.card,
                         backgroundColor: c.avatar,
                         alignItems: "center",
+                        alignSelf: childAvatarArcOpen
+                          ? "flex-start"
+                          : undefined,
                         justifyContent: "center",
                         overflow: "hidden",
                       }}
@@ -1481,7 +2249,11 @@ function BabyApp({
                           onError={() => setAvatarFailed(true)}
                           resizeMode="cover"
                           source={{ uri: avatarUri }}
-                          style={{ width: 64, height: 64, borderRadius: 32 }}
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            borderRadius: 32,
+                          }}
                         />
                       ) : (
                         <T
@@ -1510,6 +2282,9 @@ function BabyApp({
                     testID="today-totals"
                     style={[
                       row,
+                      childAvatarArcHasLowerRow && {
+                        marginTop: childAvatarLowerRow.totalsSpacing,
+                      },
                       largeType && {
                         flexDirection: "column",
                         alignItems: "stretch",
@@ -1550,6 +2325,107 @@ function BabyApp({
                       </View>
                     ))}
                   </View>
+                  {childAvatarArcOpen ? (
+                    <View
+                      pointerEvents="box-none"
+                      style={{
+                        position: "absolute",
+                        top: 20,
+                        right: 24,
+                        width: 168,
+                        height: 158,
+                      }}
+                    >
+                      {alternateChildren.map((child, index) => {
+                        const name = child.name.trim() || text("宝宝", "Baby");
+                        return (
+                          <Pressable
+                            key={child.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={text(
+                              "切换到{name}",
+                              "Switch to {name}",
+                              { name },
+                            )}
+                            disabled={busy || family.busy}
+                            onAccessibilityEscape={() =>
+                              setChildAvatarsOpen(false)
+                            }
+                            onPress={() =>
+                              void act(async () => {
+                                await selectAppChild(child.id);
+                                setChildAvatarsOpen(false);
+                              })
+                            }
+                            style={{
+                              position: "absolute",
+                              top: index === 0 ? 2 : childAvatarLowerRow.top,
+                              right: childAvatarOffsets[index],
+                              width: 74,
+                              alignItems: "center",
+                              zIndex: index === 0 ? 1 : 0,
+                            }}
+                          >
+                            <View
+                              style={{
+                                width: 60,
+                                height: 60,
+                                borderRadius: 30,
+                                borderWidth: 2,
+                                borderColor: c.isDark ? c.controlLine : c.card,
+                                backgroundColor: c.avatar,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                boxShadow: "0px 2px 6px rgba(0, 0, 0, 0.22)",
+                              }}
+                            >
+                              {childAvatars[child.id] ? (
+                                <Image
+                                  accessible={false}
+                                  source={{ uri: childAvatars[child.id] }}
+                                  resizeMode="cover"
+                                  style={{
+                                    width: "100%",
+                                    height: "100%",
+                                    borderRadius: 28,
+                                  }}
+                                />
+                              ) : (
+                                <T
+                                  raw
+                                  style={{
+                                    color: c.heroText,
+                                    fontSize: 20,
+                                    fontWeight: "600",
+                                  }}
+                                >
+                                  {Array.from(name)[0]}
+                                </T>
+                              )}
+                            </View>
+                            <T
+                              raw
+                              numberOfLines={1}
+                              style={{
+                                maxWidth: "100%",
+                                marginTop: -3,
+                                paddingHorizontal: 6,
+                                borderRadius: 12,
+                                backgroundColor: c.card,
+                                color: c.text,
+                                fontSize: 13,
+                                lineHeight: 18,
+                                fontWeight: "700",
+                                textAlign: "center",
+                              }}
+                            >
+                              {name}
+                            </T>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
                 </View>
                 <View style={[row, { flexWrap: "wrap" }]}>
                   <T style={heading}>照顾此刻</T>
@@ -1615,6 +2491,7 @@ function BabyApp({
                             onPress={() =>
                               setFinishingFeed({
                                 entry: activeFeed,
+                                context: familyContext,
                                 baseVersion: versionFor(activeFeed.id),
                                 stoppedAt: new Date(
                                   Math.max(
@@ -1646,7 +2523,10 @@ function BabyApp({
                             onPress={() => {
                               if (type === "sleep")
                                 void act(() => toggleSleep(active));
-                              else beginEditor(newEntry(type));
+                              else
+                                beginEditor(
+                                  newEntry(type, bottlePreference.capacity),
+                                );
                             }}
                           />
                         )}
@@ -1771,16 +2651,50 @@ function BabyApp({
                 })}
               </>
             ) : null}
-            {tab === "records" ? (
+            {tab === "records" &&
+            recordPreferences.ready &&
+            recordPreferences.error ? (
+              <T accessibilityRole="alert" style={{ color: c.danger }}>
+                无法保存视图设置，请重试。
+              </T>
+            ) : null}
+            {tab === "records" &&
+            (!recordPreferences.ready || recordPreferences.saving) ? (
+              <Card>
+                {recordPreferences.error && !recordPreferences.saving ? (
+                  <>
+                    <T accessibilityRole="alert">
+                      无法读取记录视图设置，请重试。
+                    </T>
+                    <Button
+                      label="重新读取"
+                      onPress={() => void recordPreferences.reload()}
+                    />
+                  </>
+                ) : (
+                  <ActivityIndicator color={c.primary} />
+                )}
+              </Card>
+            ) : tab === "records" ? (
               <Records
                 key={familyContext}
+                aiSleep={aiSleep}
+                birthDate={state.profile.birthDate}
+                onOpenProfile={showProfile}
                 authorLabel={family.sharedMode ? authorLabel : undefined}
                 canEdit={
                   family.sharedMode
                     ? (id) => family.canEditRecord("entry", id)
                     : undefined
                 }
+                canDelete={
+                  family.sharedMode
+                    ? (id) => family.canDeleteRecord("entry", id)
+                    : undefined
+                }
                 view={activeRecordView}
+                onViewChange={setActiveRecordView}
+                expansionDefaults={recordPreferences.defaults}
                 entries={entries}
                 now={now}
                 onEdit={beginEditor}
@@ -1946,6 +2860,7 @@ function BabyApp({
             {tab === "play" ? (
               <PlayLearning
                 key={familyContext}
+                personalChildId={personalChildId}
                 sharedMode={family.sharedMode}
                 sharedPlay={
                   extrasAvailable
@@ -2005,6 +2920,9 @@ function BabyApp({
                 canEditCare={(id) =>
                   !family.sharedMode || family.canEditRecord("care", id)
                 }
+                canDeleteCare={(id) =>
+                  !family.sharedMode || family.canDeleteRecord("care", id)
+                }
                 birthDate={state.profile.birthDate}
                 now={now}
                 careRecords={state.careRecords ?? []}
@@ -2046,7 +2964,12 @@ function BabyApp({
             ) : null}
             {tab === "settings" ? (
               settingsPage === "privacy" ? (
-                <PrivacySupport onBack={() => setSettingsPage("main")} />
+                <PrivacySupport
+                  onBack={() => {
+                    setSettingsPage("main");
+                    mainScroll.current?.scrollTo({ y: 0, animated: false });
+                  }}
+                />
               ) : settingsPage === "support" ? (
                 <SupportPurchaseRoute
                   onBack={() => {
@@ -2074,11 +2997,6 @@ function BabyApp({
               ) : (
                 <Settings
                   key={familyContext}
-                  familyPushPanel={
-                    family.fullSnapshot && Platform.OS !== "web" ? (
-                      <FamilyPushSettings controller={familyPush} />
-                    ) : undefined
-                  }
                   sharedMode={family.sharedMode}
                   onExportFamilyBackup={
                     family.fullSnapshot
@@ -2110,24 +3028,22 @@ function BabyApp({
                         }
                       : undefined
                   }
-                  sharedOwner={family.fullSnapshot?.family.role === "owner"}
-                  sharedAvatarEditable={
-                    !!extrasAvailable && family.canEditRecord("extra", "avatar")
-                  }
                   sharedReminders={
-                    extrasAvailable ? (
+                    extrasAvailable && family.fullSnapshot ? (
                       <SharedReminders
+                        key={familyContext}
                         records={family.sharedExtras}
+                        multipleChildren={activeChildren.length > 1}
                         enabled={family.notificationsEnabled}
                         notificationError={family.notificationError}
                         canEdit={(id) => family.canEditRecord("extra", id)}
+                        canDelete={(id) => family.canDeleteRecord("extra", id)}
                         onSave={saveExtra}
                         onDelete={deleteExtra}
                         onEnable={family.setNotificationsEnabled}
                       />
                     ) : undefined
                   }
-                  profileVersion={family.fullSnapshot?.family.profileVersion}
                   familyUiPreview={familyDemoEnabled}
                   accountPanel={
                     <FamilyScreenView
@@ -2145,6 +3061,39 @@ function BabyApp({
                     />
                   }
                   initialProfileExpanded={openProfile}
+                  personalChildId={personalChildId}
+                  multiplePersonalChildren={
+                    !family.sharedMode && personalChildren.length > 1
+                  }
+                  onChildrenExpanded={(expanded) => {
+                    setChildrenSettingsOpen(expanded);
+                    if (
+                      expanded &&
+                      family.sharedMode &&
+                      !family.childDirectory &&
+                      family.fullSnapshot?.childDirectorySchemaVersion === 1
+                    )
+                      void act(family.openChildDirectory);
+                  }}
+                  childManagement={
+                    <PersonalChildrenSheet
+                      {...manageChildrenProps}
+                      inline
+                      initialOpenId={openProfile ? selectedChildId : undefined}
+                      childrenList={
+                        visibleChildren.length
+                          ? visibleChildren
+                          : [
+                              {
+                                id: selectedChildId,
+                                ...state.profile,
+                                archived: false,
+                              },
+                            ]
+                      }
+                      renderProfile={renderChildProfile}
+                    />
+                  }
                   state={state}
                   avatarUri={avatarUri}
                   onAvatarChange={updateAvatar}
@@ -2152,7 +3101,27 @@ function BabyApp({
                     await commit(next, recovery, baseVersion);
                   }}
                   themePreference={themePreference}
+                  bottleCapacity={bottlePreference.capacity}
+                  bottleCapacityReady={
+                    bottlePreference.ready && !bottlePreference.saving
+                  }
+                  bottleCapacityLoadFailed={
+                    !bottlePreference.ready && !!bottlePreference.error
+                  }
+                  onRetryBottleCapacity={() => void bottlePreference.reload()}
+                  onBottleCapacityChange={bottlePreference.save}
                   recordView={recordView}
+                  recordExpansionDefaults={recordPreferences.defaults}
+                  recordPreferencesReady={
+                    recordPreferences.ready && !recordPreferences.saving
+                  }
+                  recordPreferencesLoadFailed={
+                    !recordPreferences.ready && !!recordPreferences.error
+                  }
+                  onRetryRecordPreferences={() =>
+                    void recordPreferences.reload()
+                  }
+                  onRecordExpansionDefaultsChange={recordPreferences.save}
                   onRecordViewChange={async (value) => {
                     await saveRecordView(value);
                     setRecordView(value);
@@ -2160,7 +3129,10 @@ function BabyApp({
                   }}
                   language={language}
                   onLanguageChange={changeLanguage}
-                  onOpenPrivacy={() => setSettingsPage("privacy")}
+                  onOpenPrivacy={() => {
+                    setSettingsPage("privacy");
+                    mainScroll.current?.scrollTo({ y: 0, animated: false });
+                  }}
                   onOpenSupport={
                     supportPurchases.visible
                       ? () => {
@@ -2233,10 +3205,46 @@ function BabyApp({
         </View>
         {finishingFeed ? (
           <FinishFeedDialog
+            bottleCapacity={bottlePreference.capacity}
+            bottleCapacityReady={bottlePreference.ready}
+            bottleCapacityLoadFailed={
+              !bottlePreference.ready && !!bottlePreference.error
+            }
+            onRetryBottleCapacity={() => void bottlePreference.reload()}
             entry={finishingFeed.entry}
             stoppedAt={finishingFeed.stoppedAt}
             onCancel={() => setFinishingFeed(null)}
+            sharedMode={family.sharedMode}
+            onDiscard={
+              !family.sharedMode ||
+              family.canDiscardFeed(finishingFeed.entry.id)
+                ? async () => {
+                    const draft = finishingFeed;
+                    if (activeFamilyContext.current !== draft.context)
+                      throw new Error("membership_changed");
+                    if (family.sharedMode) {
+                      await family.discardFeed(
+                        draft.entry.id,
+                        draft.baseVersion,
+                        draft.entry,
+                      );
+                    } else {
+                      const current = stateRef.current;
+                      if (!current) throw new Error("record_changed");
+                      await commit({
+                        ...current,
+                        entries: discardFeedEntry(current.entries, draft.entry),
+                      });
+                    }
+                    if (activeFamilyContext.current !== draft.context) return;
+                    setFinishingFeed((open) => (open === draft ? null : open));
+                  }
+                : undefined
+            }
             onSave={async (amount) => {
+              const draft = finishingFeed;
+              if (activeFamilyContext.current !== draft.context)
+                throw new Error("membership_changed");
               const current = stateRef.current?.entries.find(
                 (e) => e.id === finishingFeed.entry.id,
               );
@@ -2254,13 +3262,24 @@ function BabyApp({
                   finishFeed(current, finishingFeed.stoppedAt, amount),
                   finishingFeed.baseVersion,
                 );
-              setFinishingFeed(null);
+              if (activeFamilyContext.current === draft.context)
+                setFinishingFeed((open) => (open === draft ? null : open));
             }}
           />
         ) : null}
+        {childSheet}
         {editor ? (
           <EntryEditor
+            bottleCapacity={bottlePreference.capacity}
+            bottleCapacityReady={bottlePreference.ready}
+            bottleCapacityLoadFailed={
+              !bottlePreference.ready && !!bottlePreference.error
+            }
+            onRetryBottleCapacity={() => void bottlePreference.reload()}
             entry={editor}
+            childName={
+              activeChildren.length > 1 ? state.profile.name : undefined
+            }
             birthDate={state.profile.birthDate}
             onSave={upsert}
             onClose={() => setEditor(null)}

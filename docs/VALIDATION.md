@@ -1,5 +1,289 @@
 # 验证记录
 
+## 今天页下拉刷新 · 2026-10-29（内部 TestFlight 0.2.9／90 可更新）
+
+- **11:31:42 墨尔本／00:31:42 UTC**：Apple 处理完成，准确 **0.2.9（90）
+  VALID／IN_BETA_TESTING**，原有两个内部组已关联。发布冻结树
+  `34c11bec6574ceb9aae96e634b2c97ec224e7b8f` 再次通过完整1,199项；实际构建钩子
+  另通过35 Watch＋21 Widget／桥接测试，三个签名目标、实际 Hermes 刷新接线及
+  符号均核对通过。没有替换正在审核的89或部署后端；真机手势仍待正常更新验收。
+  详细回执见 [TestFlight90](TODAY-REFRESH-TESTFLIGHT-2026-10-29.md)。
+
+- 用户要求「有时候更新很慢，要加一个下拉更新状态功能」。在主 ScrollView
+  的「今天」页接入 React Native 原生 RefreshControl，iOS／Android 启用；
+  web 保持原滚动结构，其 RefreshControl 不实现刷新手势。短内容也允许纵向下拉。
+- 调用既有 `family.refresh()`，复用身份／家庭快照、持久同步队列与 AI 可用状态
+  重查；不重读或覆盖本机记录，不添加按钮、提示文案或虚假的成功通知。
+  独立下拉进度及同步 ref 防止重复触发，完成／失败均结束动画；自动后台同步
+  不自行弹出下拉动画。AI 不增加强制重新生成入口，已同步的新记录仍沿用既有
+  自动重新估算流程。
+- Expo 原生界面技能用于选用系统刷新控件和现有主题色；测试技能用于待完成、
+  重复手势、失败后重试及平台／页面门控的具体回归。
+  已核对 [Apple 刷新控件指导](https://developer.apple.com/design/human-interface-guidelines/progress-indicators)
+  与安装版本的 React Native ScrollView／RefreshControl 实现。
+- `node --test tests/app-navigation.mjs` **13/13**；TypeScript、Prettier、
+  `git diff --check` 均通过。完整 `npm run verify` **1,199/1,199**，零失败／
+  跳过；清空 API／Entra 公共配置且禁用 dotenv 的全新 web 导出与
+  `npm run test:browser` 均退出 0，涵盖现有记录、实时首页、明暗／窄屏、
+  中英文设置和家庭页面。本轮测试无生产数据或服务写入。
+- 本轮源码相对审核构建89只修改 `App.tsx` 与 `tests/app-navigation.mjs` 的
+  刷新实现／测试，另补此验证记录；后续 TestFlight 发布只增加构建号覆盖层，
+  营销版本仍为0.2.9。没有后端／依赖变动、Apple 审核替换或 GitHub 发布。
+  已连接实体 iPhone，未覆盖
+  安装其资料型 App、未使用模拟器；真机下拉手感、VoiceOver、后台返回和实际
+  双设备同步仍待新安装包验收，浏览器结果不代表原生手势通过。
+- 本地日志／隔离导出：`/tmp/little-days-today-refresh.iUFXPO/`。
+
+| Requirement | Evidence |
+| --- | --- |
+| 「有时候更新很慢，要加一个下拉更新状态功能」 | `Today pull-to-refresh keeps its spinner active and ignores duplicate gestures until completion`；`native pull-to-refresh belongs only to Today and ignores automatic sync activity` |
+| 失败结束与再次尝试 | `Today pull-to-refresh ends its spinner after failure and permits a fresh retry` |
+| 保留缓存与既有错误反馈 | `Today pull-to-refresh delegates status and errors without cache reload or fake success` |
+
+## 最新内部 TestFlight · 2026-10-12（0.2.3 / 63 可更新）
+
+- 用户要求 `push to testflight`。本次包含下述奶瓶容量／完整奶量／更大双侧手柄、自动个体化睡眠窗口，以及带真实起止时间的十二小时时间环。正常 `index.ts` → App 入口，私人截图估读预览及 QA 壳均未进入源码快照或安装包。
+- 冻结树 `613f1fa742fb0a2171178ee807e0e63de9f18d30`：506 文件，较 62 精确 27 修改／14 新增；独立逐文件核对通过。冻结副本再次 TypeScript＋完整验证 **983/983**，零失败／跳过；本地构建钩子 **35 Watch＋10 Widget／桥接** 通过。源码绑定的睡眠浏览器 **65** 场景、隔离原生 **3** 流程及奶瓶原生验收边界见下文，不冒充真实手机验收。
+- EAS24.8.0／Xcode26.5 本地 Store 归档成功，无付费云构建。428 打包文件、三个 0.2.3（63）签名目标、原 Store profiles／权限、生产 Hermes／OTA 关闭、隐私和价格保护、功能标记及归档／IPA／压缩符号 UUID 均通过；独立最终核对 **PASS**。原 Expo Doctor 19/21 的 `splash` schema／SDK 补丁维护项保留，没有临时升级或压掉检查。
+- Apple **07:12:05 UTC** 校验零错误；**07:15:49 UTC／18:15 墨尔本** 单次上传成功，delivery `e4fe458b-73cd-4d18-bd50-9cdbf898afff`。**07:19:18 UTC／18:19 墨尔本** 最终读回 **COMPLETE、VALID / IN_BETA_TESTING**，零问题；现有 Team (Expo) 和 Early Birds 内部组自动关联。可在 TestFlight 直接更新到 **0.2.3（63）**，不要卸载资料型 App。
+- 公开 **0.2.2（58）READY_FOR_SALE** 不变；没有 App Store／外部 Beta 送审、商店元数据／隐私／定价／地区／测试组变更、GitHub 推送或后台部署。仅删除本操作临时签名和上传密钥副本，原始凭据保留。完整源码／安装包哈希、清理及 Apple 回执见运行手册 63 条目与 `work/testflight-20261012-63/`。
+- 实体手机／Watch 及真实宝宝记录未被操作。签名包真实更新、保留数据、完整 Settings／SQLite／家庭集成、滑动手感与真实 VoiceOver 仍需安装后验收；不是临床有效性证明。
+
+## 十二小时时间环及起止标注 · 2026-10-12（已包含于内部 TestFlight 63）
+
+- 按设备当前本地时间自动选择 **00:00–12:00** 或 **12:00–24:00**；中午／午夜不刷新页面也切换，保持卡片展开。夏令时按本地日历边界计算，上午实际经过的时间可能是 11／13 小时，不用固定毫秒数伪造时钟。原有全天统计、预测公式、记录和计时不变。
+- 实际睡眠用「开始／结束」，正在睡觉用「至今（进行中）」，预测用「最早／最晚入睡」，不把预测入睡窗口当成预计睡眠时长。跨中午／午夜只截取环上可见部分，文字保留真实日期和起止时间，边界箭头表示延续。时间稀疏时直接标在环旁；密集时编号对应始终可见的文字清单。编号也会碰撞或辅助字号过大时，保留完整原生文字而不压缩字号。18 条文案在全部 12 语言有覆盖。
+- `npm run format` 和完整 `npm run verify` 退出 0：**983/983**，零失败／跳过，包含严格 TypeScript；日志 `/tmp/sleep-halfday-verify.log`。`git diff --check` 通过。Impeccable 限定范围布局扫描前后均无命中；保持既有 Theme、T、Card、语义颜色与披露控件，无新视觉体系或图像资产。
+- 同一隔离离线 web 导出 `work/sleep-halfday-web-20261012`：新增 `tests/sleep-halfday-browser.mjs` **34/34**，原有 `tests/sleep-guidance-browser.mjs` **31/31**。新增矩阵含 320／390／768、英／简、明暗、大字号文字压力、短睡密集段、直接端点标注、实时跨中午／午夜与数据不变；原有矩阵另外涵盖繁中、年龄／历史回退。首次与唯一截图取景确认均通过；取景修正仅避免固定底栏覆盖证据长图，没有修改产品或弱化断言。证据 `.impeccable/review/sleep-halfday/`；浏览器 CSS 放大不等于原生 Dynamic Type。
+- 独立测试质量检查未发现当前源码缺陷。补充窄屏／中等 Dynamic Type 字号定值断言：直径 300、缩放 1.25 对应 SVG 字号 16／实际 15 pt。静态测试配对因缺少可选 `tree-sitter-language-pack` 未运行，未装依赖、未替代手工配对或声称覆盖率。期间没有变异生产代码。
+- 主审及独立有界视觉复核结论 **ship（限定组件范围）**，没有剩余实质问题；`.impeccable/review/sleep-halfday/finish-review.md`。已检查本次浏览器、原生手机／iPad 与 AX5 的实际截图和原生成功日志。Impeccable 影响的是拥挤标签回退与清晰的信息顺序；沿用原有设计，不把复核结果等同发布批准或全 App HIG 合规证明。
+- 本次源码隔离原生组件 **3/3 流程、零失败**，首轮均退出 0：`testChinesePhoneHalfDayFlow`（手机简中浅色）、`testEnglishIPadHalfDayFlow`（iPad 英文浅色）、`testEnglishAX5HalfDayFlow`（手机英文夜间，实际最大辅助字号）。验证上午／下午、完整原始日期与端点、预测最早／最晚、跨中午延续、正在睡觉无伪造结束时间、44 pt 控件、收起再展开与大字号中心移到环下方。14 组 PNG／原生层次树位于 `work/sleep-halfday-native-20261012/screenshots-*`；日志为 `phone-light.log`、`ipad-light.log`、`phone-dark-ax5.log`。没有产品修复或失败后重试轮次。
+- 所有检查使用离线虚构记录和独立包名原生组件壳。已终止 QA App；手机模拟器恢复并读回初始 Light／Large，保持原先 Booted；iPad 恢复 Shutdown。实体 iPhone 的正式版／宝宝数据未动。完整 App／SQLite／家庭原生集成、真实手机更新保留数据、VoiceOver 手势及其它原生语言／尺寸仍未验证；浏览器与组件壳不替代这些验收。
+- 冻结源码：Ring `a236d17d9e300867022d7f3719dc22f6554d948c659bac20b8fce288771af77b`，timeline `4ccaabeceddb20942481cb72bbf9615083cc6bbe55a089a9dc6ac07e2f0ed752`。Section 与 predictor 哈希仍分别为 `c89c9f861d95db32e8e8a6848fbc752efeb69f4a1cf03bdf5929580208b97469`／`e8bff0fb93f8238badc3d684b39944264d4a6f8f1c481ce8ab239ccd1e1aa282`，确认未改变预测公式。此次没有构建号调整、TestFlight／Apple 上传、GitHub 推送、后台／隐私采集变化。
+
+| Requirement | Evidence |
+| --- | --- |
+| “预测的窗口和睡眠时间段要标上起始，结束时间” | `forecast dial keeps true start-window bounds while clipping at noon and hiding other-half windows`；`afternoon dial clips a crossing sleep at noon without relabelling its actual start`；浏览器 `clean-labels`／AM／PM／dense 场景。 |
+| “每个十二小时，根据现在时间决定显示哪个” | `dial switches local half-days immediately before at and after noon and midnight`；浏览器 `noon`／`midnight` 无刷新且保持展开。 |
+| 正在睡觉不能伪造结束时间 | `dial unions connected recorded and ongoing intervals with a true start and unknown end`；浏览器 PM 的「至今」负向 End 断言。 |
+| 不裁切／缩小起止标签 | `accepted dial labels preserve physical text size on narrower screens and moderate Dynamic Type`；`large text and narrow overflowing labels fall back instead of shrinking or clipping`。 |
+
+## 自动个体化睡眠窗口 · 2026-10-12（已包含于内部 TestFlight 63）
+
+- 最新要求取代此前确认开关和固定段序估算：展开睡眠建议后直接显示；使用宝宝档案的准确日龄、完整月龄及余天数，近 5 个完整本地日历日的真实清醒间隔，以及最近一次已结束睡眠的结束时间。原有卡片默认折叠行为不变，不再要求勾选「已核对」。历史记录、7 天统计、家庭／本机数据和正在进行的计时均不被修改。
+- 至少 3 天有可用间隔才个体化，近日期权重更高；证据充足时优先相同时段。个体均值与月龄一般参考作轻量结合，月龄调整上限 15 分钟；所有权重、过滤和范围阈值明确为未经临床验证的产品估算规则。年龄一般参考来自 Cleveland Clinic，全天时长规范仍独立来自 AASM，不把记录偏少变成睡眠不足诊断。算法与来源见 [SLEEP-GUIDANCE.md](SLEEP-GUIDANCE.md)。
+- 显示上次醒来、已清醒多久、最近喂奶、下一参考窗口、数据足够时的较晚历史范围及今晚入睡参考。正在睡觉只给醒后相对范围，不猜醒来时刻；窗口已过就明确标为已过，不滚动生成下一周期。喂奶和入睡的相关性仅作说明，不套用喂后 30–90 分钟、傍晚一定缩短或部分当天睡眠量的因果调整。困倦／饥饿优先、漏记与早产／个别医嘱提示保持可见。
+- 新增 41 条文案，全部 12 语言覆盖占位符和数字。仅年龄／仅历史／综合来源分别说明；独立检查发现的「年龄单独参考却写 80/20 或本机统计」说明矛盾已修正，并有负向界面断言。Impeccable 用于保持现有 Apple-first 字体、语义颜色、时间环、披露控件和大字体重排，不新增视觉体系或图像。
+- 最终源码严格类型检查及完整 `npm run verify` **963/963** 通过，零失败／跳过，日志 `/tmp/sleep-personalized-verify-final.log`；其中普通领域／数据单测 **511/511**。最终专项（领域／时间环／翻译／真实 i18n VM）**69/69** 通过。初次完整运行的 6 个失败是测试 VM 未注册新增 locale 模块；增加实际依赖映射后全部恢复，未移除断言。静态配对工具缺少 `tree-sitter-language-pack`，未安装、未改用手工配对或声称覆盖率。
+- 正向 15 分钟上限的测试盲点在隔离复制文件中验证：移除正向上限后旧 26 测试仍通过；新增 `positive age blending is capped at fifteen minutes before forming the anchored next window` 后只该测试失败。复制的源码已逐字节恢复，实际生产预测模块从未变异。负向上限、权重、确切输出、跨日／夏令时、重叠、无效／未来／出生前数据、缺失生日、正在睡觉、已过窗口、喂奶关联和夜间证据均有定值或明确拒绝断言。
+- 最终离线 App／Records 浏览器 **31/31** 场景通过：320／390／768、英／简／繁、浅色／夜间、大字号，以及记录不足、空记录、正在睡觉、刚开始计时、不同年龄／缺失／未来生日和已过窗口。核对自动展开／再次展开、数据依据、时间锚点、44 pt 操作区、无横向溢出、说明来源可达及虚构记录未变。日志 `/tmp/sleep-personalized-browser-final3.log`，截图 `.impeccable/review/sleep-personalized/`。
+- 最终源码隔离原生组件流程 **3/3、零失败**：`testChinesePhoneFlow`（手机简中浅色）、`testEnglishIPadFlow`（iPad 英文浅色）、`testEnglishAX5PhoneFlow`（手机英文夜间、实际最大辅助字号）。验证无确认即显示、准确日龄／月龄、当前状态、窗口／今晚依据、收起再展开、来源可达、正在睡觉只显示醒后范围；大字体中心移到环下方，文字可滚动完整阅读。17 张最终 PNG 及对应原生层次树位于 `work/sleep-personalized-native-20261012/verified-screenshots-*`；证据 `evidence.md`。部分前置运行因 Fabric 无障碍层次、旧 XCTest 运行进程和非交互 View 的滚动定位失败；只修正测试定位并重跑，保留确切时间及状态断言，没有为通过测试修改生产组件。
+- 主审和独立 Impeccable 对最终浏览器与原生截图复核结论 **ship（本范围）**，无剩余实质界面问题。保持既有视觉体系和明暗／大字体行为；这不是完整 App、真实手机、VoiceOver 手势或临床有效性的验收。最终源文件哈希与限定范围见 [SLEEP-GUIDANCE.md](SLEEP-GUIDANCE.md)；设计记录 `.impeccable/review/sleep-personalized/finish-review.md`。
+- QA App 已终止；手机模拟器恢复并读回原有 Light／Large，保持原先 Booted 状态；本次 iPad 恢复 Shutdown。没有卸载资料型 App、抹除模拟器或删除既有证据。
+- 所有测试使用离线虚构记录。实体 iPhone 正式版／数据未动；本次没有上传 TestFlight、改变构建号、提交 App Store／GitHub、调用家庭服务或改变后台／隐私采集。先前奶瓶容量改动保持原样。隔离组件壳使用独立包名，不加载正式 App／SQLite／家庭服务；不能代替真实手机更新与 VoiceOver／完整 App 原生集成验收。
+
+| Requirement | Evidence |
+| --- | --- |
+| “这确认很多余，永远直接显示” | `automatic guidance anchors the next window to the last actual wake with no confirmation`；浏览器直接展开／再次展开无确认开关。 |
+| “计算准确月龄” | `exact calendar age includes days months and residual days across DST leap and month-end anniversaries`。 |
+| “越近的天数权重越高” | `personal windows weight the last five completed days toward recent records and exclude today`。 |
+| “最近一次喂奶时间” | `feeding context is descriptive and never causally changes the personalized wake range`。 |
+| “如果错过这个窗口，下一个备选窗口是什么” | `window status includes both boundaries and never rolls missed times forward`；`later alternatives use an observed upper tail anchored to the same wake and do not invent another sleep cycle`。 |
+| “预计今晚主睡眠开始时间” | `bedtime needs at least three consistent substantial evening sleeps and preserves tonight's actual range`。 |
+
+## 奶量完整显示、奶瓶容量与双侧手柄 · 2026-10-12（已包含于内部 TestFlight 63）
+
+- 默认奶瓶容量为 **250 mL**；「我的 → 奶瓶容量」新增默认折叠的本机设置，可保存 1–2000 mL 的整数容量。普通瓶喂和结束喂养的选择器共用该设置；读取失败可重试，写入成功后才更新已保存值。设置独立于账号／家庭，不上传后台，不修改历史记录；家庭激活清理的原有偏好白名单仅增加此键。
+- 选择器每次打开固定上限为 `max(设置容量, 原草稿中的有效奶量)`。新输入不能自动撑大刻度；滑动、±5 mL、手动输入与无障碍范围一致。超过容量的已有奶量／小数仍可原样确认，不被截小；领域记录的 0–2000 mL 校验不变。新建喂养时，已读取的小容量只缩小自动的 120 mL 初始值，不改已有或手动输入的草稿。读取尚未完成时仍允许普通表单输入，但不开启奶瓶选择器；此时已建立的表单草稿仍原样保留。
+- 非编辑状态用自适应完整读数覆盖原生数字输入框；覆盖层不接收触摸也不产生重复无障碍焦点。点击仍进入原生数字键盘。最大辅助字号检查发现键盘编辑 `123.5` 时首位仍会横向滚出；已按输入框实际宽度、完整字符数和光标留白限制编辑字号放大，保留 Dynamic Type。拖动时先收起键盘、还原完整读数。
+- 两侧圆形手柄由 44 增至 **60** 个 SVG 单位；实际触摸区由 80 × 240 增至 **88 × 260**。336 pt 图宽时圆圈为 60 pt，320 pt 浏览器窄屏实测约 50 pt，触摸区至少 73 × 216 pt。沿用既有 Apple 风格、语义颜色、取消／确认语义、直接输入及单一可调节无障碍值。没有扩展修改 Watch 控件。
+- Impeccable harden／polish 用于限定范围的字号、触控和双外观检查；参考 [Apple UI Design Tips](https://developer.apple.com/design/tips/) 的触控尺寸／完整可读内容原则。测试技能的静态配对工具缺少 `tree-sitter-language-pack`，没有安装依赖或据此声称覆盖率。独立复核补上两种调用表单的读取失败／重试／解锁测试、覆盖层触摸／AX 隐藏断言和小容量自动初始值回归。
+- 最终 TypeScript 和完整 `npm run verify` **946/946**，零失败／跳过；其中原生组件边界夹具 **37/37**。全局格式化、最终差异空白检查通过。最终离线 web 导出后的专项 **15 组**（12 组中英／明暗／320、390、768 布局，另含真实浏览器双侧触摸／多指、超过容量小数保护、设置保存重启及两种调用表单）通过，无外部请求；同一导出的完整 `npm run test:browser` 通过。新设置全部 12 语言解析与动态上限插值通过。
+- 浏览器夹具曾因 49.999996 px 的 SVG 浮点测量、使用中文数字范围去定位英文错误、以及对确认按钮外层 View 而非真正 Button 断言禁用而失败；分别改为 0.01 px 几何容差、匹配实际英文提示、定位真实按钮，保留范围拒绝／禁止确认断言。最终干净重跑通过；日志 `work/milk-capacity-review-20261012/browser-confirm.log`、`verify-final.log` 和 `main-browser-final.log`。
+- 隔离原生组件 QA 第一批 **3/3**（iPhone 简中浅色、iPad 英文浅色、iPhone 英文夜间最大辅助字号）行为测试通过，人工看图发现上文键盘首位截断后修正。在最终源码上，唯一一轮确认复测 **2/2**：中文普通字号 120／125／250、双侧拖动、自定义 180 及原有 300.5 保护；英文 Night／AX5 的完整 `123.5`、原值回填和键盘上方可操作确认。最终大字号截图、设置截图及正常字号矩阵经主审和独立复核，无本范围阻塞项。iPad 证据来自输入字号修正前一批，不冒充最终字节的完整 iPad 复测。
+- 原生使用独立包名的兼容模拟器壳＋本次组件 JS、纯内存虚构数据，未加载完整 App／账号／同步／记录数据库。最终选择器 SHA-256 前缀 `44cca798`；证据 `work/milk-capacity-native-20261012/evidence.md`。恢复原模拟器外观／字号／开关状态，实体 iPhone 正式版与资料未动。完整原生设置／SQLite 集成、实体更新与资料保留、实际 VoiceOver、双指硬件操作及滑动手感仍待验收；不把模拟器／浏览器证据说成真实手机验收。
+- **未发布**：没有更改构建号、上传 TestFlight、提交 App Store 或推送 GitHub；已有内部 TestFlight 0.2.3（62）与公开 0.2.2（58）不受本任务影响。没有新后端／数据库／依赖／权限／Apple 手动操作，因此未新增运行手册部署步骤。
+
+| Requirement | Evidence |
+| --- | --- |
+| 数字奶量会显示不全 | `milk amount readout preserves every digit after repeated slider updates and editing`；`milk input keeps Dynamic Type within the measured space for every editing digit`。 |
+| 默认最大奶量为250；设置奶瓶容量的选项 | `bottle capacity defaults to 250 and accepts only integer capacities from 1 through 2000`；`new feed default respects smaller bottle capacity without changing existing drafts or other entry kinds`；`bottle capacity changes only after durable save and rejects concurrent writes`。 |
+| 滑动的圆圈大一点 | `milk slider circles and touch regions are enlarged on both sides`；`either milk rail updates one amount and both thumbs with upward and downward drag`。 |
+
+## 睡眠参考时间取消年龄限制 · 2026-10-12（0.2.3 / 62 内部 TestFlight 可用）
+
+- 用户确认“不管年龄”：历史参考窗口不再受月龄或是否填写生日限制；确认入口始终可见。月龄通用范围单独保留，缺少生日的档案入口只放在月龄参考内，不再作为时间估算的前置条件。
+- 仍使用日历同一份睡眠记录；记录质量／适用条件确认、至少五个历史日、进行中睡眠、时间已过、作息分散和当天不匹配等保护保持不变。没有新增临床预测或固定作息目标。
+- 完整 `npm run verify` **917/917**、专项领域测试 **28/28**；格式及差异空白检查通过。离线导出后浏览器 **29/29** 场景通过，涵盖英／简／繁、浅／深色、320／390／768、字号压力及三个月／较大年龄／无生日／未来生日等，合成记录未改变。独立有界源码和断言审查无阻塞项；完整测试名及初次夹具修正记录见 [SLEEP-GUIDANCE.md](SLEEP-GUIDANCE.md)。
+- 当前源码、三个月合成样例的隔离原生流程 **3/3、零失败**：iPhone 简中浅色、iPad 英语浅色、iPhone 英语夜间最大无障碍字号。均验证核对后显示时间窗、单独保留不足四个月提示及关闭后清除估算；独立 Impeccable 界面复核 `ship`，无实质修改项。继承现有视觉体系，仅把生日恢复入口归入月龄参考。证据 `work/sleep-age-native-20261012/evidence.md`；实体手机／资料未动，完整原生 App／家庭同步／真实 VoiceOver／其他组合仍未验收，不声称临床有效。
+- 用户随后授权 `testflight push`，本地冻结并构建 **0.2.3（62）**。冻结源码再次完整验证 **917/917**，实际构建钩子 **35 Watch + 10 Widget／桥接** 通过；492 冻结文件／414 打包文件、三个目标签名及归档／导出／dSYM UUID 均匹配。独立复核确认实际 Hermes 中没有旧年龄限制，生产配置、隐私链接、价格保护及已有奶量／Watch 功能保留。原有 Expo Doctor **19/21** 维护项仍记录，没有隐藏或临时升级依赖。
+- Apple **05:38:52 UTC** 校验无错误，**05:43:28 UTC／16:43 墨尔本** 单次上传成功。delivery UUID `dbdc0e45-02ac-4a5c-ac90-1c932a683716`；工作区构建号基线升至 62。仅删除本次临时签名／上传密钥副本，原始凭据保留；未使用 EAS 云构建、未改测试组／商店元数据／隐私／价格／地区、未送审公开 App Store 或外部 Beta、未推送 GitHub 或部署后台。
+- **最终读回 05:46:33 UTC／16:46 墨尔本**：delivery **COMPLETE**、零问题，准确 **0.2.3（62）VALID / IN_BETA_TESTING**；现有 **Team (Expo)** 和 **Early Birds** 内部组均已自动关联。可通过 TestFlight 直接更新，不必卸载；公开 **0.2.2（58）READY_FOR_SALE** 和选定 build 保持不变。回执 `work/testflight-20261012-62/apple-status-1791783993257.json`；完整哈希及发布证据见运行手册对应 62 条目。签名包的实体更新、资料保留和完整原生／跨设备验收仍待完成。
+
+## 睡眠建议与时间环 · 2026-10-12（0.2.3 / 61 内部 TestFlight 可用）
+
+- 记录页新增默认折叠的睡眠建议卡片：当天已记录睡眠实线环、预计入睡窗口虚线、下一窗口、今日摘要；月龄／趋势、精确时间、依据来源分别折叠。保留可见适用条件和安全限制，没有新增后台／数据采集／AI／提醒或原生依赖。
+- 工作区完整 `npm run verify`、类型检查、格式化通过；27 项原有睡眠建议测试及 13 项新时间环测试通过。最终字号修正后的浏览器 **25** 场景通过；现有主浏览器回归通过，邻接作息规律 **12** 配置在未改断言的重跑中通过（第一次出现 8 秒点击超时）。另外 **35 Watch + 10 Widget／桥接 Swift** 通过。
+- 时间环按实际日历日长度定位，重叠去重；未记录不是零睡眠，进行中明确标识。估算须确认适用条件；进行中、记录不足、节奏分散／不同、时间已过时不显示。大字号刻度同步放大并为圆环让出空间，中央文字移到下方。
+- 冻结源码再次完整验证 **916/916**、零失败。最终隔离原生 QA **5 个流程／0 失败**：手机浅色英／简／繁、iPad 浅色英语、手机夜间英语最大无障碍字号。当前源码的 36 张最终截图与原生层次树保留；确认行分别为 364 × 48／694 × 48／364 × 195 pt。模拟器状态已恢复，真实手机及资料未动。
+- 独立 Impeccable 复核结论 **`ship`**，无实质修复项；保留现有设计体系，没有新增全局设计文件或图片资产。签名发布结果另行记录；不将浏览器、隔离 QA 壳或旧版本设备证据称为本签名 IPA 的真实手机验收。真实 VoiceOver、完整原生 App／家庭集成、实体更新与资料保留仍待验收。详情见 [SLEEP-GUIDANCE.md](SLEEP-GUIDANCE.md) 与运行手册。
+- 本地正式归档成功，实际构建钩子另跑 **35 Watch + 10 Widget／桥接** 全部通过。492 冻结文件、414 打包文件核对通过，三个目标准确为 **0.2.3（61）**；原 Store profiles、签名、12 语言、生产 API／Entra、OTA 关闭、隐私链接及价格保护保持一致。实际包内新睡眠功能、原双侧奶量和 Watch 操作均存在，归档／IPA／dSYM UUID 全部匹配。独立安装包核对通过；仅清理本次三份临时 p12，原始凭据未改动。
+- Apple **04:53:55 UTC** 校验无错误，**04:56:15 UTC／15:56 墨尔本** 单次上传成功；delivery UUID `430a9bf0-d347-4f1d-8cbe-c0d803761f83`。上传的是经核对的 17,270,264-byte IPA，工作区构建号基线已升至 61。Apple 处理和内部测试可用状态另记，不能仅凭上传成功声称可更新。没有 App Store 送审／公开发布、元数据／隐私／地区／测试组更改、GitHub 推送或后台部署。
+- **最终读回 04:59:51 UTC／15:59 墨尔本**：同一 delivery 为 **COMPLETE**、零错误／警告／提示；准确 **0.2.3（61）VALID / IN_BETA_TESTING**。现有 **Team (Expo)** 和 **Early Birds** 内部组均已自动关联，可直接通过 TestFlight 更新，不必卸载。外部仍为 READY_FOR_BETA_SUBMISSION，未送外部审核；公开 **0.2.2（58）READY_FOR_SALE** 和原选定 build 不变。回执 `work/testflight-20261012-61/apple-status-1791781191887.json`，完整哈希／签名／清理证据见运行手册。实体更新、资料保留与实际 VoiceOver／跨设备体验仍需验收。
+
+## 双侧奶量与 Watch 喂奶操作 · 2026-10-11（0.2.3 / 60 内部 TestFlight 可用）
+
+- 用户要求上传 TestFlight；包含下述双侧奶量滑动和 Watch 直接结束保存／独立调整奶量／放弃记录。正常结束无额外确认，放弃保留原生破坏性确认；没有服务端、数据库或依赖升级。
+- 冻结树 `f7c3fe58d0bb7010b044663d4d46da5428281640` 共 482 文件，相对 59 是 34 修改、4 新增、0 删除；独立逐文件清单、压缩包与 Git blob 校验一致。工作区和冻结副本各自完整 TypeScript／`npm run verify` **875/875**，零失败、零跳过；实际构建钩子 **35 Watch + 10 Widget／桥接 Swift** 全部通过。
+- Xcode 26.5／EAS 24.8.0 全程本地正式归档成功。三个目标准确为 **0.2.3（60）**，原 Store profiles、严格深签名、App Group、12 语言、正式推送及所有归档／导出／dSYM UUID 一致。404 打包源码与冻结输入匹配；实际 Hermes 生产 API／Entra、coffee=true、demo=false、OTA=false、隐私链接及价格保护均通过。双侧控件、Watch 直接保存／放弃的源码和实际二进制标记、12 奶量提示语言和 120 个 Watch 关键翻译值均匹配。
+- 原有 Expo Doctor **19/21** 维护项（`splash` schema、SDK 补丁版本）仍记录，没有隐藏检查或发布时临时升级依赖。仅清理本操作三份临时 p12；临时 keychain／profiles 由 EAS 删除，原有凭据保持不变。源码、IPA、符号及脱敏记录保留在忽略的 `artifacts/` 和 `work/testflight-20261011-60/`。
+- **Apple 07:22:29 UTC 校验无错误；07:25:02 UTC 单次上传成功**。delivery UUID `0496786c-f911-44b4-afa8-cd1667371243`；07:25:22 UTC 为 **PROCESSING**，无错误／警告，尚未宣称测试组可更新。工作区 build 基线已升至 60。公开 **0.2.2（58）READY_FOR_SALE** 不变，未改元数据／隐私／价格／地区／测试组、未送审 App Store 或外部 Beta、未提交 GitHub、未用 EAS 云构建。
+- **最终读回 07:28:39 UTC／18:28 墨尔本**：同一 delivery 为 **COMPLETE** 且无任何问题，准确 **0.2.3（60）VALID / IN_BETA_TESTING**，现有 **Team (Expo)** 和 **Early Birds** 内部组已自动关联，可从 TestFlight 更新。外部仍为 READY_FOR_BETA_SUBMISSION，没有发起外部审核；公开 0.2.2（58）保持不变。最终回执 `work/testflight-20261011-60/apple-status-1791703719812.json`，完整哈希、验证及清理证据见运行手册。
+- **原生验收边界**：此前隔离模拟器的双侧滑动和 Watch 中英文操作证据保留在下方，不等于本签名 IPA 已在实体设备验收。未覆盖真实 WatchConnectivity／家庭同步确认、实际 Crown／VoiceOver、多指触控与资料保留的 TestFlight 更新；没有覆盖安装或清空用户手机／手表。
+
+## Watch 喂奶直接保存与放弃记录 · 2026-10-11（源码变更，未发布）
+
+- Watch 进行中喂奶新增「结束并保存」，按点击时刻和首页显示的奶量直接保存，不再先进入奶量确认页；亲喂仍不填写奶量。瓶喂保留独立的「调整奶量」入口及 Crown／±5 mL／无障碍调整。
+- 单独的「放弃记录」使用原生破坏性确认；取消不改计时。确认捕获原计时和工作区，不能因手机更新、账号／家庭切换、重复点击而删除另一条记录。本地保存失败保留计时和草稿；提示明确区分手表已保存与手机／家庭已同步。
+- 手机个人记录在 SQLite 排他事务内核验完整记录的 SHA-256，Watch 仅收到摘要和去除备注的记录；家庭沿用原作者／管理员权限、精确版本、持久删除意图及同步回执。允许结束其他成员计时不等于允许删除。未确认的开始命令保持原字节及操作 ID，不通过移除开始操作或保存零奶量完成记录来伪装取消。旧手机未声明能力时不显示放弃操作。
+- 复核补齐 Watch 删除写入与开始回执重叠的成功／回滚保护，以及已拒绝的本机开始依赖缺失时不应永久重试的问题。最终 `npm run format`、TypeScript 与完整 `npm run verify` **875/875** 通过，无失败／跳过；其中包含 182 项控制器测试与新增元数据／界面接线断言。另跑 35 项 Watch Swift、10 项 Widget／桥接 Swift、36 项手机命令／存储／家庭放弃专项测试，全部通过。日志：`work/watch-feed-cancel-20261011/verify.log`。
+- SwiftUI 技能及 Apple 指导用于原生按钮、44 pt 点击范围、文字自然换行和仅针对不可撤销删除的确认。12 种 Watch 本地化键齐全且资源校验通过。测试技能静态配对工具缺少 `tree-sitter-language-pack`，未安装依赖；按实际命令、存储及界面边界进行行为测试与有界复核。
+- 最终 Watch 源码在 Xcode 26.5、watchOS／watchsimulator SDK 26.5 下编译通过，部署目标为 watchOS 9.4。隔离、未配对的 40mm Watch 模拟器使用独立 QA 标识及虚构个人记录：英文 `testHomeDirectFinishSavesWithoutAmountConfirmation`、中文 `testDiscardConfirmationCancelPreservesTimerThenConfirmedDiscardHidesIt` 各 **1/1** 通过。英文实际点击一次完成 145 mL 保存且没有奶量确认页；中文实际点击取消保留计时，重新确认放弃后计时消失。此处不是物理手表或跨设备同步验收。
+- 原生测试首次夹具漏填 Swift Codable 必需的 `note`，后续测试定位遇到小屏懒加载列表、watchOS 原生确认使用 Table 而非 Alert、底层及确认按钮同名等问题；依据实际 AX 树修正夹具／有界短拖动／Table 范围定位，未移除功能断言或放宽权限检查，保留失败与最终通过日志。证据目录：`work/watch-feed-cancel-20261011/native/`。
+- 人工查看原生截图后，去除保存按钮内时长的次要灰色，让它继承按钮标签颜色以提高对比度。英文行为测试在这项单行颜色修正之前通过；中文行为测试、最终 watchOS／模拟器编译及新截图在修正之后完成。仅这一行原生样式发生变化，后续插件／接线 **8/8** 及补充颜色断言的接线 **2/2** 再次通过。没有将旧截图冒充最终字节的完整真机验证。
+- 原生磁盘读回断言通过：结束仅产生一条 `finish-feed`（145 mL，点击时刻）；取消确认不产生任何命令且保留奶量草稿；确认放弃仅产生一条 `discard-feed`（无奶量／结束时间，保留精确目标和版本）。均未收到手机确认，界面准确提示等待同步。最终中英文、确认框、取消后计时、放弃后提示及对比度截图已查看；只关闭本操作新建的 Watch 模拟器，未擦除。完整哈希／回执／限制见 `work/watch-feed-cancel-20261011/native/evidence.md`。
+- **未发布**：未更改版本号、未提交 GitHub、未归档／上传 TestFlight 或送审 Apple；没有修改服务端／数据库。未覆盖数据承载中的实体 iPhone 安装，没有连接到实体 Watch。真实双设备离线传输、Crown 手感、VoiceOver、真实 Watch 磁盘写入失败及完整字号／型号验收仍待完成；测试适配器不等于这些真机验收。
+
+| Requirement | Evidence |
+| --- | --- |
+| watch上喂奶计时增加取消记录功能 | `testDiscardConfirmationCancelPreservesTimerThenConfirmedDiscardHidesIt`；`Watch feed discard one-shot disk failure cannot leak into an overlapping start receipt`。 |
+| 不用确认即保存 | `testHomeDirectFinishSavesWithoutAmountConfirmation`；`testDirectFinishUsesSelectedDraftAndTapTimestampWithBottleBoundsAndBreastWithoutAmount`。 |
+
+## 双侧奶量滑动 · 2026-10-11（源码变更，未发布）
+
+- 按用户要求将 Impeccable 从 4.4.0 更新到 **4.5.2**（engine 0.1.14），更新现有用户级提供方目录，没有额外安装项目钩子。设计指导用于限定范围的交互与无障碍检查；保留项目既有 Apple 风格、取消／确认及数字输入，不重新设计其他页面。
+- 奶瓶左右两侧均可上下滑动，两个手柄、液面和数字共用同一份奶量；不是两个独立数值或范围选择。保留直接输入、±5 mL、0–2000 mL 边界和小数。首指持续拥有拖动，第二指不能接管或提前结束；取消及响应中断释放拖动状态，确认仍只回填父表单草稿。两侧触摸区位于瓶外，原生正常宽度为 80 × 240 pt，窄屏仍不少于 44 pt。
+- 左右仅保留一个可调节无障碍控件，避免重复焦点；12 种语言提示更新为「左右两侧均可上下滑动」。浏览器回归发现 RN Web 没有将原生 `accessibilityValue` 映射为 ARIA，已在 web 分支补齐当前值、范围、文字、方向和禁用状态，没有放宽断言。
+- TypeScript 与完整 `npm run verify` **858/858** 通过（无跳过）；其中真实组件边界夹具 **30/30**，包含新增双侧同步、多指归属、终止／取消、单一无障碍值和响应尺寸测试。语言／纯函数专项另跑 **28/28** 通过。ARIA 增量之后 TypeScript 再次通过，完整验证中的组件套件也在该增量之后执行。
+- 最终隔离 web 导出清空家庭 API／Entra 配置、关闭演示模式。针对性浏览器 **12 组**中英文明暗及 320／390／768 布局通过，另含真实双侧鼠标／触摸、多指、键盘、ARIA、小数和两种表单的取消／确认／最终保存；没有外部请求。双指夹具最初将首指而非第二指发送为释放点，通过独立浏览器事件探针定位，修正后额外断言实际 DOM 的 active/changed identifiers，再干净重跑通过。最终同一导出的完整 `npm run test:browser` 通过。
+- 两项原生 XCTest 均退出 0、无失败：`ScreenshotCapture.testNativeDualSideGestureDecimalAndDraftOnly` 验证左侧上滑 120→185 mL、右侧下滑回到 120、小数、±5、键盘上方确认、仅回填草稿及取消；`ScreenshotCapture.testNativeDualSideAppearanceAndLargeText` 验证深色／无障碍 XXXL、滚动和键盘开启时可操作。已查看原生及浏览器截图；正常字号没有发现控件裁切或手柄／液面错位，XXXL 允许滚动而不压缩字号。
+- 原生检查使用兼容的 **58 模拟器壳 + 当前 JS**、虚构个人资料和断开的家庭配置，不是新签名 IPA 或真机验收。原生导出后仅补入 web 分支 ARIA，未改变原生逻辑／样式。记录状态 SHA-256 前后相同；外观、语言、字号恢复，并只关闭该操作拥有的模拟器。实体 iPhone 的现有安装及资料未动。证据：`work/milk-selector-dual-native-20261011/evidence.md`；最终浏览器／完整验证日志：`work/milk-selector-dual-20261011/`。
+- **未发布**：未更新版本号、未归档或上传 Apple、未提交 GitHub。上一任务已确认的内部 TestFlight **0.2.3（59）** 与公开 **0.2.2（58）**没有在本任务改动。仍需实体手机手感、实际 VoiceOver、多指硬件操作与原生结束喂养弹窗验收；浏览器／模拟器检查不代替这些验收。
+
+| Requirement | Evidence |
+| --- | --- |
+| 更新impeccable | `npx --yes impeccable update` 退出 0，4.5.2；未安装新项目钩子。 |
+| 左右均可滑动选择奶量 | `either milk rail updates one amount and both thumbs with upward and downward drag`；`ScreenshotCapture.testNativeDualSideGestureDecimalAndDraftOnly`。 |
+| implement | `milk rails retain the first finger until it ends and ignore a second finger release`；`milk rail termination restores scrolling and cancel rejects stale drag and step callbacks`；完整 858/858、浏览器回归及两项原生检查通过。 |
+
+## 左侧拖动奶瓶奶量选择器 · 2026-10-11（0.2.3 / 59 内部 TestFlight 可用）
+
+- 新建／编辑瓶喂，以及结束喂养的实际奶量选择，复用当前弹窗中的单一选择页面。左侧手柄上下拖动，右侧刻度不被手指遮挡；保留直接数字输入和 ±5 mL。确认只修改原表单草稿，取消／返回不保存，最终仍须使用原有保存动作。
+- 不把效果图 300 mL 当作领域上限；保持 0–2000 mL、原有小数与非 5 倍数值。刻度按较大值扩展，拖动按相对位移增减，避免 137 mL 首次上滑反而向下取整。全部 12 种应用语言补齐提示，沿用自适应／增强对比度配色。
+- Apple slider/sheet/accessibility 指导用于保留单一弹窗、明确取消、数字与步进替代操作以及可调节的无障碍值。测试技能的静态配对工具因缺少 `tree-sitter-language-pack` 停止，未安装额外依赖；行为测试继续执行。
+- 已通过针对性逻辑测试 6 项、原生边界夹具 25 项、语言测试 22 项及一次完整 `npm run verify`。后续边界／界面增量将在冻结源码中重新验证。浏览器、原生测试环境、签名构建和 Apple 接收状态会分别补记，不将这些阶段混同。
+- 最终网页导出显式清空家庭 API／Entra 配置并关闭演示模式，针对性浏览器测试通过 12 组中英文明暗及 320／390／768 宽度场景，覆盖实际触摸／鼠标拖动、键盘、边界、小数、取消、确认与两种表单的最终保存；同一导出的完整 `npm run test:browser` 通过。此前一次完整回归使用了已配置家庭服务的导出，因其与「未配置账户」测试前提不符失败；改为正确的隔离导出后通过，未删除或放宽断言。
+- 最终原生浅色 `ScreenshotCapture.testNativeGestureDecimalAndDraftOnly` 通过：真实上下拖动、±5、小数输入、键盘开启时确认可见、仅更新父表单草稿与取消保持原值。原生检查发现并修复 Yoga 中 `maxWidth` 与 `aspectRatio` 组合造成的绘图／手势高度不一致；改用实际宽度计算高度。复测的手势区域宽 102、高 259.33 pt，与 300 × 360 图形一致，确认按钮在键盘上方且高 48 pt。原生测试使用兼容的 58 壳与本次 JS，不等于最终 59 IPA 验收。
+- 最终原生深色／无障碍 XXXL 的 `ScreenshotCapture.testNativeAppearanceAndLargeText` 也通过；允许内容滚动而不压缩字号，确认高 89 pt，取消为 143 × 65 pt，键盘开启时确认仍可操作。逐张查看最终明暗及键盘截图，没有该范围内的按钮裁切。两轮测试后 SQLite 状态 SHA-256 与测试前一致，未保存测试记录；原有外观／语言／字号已恢复。VoiceOver 实际读屏和真实手机触感尚未验收。
+- 实体 iPhone 可连接，但保留其现有正式／TestFlight 安装，不用开发签名覆盖或重置其资料。隔离 iOS 测试环境只使用虚构个人数据；真实手机最终手感、VoiceOver 与最终 TestFlight 安装仍需验收。
+- 本地正式归档使用第二次冻结树 `d0b73dfa56b6637451486b3d6b925cc0f66e9c2c`（478 文件），冻结源码的 TypeScript 与完整 **853/853** 测试通过；归档钩子另跑 **28 Watch + 10 Widget／桥接** Swift 测试，全部通过。Xcode 归档／IPA 导出成功；三目标准确为 **0.2.3（59）**，实际 Hermes 包含新选择器及已核对的生产配置，OTA／演示模式关闭，咖啡功能和原有价格保护保留。所有归档／导出二进制与 dSYM UUID 匹配，原始描述文件未更换；操作自有临时签名副本已清理。此条仅确认本地安装包，Apple 结果另记。
+- **Apple 最终状态，06:01:36 UTC／17:01 墨尔本**：安装包验证、上传均无错误；准确 delivery/build ID `12a15df4-31f2-4875-80c8-58d51e033e25` 为 **COMPLETE**，**0.2.3（59）VALID / IN_BETA_TESTING**，现有内部组 **Team (Expo)** 与 **Early Birds** 已自动关联。上传只发生一次；未提交外部 Beta 审核或 App Store 审核，公开 **0.2.2（58）READY_FOR_SALE** 保持不变。工作区 iOS build 基线已更新为 59；手机可通过 TestFlight 更新，不需卸载。签名 59 的实际手机安装、触感和 VoiceOver 仍待用户验收。回执、哈希及完整操作记录见运行手册。
+
+| Requirement | Evidence |
+| --- | --- |
+| 放左边拖动 | `left bottle drag increases upward, decreases downward and snaps to 5mL`; `dragging an existing non-step milk amount never reverses direction to round it` |
+| implement并发布到testflight我测试 | 853/853 冻结测试、38/38 原生模型测试与两项原生 UI 检查通过；Apple 0.2.3（59）VALID / IN_BETA_TESTING，现有内部组可用；真实手机安装待用户验收。 |
+
+## App Store 更新提交验证 · 2026-10-08（0.2.2 / build 58）
+
+- 用户授权修改截图、隐私/支持文档和审核说明，并提交最新版审核发布。实时发现 0.2.1（55）已为 Ready for Distribution，因此以 **0.2.2（58）** 准备更新；没有操作旧版发布。新版设置为审核通过后自动发布。
+- 冻结树 `6811b780d283cb9b0a9ea1513d65546cd5b6743d` 与 57 的功能代码、资源和依赖逐字节相同，仅三处版本元数据文件更新。冻结源码严格 TypeScript、**845/845** 测试，以及 **28 Watch + 10 Widget** 原生模型测试通过。
+- 正式 IPA 三目标 0.2.2（58）、Store 签名、原有描述文件、实际 Hermes 正式配置、中文名称/资源、新界面标记、隐私链接与 dSYM UUID 核对通过。OTA 关闭，演示模式关闭，咖啡功能开启；未升级依赖或更改 API/数据库。
+- 手机当前不可用，使用两台新建且隔离的模拟器拍摄真实原生截图；134 条虚构个人记录、无真实姓名/家庭资料。iPad 和 iPhone 最终捕获测试各 **1/1** 通过，包含概览标题与切换按钮同行的原生位置断言。首次 iPhone 捕获有辅助功能树更新时序问题，增加有界等待并干净重跑通过，未改产品源码或删断言。截图逐张查看并校验原始像素尺寸及哈希；5 张 iPhone + 6 张 iPad 已在 Apple 处理完成，保留 1 张准确的 Watch 图。仅替换新草稿旧截图，公开旧版的 16 张图未动。证据在 `work/app-store-submit57-20261008/capture-evidence.json`（文件夹保留旧编号，内容为 58）。
+- 公开隐私标签 11 类数据/用途/关联状态及无跟踪类别核对一致，无需重新发布。公开隐私/支持 HTML 与经审阅的生成文件逐字节一致；新版草稿和公开版本的隐私链接都正确。审核说明已保存为 0.2.2（58），不含私人审核联系方式。
+- **Apple 最终接受检查，11:29 UTC**：安装包验证和上传均成功，无错误；准确回执 COMPLETE，58 为 VALID / APP_STORE_ELIGIBLE，现有内部 TestFlight 组为 IN_BETA_TESTING。0.2.2 已选中准确的 58，在 11:28:58 UTC 正式提交；11:29:03 UTC 新版及提交单均为 **WAITING_FOR_REVIEW**，发布方式 **AFTER_APPROVAL**。提交不是审核通过或已上架；0.2.1（55）仍在线。完整版本、哈希、回执与送审读回见 [运行手册](AZURE-MANUAL-SETUP-RUNBOOK.md)。
+- **未覆盖**：本次实体 iPhone/Watch 安装、完整明暗/中文/大字/VoiceOver、真实双设备家庭及购买流程没有重新验证。截图测试不是这些原生接受测试，也不是全应用 HIG 认证。继承的 Expo Doctor 19/21 提示保持记录，没有为发布绕过检查。
+
+## 喂养放弃、中文标题与记录显示层级 · 2026-10-08（build 57 已上传，Apple 处理中）
+
+- 结束喂养弹窗保留「确认并保存」和「取消，继续喂养」，新增单独的「放弃记录」。iOS/Android 使用系统破坏性确认，网页使用确认框；取消不改记录，确认后仅删除仍与弹窗快照相同的进行中喂养。保存失败保留弹窗和记录，重复点击、过期确认、页面卸载与账号/家庭切换不能误删其他记录。
+- 家庭放弃沿用本机持久队列：已有记录使用捕获的版本删除；未确认的开始操作保留原始字节和操作 ID，仅附加独立持久删除意图，待原操作回执及精确匹配的权威快照后才生成版本化删除。成员只能删除自己的记录，管理员按既有权限；可结束其他成员计时器不等于可删除。服务端/API/数据库契约未改。
+- 独立复核发现「放弃的本机写入失败，同时开始操作回包」可继承未落盘删除意图的竞态。新增回归先复现失败，再用仅在放弃写入期间生效的持久屏障修正；回包转换在写入提交或回滚后重新读取状态。失败/成功两种重叠均有直接控制器测试；后续只读复核未发现剩余具体竞态。
+- 简体、繁体个性化首页标题改为「某某的每天」；无名称分别为「今天的成长小记／今天的成長小記」。用户输入的名称不被品牌替换，英文及其他语言保持原样。
+- 日历与柱状图成为「概览」内部的两种显示方式，作息规律、今天及每日记录不随模式切换消失。切换控件为概览标题行中的独立同级控件，展开时显示、收起时隐藏；窄屏或大字号可换行左对齐。保留日历日期/周/筛选和图表范围；隐藏内容时关闭其日期选择器及详情浮层，保留正常 iOS 详情到编辑/删除的退出交接。
+- 「记录默认视图」按概览、作息规律、每日图表分组：日历/柱状图单选仅属于概览；三项展开偏好独立保存，今天图表始终展开。保留原生开关尺寸与额外点击边距，整行 52 点标签区域可点按；没有通过拉高开关本身扩大点击区域。新提示和组名覆盖全部支持语言。
+- 验证：一次完整 `npm run verify` **840/840** 通过；最终竞态修正后控制器 **180/180**、纯函数/品牌/语言/家庭放弃专项 **38/38**，最终标题行改动后 TypeScript 与相关原生边界组件 **51/51** 通过。完整验证后的增量并未伪称重跑全套。
+- 隔离网页构建显式清空家庭 API、Entra 与演示配置。放弃流程浏览器 **4/4**（简体/繁体/英文、明暗、320/390/768）通过，覆盖保留/继续、实际持久失败、重试、只删目标及重载；Apple 指导页面 **6/6**、睡眠图 **12/12** 与既有本机流程回归通过。均使用虚构本地记录并阻断外部请求，实际外部请求 0。
+- 最终记录偏好浏览器 **2/2** 通过：320 英文浅色／768 中文深色及增强对比度；概览标题行同排、280 窄宽换行左对齐、恢复宽度及折叠隐藏均断言通过。设置分组、独立默认值、24 次标签行／空格键／复选框／复原点击各仅保存一次、重载保留、52 点行目标与无额外键盘焦点通过。已查看最终同行/换行、放弃弹窗和中英文设置截图，无该范围内新增裁切或开关变形。一次窗口宽度恢复的测量竞态改为有界等待浏览器重排并原子读取矩形，保留原布局断言；最终既有浏览器流程再跑通过。
+- Impeccable 的清晰文案与分组指导用于该范围内的改动；优先遵循 Apple 的确认、分段控件及设置惯例。浏览器与原生属性夹具不是整应用 HIG 认证。静态测试配对工具缺少 `tree-sitter-language-pack`，只尝试一次，未安装额外依赖。
+- **后续发布验证**：按用户要求，以冻结树 `8b9c0a31880383c93e533b7db24ec4f935376a06` 本地构建 **0.2.1 (57)**；冻结源码的全套 `npm run verify` **845/845** 通过，另有 Watch **28** 与 Widget **10** 项原生模型测试通过。三目标签名、实际 Hermes 正式配置/新界面标记、中文资源及 dSYM UUID 核对通过。10:23:37 UTC Apple 接收上传无错误，最终 10:26:31 UTC 仍为 PROCESSING，尚未确认 TestFlight 可安装。完整哈希、回执与操作证据见 [运行手册](AZURE-MANUAL-SETUP-RUNBOOK.md)。上传后本地 build 基线更新为 57。
+- **仍未验证**：当前物理 iPhone 不可用；需真机复核 iOS Alert、SQLite、VoiceOver、Dynamic Type、双设备离线删除/撤销权限及界面布局。没有安装真机、发布商店、发布 OTA、修改服务器或触碰真实家庭记录；正式版仍选择已批准的 **55 / PENDING_DEVELOPER_RELEASE / MANUAL**。
+
+| Requirement | Evidence (exact regression name) |
+| --- | --- |
+| 增加取消，放弃记录选项 | `finish feed separates continue, save and destructive discard with confirmation`; `discard removes only the confirmed running feed without mutating other records`; `feed discard one-shot disk failure cannot leak into an overlapping start receipt` |
+| 标题还是某某的小日子，改为和新程序名相关的，例如某某的每天 | `Chinese personalized Today headings use 每天 while preserving user names`; `Today headings remain unchanged in English and other locales` |
+| 日历显示应该在概览中，不是单独的 | `calendar and bars share one stable Records page and a collapsed Overview hides only its own content`; `Overview mode switching preserves calendar week date filter and bar range without hiding Today` |
+| 那个能和overview在同一行吗，如果展开便显示，否则隐藏。如不行，可以考虑左对齐。 | `Overview header keeps separate controls inline and reserves a left-aligned new row for large text` |
+| 还有就是在设置那里，层次要重新考虑下 | `assertSettingsHierarchy`; `assertSwitchPointerAndKeyboardTargets` in `tests/record-preferences-browser.mjs`（最终 2/2 场景通过） |
+
+
+## 咖啡付款前价格核对 · 2026-10-02（build 54 内部 TestFlight 可用）
+
+- 保留 StoreKit 原始价格、币种、地区及本地化价格；界面补充实际币种代码，不推断 `$` 是 AUD。付款前重新读取；价格、币种、地区或显示文本改变时，仅更新界面并提示复核，必须再次点击才会重新检查并请求 Apple 付款。
+- 15 秒目录读取超时、离线、缺失/不合法商品与币种均阻止付款并提供重新载入；不对付款请求本身设置可能导致重复付款的超时。原生读取串行化，过期响应不能覆盖新目录。页面退出/后台化取消付款前检查，返回后只刷新，不自动付款。
+- 咖啡 provider/状态/语言专项 **46 项通过**（含子场景）：`node --import tsx --test src/supportProvider.test.ts src/supportPurchases.test.ts src/supportLocales.test.ts`。覆盖四类价格改变、六类失败、超时后晚到响应、退出/后台/卸载、返回自动刷新、重复点击、旧响应隔离、原生地区变化及恢复交易优先级。全部 12 语言新增提示已补齐。
+- 用户截图证明 build 53 原生目录与 Apple 沙盒付款页存在金额不一致；不证明实际扣款、账号币种或单一根因。真实沙盒新流程、VoiceOver/Dynamic Type 与设备付款结果仍需 TestFlight 验收，不能由模拟 StoreKit 的测试或浏览器布局代替。发布检查点追加至运行手册。
+- 完整 `npm run verify`：TypeScript + **776 项测试通过**；Watch Swift **28**、Widget/桥接 Swift **10** 项通过。首次全套验证发现三个旧测试夹具没有新纯函数依赖/页面激活接口，更新夹具并保留禁用状态、无 StoreKit 加载等断言后全套通过；没有跳过测试。
+- Impeccable/Expo 指导用于保留既有界面、内联复核提示、明确重新载入及无障碍状态播报。补充 RN-web **108 个布局状态 + 1 个再次点击交互**通过，覆盖 EN/zh-Hans/DE × 明暗 × 320/390/768 × 100%/200% 字号。无页面横向溢出、小于 44×44 的控件或浏览器错误；6 个重复 DOM 文本边界警告属于既有英文简介（390/200%），截图复看没有裁切，新状态无发现。不把浏览器字体模拟当作原生 Dynamic Type。
+
+| Requirement | Evidence (exact regression name) |
+| --- | --- |
+| Refresh before checkout; another tap after a changed price/currency | `price safeguard refreshes before checkout and requires another tap for price currency or storefront changes` |
+| Block an unavailable price and allow retry | `price safeguard blocks failed missing and malformed quotes until reload succeeds` |
+| Bounded check; late results cannot pay | `price safeguard times out without payment and ignores the late catalog result` |
+| Page/foreground refresh must never start a purchase | `price safeguard refreshes on foreground only for the visible coffee page`; `price safeguard refreshes after an interrupted check returns without opening checkout` |
+| Leaving cancels a check; simultaneous taps stay serialized | `price safeguard cancels a check when leaving the page backgrounding or unmounting`; `enabled provider blocks rapid repeat taps and quietly unlocks the originating cancellation` |
+| Retain currency/storefront and prevent stale native reads | `iOS price reads retain currency reject storefront changes and serialize fresh native fetches`; `price safeguard ignores an older catalog refresh and blocks synchronous stale taps` |
+| Preserve payment recovery truth | `price safeguard notice never masks recovered transaction finalizing or success` |
+
+- **本地发布：** 冻结树 `854f73d593ad5c7b2106956654d7c1774808e9c2`，iPhone/Watch/Widget `0.2.1 (54)` 归档、原有签名、458 个冻结文件/380 个打包文件、生产配置、Hermes safeguard/coffee=true/demo=false 和三目标 dSYM UUID 全部验证。Apple `03:43:36Z` 校验通过，`03:45:44Z` 直接上传成功，delivery `81b0c399-9159-4cbe-93a6-e3ff290e5509`。`03:46:46Z` build 尚未列出，delivery 为 **PROCESSING**、无错误/警告；尚不宣称内部测试可用。未使用 EAS 云构建或提交公开审核，未改现有价格或家庭服务。临时签名副本已清理，IPA/归档/源码/dSYM 保留。
+
+- **后续回读 `03:54:30Z`：** build 54 为 `VALID` / 内部 `IN_BETA_TESTING`，Team (Expo) 和 Early Birds 已关联。外部仍 `READY_FOR_BETA_SUBMISSION`，未提交公开/外部审核。检查图标请求时确认：上传包有真实 1024×1024、不透明的 AppIcon；Apple 已提取 Phone/Watch 图标。App Store 的 1.0 草稿未选构建；未擅自修改首发版本号或关联构建。真机付款等验收仍待完成。
+
+## 咖啡澳元价格修正 · 2026-10-02（Apple 配置已回读，无新构建）
+
+- 用户明确指定 AUD 后，将三档澳洲基准价改为 **A$1.99 / A$3.99 / A$5.99**。`03:08:25Z` 回读全部准确，175 地区/未来地区开关、36 条本地化保持一致；美国区自动等值为 US$0.99 / US$2.99 / US$3.99，不硬编码跨币种同价。
+- 用户的 build 53 真机截图已显示三档商品，证明页面可加载目录；其旧价格匹配当时美国区等值，但不能仅凭 `$` 确定账号地区。尚无付款成功、取消或恢复的真机证据，也尚未收到新 AUD 价格的真机确认。
+- 源码已核对从 StoreKit 使用 `displayPrice`，重新进入页面会重新加载产品。因此未改应用代码、未重新构建或上传；只更新 Apple 配置、操作辅助脚本与文档。相关源代码测试无需因配置改价重跑。详细前后对照见运行手册最新价格修正条目。
+
+## 咖啡支持启用 · 2026-10-02（build 53 内部 TestFlight 可用，真实沙盒待验收）
+
+- 修复延迟批准/历史同 SKU 回调关联、过期全局错误干扰、重复点击与完成交易重试；增加 5 项启用状态 provider 直接回归。使用每次购买独立的随机 UUID，未关联 App/家庭账号，不新增持久化或 Azure 接口。
+- 咖啡页面、More 入口和隐私说明覆盖全部 12 语言；5 项语言测试覆盖完整键、占位符、StoreKit 动态价格、地区语言变体和状态一致性。支持入口仅在 iOS 启用，Android/web 不加载支付 hooks。
+- `npm run verify` 的 TypeScript 和 **752 项测试**通过；Watch Swift **28** 项、Widget/桥接 Swift **10** 项通过。完整 Web 导出和 `npm run test:browser` 通过。首次浏览器运行误载本机生产 `.env.local`，在“家庭服务未配置”测试处失败；清缓存、禁用 dotenv 并清除导出进程中的五个公开配置变量后通过，未改真实服务或削弱断言。
+- 按 Impeccable 做实际 SupportScreen 的隔离 RN-web 检查：EN/zh-Hans/DE，浅/深色，320/390/768 宽和两倍字号，合计 32 场景。修复德语加载提示长词溢出后一次确认批次无发现；核对默认不选金额、选择不触发付款、只有明确按钮触发，以及各状态返回操作。截图全部标记虚构价格，不是原生或 Apple 审核证据。
+- App Store Connect 三档 Consumable 已创建，批准的澳洲基准价、全部 175 地区/未来地区及 36 条本地化均回读一致。Paid Apps/银行/税务由用户确认完成，未独立检查 Business。产品仍 `MISSING_METADATA`；审核截图、原生沙盒、VoiceOver/Dynamic Type 和公共审核尚未完成。构建、上传与 Apple 处理另行记录。
+- 本机完成 `0.2.1 (53)` 归档，源码树 `63489c736e2987eb98a26d2023cd90882610c727`。三目标原有签名和 dSYM UUID、12 语言、内嵌配置及 Hermes 的 coffee=true/demo=false 验证通过；OTA 仍关闭。Apple 于 `02:43:52Z` 校验通过，`02:47:17Z` 上传成功，delivery `10679c82-afed-4a8f-942d-6e624f946b91`；`02:47:27Z` 尚未列出新 build，待处理状态回读，不重复上传。精确 SHA、归档、清理和未验收项见运行手册 build 53 条目；未 commit/push、正式上架或进行真实付款。
+- **最终回读 `02:57:05Z`：** 同一 build 为 `VALID`，内部 `IN_BETA_TESTING`，现有 **Team (Expo)** 与 **Early Birds** 已关联、可更新；外部为 `READY_FOR_BETA_SUBMISSION`。未修改组成员、发起外部审核或重复上传。最终咖啡专项 27 项再次通过，`git diff --check` 通过。真实沙盒购买与原生可访问性仍未验证。
+
+## 本地 TestFlight build 52 · 2026-10-02（Apple 已处理，内部测试可用）
+
+- 在未修改用户工作区分支/索引的情况下，冻结当前源码树 `0495f955ecb15876cdf79b2d622768e75522d490`，包含作息规律等宽窄列及 Watch 喂奶按钮样式。相较 build 51 无 API、SQL、同步协议或依赖锁文件改动；这不是新 Git commit/push。
+- 冻结源码的 TypeScript 与 741 项测试、Watch Swift 28 项、Widget/桥接 Swift 10 项通过；对应 UI 源码已通过完整浏览器回归和 12 场景作息图验证。Xcode 26.5/EAS CLI 24.8.0 全程本地构建，未用 EAS 云构建/云提交。
+- Phone/Watch/Widget 均为 `0.2.1 (52)`：原有 Store profiles、深签名、12 语言资源、App Group、production push、生产连接配置、内嵌 Hermes、禁用 OTA/咖啡购买以及三目标 dSYM UUID 检查通过。IPA、源码压缩包、dSYM 和脱敏日志保存在忽略的 `artifacts/`，Xcode archive 保留。
+- Apple 在 `2026-10-02T01:30:18Z` 校验通过，并在 `01:32:41Z` 返回上传成功，delivery UUID `fad162c6-d9db-47b9-96fa-8f66bdf136c9`。`01:38:47Z` 确认同一 build 为 `VALID`、`IN_BETA_TESTING`，现有 **Team (Expo)** 和 **Early Birds** 内部组可更新。外部状态 `READY_FOR_BETA_SUBMISSION`，本次未提交外部审核或修改测试组。临时签名和上传凭据已清理；仓库构建号已更新为 52，详见运行手册 build 52 条目。
+- 仍需真机检查更新后启动、图表/大字号/VoiceOver、Watch 按钮与同步、Widget。本次未安装/卸载应用或改动真实家庭数据。既有 Expo Doctor 和构建工具依赖告警保留为维护项，不作无告警声明。
+
+## 作息规律周视图 · 2026-10-02（源码变更，未发布）
+
+- 记录页「概览」下新增默认收起的「作息规律 / Daily rhythm」：七个本地日期共用 00–24 时轴，睡眠为紫色时间块、喂奶为蓝色圆点，可按周翻页、返回今天及展开当天明细。跨午夜与夏令时保留实际时间和时长，重叠睡眠汇总去重；空白仅表示没有记录。沿用既有 Card、可缩放系统文字与明暗/增强对比度配色，不改原始记录、持久化、家庭同步或服务端。
+- 根据「显示窄一点」反馈，日期列改为按当天圆点拥挤程度独立留宽，不再由最拥挤的一天撑宽整周。专项虚构样例在小屏上的七列总宽从 574 pt 缩至 346 pt，普通日期仍至少 44 pt；保留 9 pt 圆点、真实时间比例和大字号扩展。窄化后的完整 `npm run verify`、10 项原生属性模拟及 12 场景作息图浏览器测试通过；人工复看 390 px 英文浅色和 320 px 中文深色截图，独立只读复核未发现新增阻塞问题。小屏仍可横向滚动，不宣称所有设备均能同时容纳七天。
+- 用户进一步说明正常时段只有一次喂奶，**最终改为七天统一等宽窄列**，不再根据喂奶数量扩展。圆点居中，纵坐标保持原始钟点；移除仅用于显示的喂奶分栏计算，保留睡眠重叠分栏。旧数据中同刻或夏令时重复钟点的记录不被合并、删减或移动时间，完整明细和计数仍保留。12 场景浏览器测试新增等宽、居中、原始时间及意外同刻记录明细完整断言；10 项原生属性模拟、完整 `npm run verify` 和 `npm run test:browser` 均通过。复看 390 px 英文浅色和 320 px 中文深色截图，独立复核未发现新增阻塞问题，布局检测与 `git diff --check` 无发现；仍未真机安装或发布。
+- 完整 `npm run verify` 通过；最后一处日期列最小宽度 44 pt 修正后，TypeScript、10 项原生属性模拟及 19 项数据/语言专项测试重新通过。最终完整 `npm run test:browser` 和 `npm run test:routine-timeline` 均通过；后者覆盖 320/390/768 px × 中英文 × 明暗共 12 场景，检查默认位置、翻页、完整跨夜明细、收起重置、固定时轴、无页面横向溢出及虚构记录未变。外部请求受阻断保护，实际尝试数为 0。
+- 最终 Web 与 iOS/Hermes 导出通过；清缓存隔离导出的 Web 配置初始化字段为空，Hermes 中未检出正式 API/tenant/client/scope 值，不是发布构建。浏览器测试修正了过期的固定出生日期样例，改为相对当前日期两个月；隔离导出使用 `--clear` 排除旧环境缓存，未改产品配置。`git diff --check` 通过，浏览器截图保存在忽略的 `work/routine-timeline-review/`。
+- **仍需真机验收**：iPhone/iPad 原生截图、VoiceOver 焦点与播报、实际 Dynamic Type、横向滚动及触控；浏览器截图和原生属性模拟不能代替这些检查。本轮没有安装/卸载应用、原生签名归档、commit/push 或 TestFlight 提交，没有操作真实家庭数据。
+
 ## 本地 TestFlight build 46 · 2026-09-28（Apple 已处理，现有测试组可用）
 
 - 将远端 `feature/family-invitations` 的 5 个提交与本机全部相关应用、Watch、测试和文档变更合并，发布源码提交 `dc15fb8cbbad78ba59ad2f8ea4781b840423a4c8`，Git tree `cce7be0a9ea60b8eef1d7e2243d2fdda9fde87d9`。保留本机 agent/Impeccable 配置，不作为产品源码发布。包含简化后的今日汇总标签、图表与录入改进、Watch 5 mL 档位及远端 Phone/Watch/Widget 语义图标；咖啡入口仍关闭。

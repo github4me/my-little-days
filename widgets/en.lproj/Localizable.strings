@@ -1,11 +1,34 @@
 "widget.gallery.name" = "Today's care";
+"widget.lock.feed" = "Feed";
+"widget.lock.awake" = "Awake";
+"widget.lock.asleep" = "Asleep";
 "widget.gallery.description" = "Today's recorded milk, nappy changes and sleep. Tap to open Today.";
+"widget.gallery.feed.description" = "Time since the last feed, in large text. Place it beside Sleep to fill the Lock Screen row.";
+"widget.gallery.sleep.description" = "Time asleep or awake, in large text. Place it beside Feed to fill the Lock Screen row.";
 "widget.today" = "Today";
 "widget.milk" = "Milk";
 "widget.nappies" = "Nappies";
 "widget.sleep" = "Sleep";
 "widget.recorded_sleep" = "Recorded sleep";
 "widget.unit.ml" = "mL";
-"widget.unit.hour_short" = "h";
 "widget.updated" = "Updated ";
 "widget.empty" = "Open Little Days\nto update today";
+"widget.since_feed" = "Last feed: %@ ago";
+"widget.no_feed" = "No feed recorded";
+"widget.since_sleep" = "Last woke: %@ ago";
+"widget.asleep_for" = "Asleep for %@";
+"widget.no_sleep" = "No sleep recorded";
+"widget.last_feed" = "Last feed";
+"widget.awake" = "Awake";
+"widget.asleep" = "Asleep";
+"widget.open_app" = "Open app to update";
+"widget.no_record" = "No record";
+
+/* Lock Screen sleep recording */
+"control.sleep.title" = "Sleep recording";
+"control.sleep.state" = "Sleeping";
+"control.sleep.start" = "Fell asleep";
+"control.sleep.wake" = "Woke up";
+"control.sleep.pending" = "Saved on this iPhone · open app to sync";
+"control.sleep.review" = "Open app to check";
+"control.sleep.description" = "Record falling asleep or waking up. Saved on this iPhone; open My Little Days to sync with your family.";

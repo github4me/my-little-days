@@ -185,3 +185,32 @@ export function serializeOwnerSeed(draft: OwnerSeedDraft): string {
     ),
   );
 }
+
+// A sibling's seed carries the same reviewed contract as the first child's,
+// but never any invitation: the family's recipients belong to its first seed.
+export function prepareChildSeed(
+  source: State,
+  extras: FamilyExtraRecord[],
+): OwnerSeedDraft {
+  const draft = draftFor(source, [], extras);
+  encode(draft);
+  return draft;
+}
+
+export function serializeChildSeed(draft: OwnerSeedDraft): string {
+  if (
+    !draft ||
+    draft.schemaVersion !== 1 ||
+    !Array.isArray(draft.inviteeEmails) ||
+    draft.inviteeEmails.length !== 0 ||
+    draft.extrasSchemaVersion !== 1 ||
+    draft.extraRecords === undefined
+  )
+    return invalid("owner_invalid_data");
+  return encode(draftFor(draft.source, [], draft.extraRecords));
+}
+
+// The service bounds the whole upload, not each child separately.
+export function assertOwnerSeedsFit(serialized: string[]) {
+  boundedUtf8(serialized.join(""), OWNER_SEED_MAX_BYTES);
+}

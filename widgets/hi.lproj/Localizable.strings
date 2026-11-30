@@ -1,11 +1,34 @@
 "widget.gallery.name" = "आज की देखभाल";
+"widget.lock.feed" = "दूध";
+"widget.lock.awake" = "जागे";
+"widget.lock.asleep" = "सोए";
 "widget.gallery.description" = "आज दर्ज दूध, डायपर बदलाव और नींद। आज का पेज खोलने के लिए टैप करें।";
+"widget.gallery.feed.description" = "पिछले आहार के बाद का समय, बड़े अक्षरों में। “नींद” के साथ रखने पर लॉक स्क्रीन की पूरी पंक्ति भर जाती है।";
+"widget.gallery.sleep.description" = "सोने या जागने का समय, बड़े अक्षरों में। “दूध” के साथ रखने पर लॉक स्क्रीन की पूरी पंक्ति भर जाती है।";
 "widget.today" = "आज";
 "widget.milk" = "दूध";
 "widget.nappies" = "डायपर";
 "widget.sleep" = "नींद";
 "widget.recorded_sleep" = "दर्ज नींद";
 "widget.unit.ml" = "mL";
-"widget.unit.hour_short" = "घं.";
 "widget.updated" = "अपडेट: ";
 "widget.empty" = "आज अपडेट करने के लिए\nLittle Days खोलें";
+"widget.since_feed" = "पिछली फ़ीड: %@ पहले";
+"widget.no_feed" = "कोई फ़ीड दर्ज नहीं";
+"widget.since_sleep" = "%@ पहले जागे";
+"widget.asleep_for" = "%@ से सो रहे हैं";
+"widget.no_sleep" = "नींद का रिकॉर्ड नहीं";
+"widget.last_feed" = "पिछला आहार";
+"widget.awake" = "जागे हुए";
+"widget.asleep" = "सोए हुए";
+"widget.open_app" = "अपडेट करने के लिए ऐप खोलें";
+"widget.no_record" = "कोई रिकॉर्ड नहीं";
+
+/* Lock Screen sleep recording */
+"control.sleep.title" = "Sleep recording";
+"control.sleep.state" = "Sleeping";
+"control.sleep.start" = "Fell asleep";
+"control.sleep.wake" = "Woke up";
+"control.sleep.pending" = "Saved on this iPhone · open app to sync";
+"control.sleep.review" = "Open app to check";
+"control.sleep.description" = "Record falling asleep or waking up. Saved on this iPhone; open My Little Days to sync with your family.";

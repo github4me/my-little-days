@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import type { IdentityLookupReason } from "./family/api";
 
 function clientBoundary() {
   const delays: number[] = [];
@@ -11,13 +12,20 @@ function clientBoundary() {
   const diagnostics: unknown[] = [];
   let now = 0;
   let request:
-    | { url: string; signal: AbortSignal; headers: Record<string, string> }
+    | {
+        url: string;
+        signal: AbortSignal;
+        headers: Record<string, string>;
+        method?: string;
+      }
     | undefined;
   let delayed = false;
   let delayedBody = false;
   let requestCount = 0;
   let responseStatus = 200;
   let responseBody: unknown = { ok: true };
+  let responseEtag: string | null = null;
+  let serverTiming: string | null = null;
   let jsonFails = false;
   let jsonCalls = 0;
   let tokenRequest = async () => "synthetic-test-only";
@@ -27,7 +35,17 @@ function clientBoundary() {
         path: string,
         body?: unknown,
         signal?: AbortSignal,
+        method?: "PUT" | "DELETE",
+        identityReason?: IdentityLookupReason,
       ): Promise<T>;
+      familyConditionalRead<T>(
+        path: string,
+        etag: string | null,
+        signal?: AbortSignal,
+      ): Promise<
+        | { status: "modified"; value: T; etag: string | null }
+        | { status: "not_modified"; etag: string }
+      >;
     },
   };
   const source = readFileSync(
@@ -64,10 +82,19 @@ function clientBoundary() {
     },
     fetch: async (
       url: string,
-      options: { signal: AbortSignal; headers: Record<string, string> },
+      options: {
+        signal: AbortSignal;
+        headers: Record<string, string>;
+        method?: string;
+      },
     ) => {
       requestCount++;
-      request = { url, signal: options.signal, headers: options.headers };
+      request = {
+        url,
+        signal: options.signal,
+        headers: options.headers,
+        method: options.method,
+      };
       if (delayed)
         await new Promise((_, reject) =>
           options.signal.addEventListener("abort", () =>
@@ -77,6 +104,14 @@ function clientBoundary() {
       return {
         ok: responseStatus >= 200 && responseStatus < 300,
         status: responseStatus,
+        headers: {
+          get: (name: string) =>
+            name.toLowerCase() === "etag"
+              ? responseEtag
+              : name.toLowerCase() === "server-timing"
+                ? serverTiming
+                : null,
+        },
         json: async () => {
           jsonCalls++;
           if (jsonFails) throw new Error("invalid private response");
@@ -96,12 +131,16 @@ function clientBoundary() {
     },
     requestCount: () => requestCount,
     jsonCalls: () => jsonCalls,
-    response: (status: number, body?: unknown) => {
+    response: (status: number, body?: unknown, etag: string | null = null) => {
       responseStatus = status;
       responseBody = body;
+      responseEtag = etag;
     },
     failJson: () => {
       jsonFails = true;
+    },
+    serverTiming: (value: string | null) => {
+      serverTiming = value;
     },
     request: () => request,
     token: (request: () => Promise<string>) => {
@@ -115,6 +154,32 @@ function clientBoundary() {
     },
   };
 }
+
+test("only account lookups send the lookup reason to the family API", async () => {
+  const client = clientBoundary();
+  await client.api.familyRequest(
+    "/v1/me",
+    undefined,
+    undefined,
+    undefined,
+    "family_open",
+  );
+  assert.equal(
+    client.request()?.headers["X-LittleDays-Identity-Reason"],
+    "family_open",
+  );
+  await client.api.familyRequest(
+    "/v1/session",
+    undefined,
+    undefined,
+    undefined,
+    "manual",
+  );
+  assert.equal(
+    client.request()?.headers["X-LittleDays-Identity-Reason"],
+    undefined,
+  );
+});
 
 test("v2 requests opt into supplement-compatible snapshots without changing v1", async () => {
   const client = clientBoundary();
@@ -134,6 +199,8 @@ test("v2 requests opt into supplement-compatible snapshots without changing v1",
 });
 
 test("family snapshots and avatar uploads retain a bounded two-minute transfer window", async () => {
+  const v3 = "/v3/families/11111111-1111-1111-1111-111111111111/children";
+  const child = `${v3}/22222222-2222-2222-2222-222222222222`;
   const cases: Array<[string, unknown, number]> = [
     ["/v2/families", { seed: {} }, 120000],
     ["/v2/families/family-a/snapshot", undefined, 120000],
@@ -158,7 +225,22 @@ test("family snapshots and avatar uploads retain a bounded two-minute transfer w
     ["/v1/me", undefined, 30000],
     ["/v1/session", undefined, 15000],
     ["/v2/capabilities", undefined, 15000],
+    ["/v2/sleep-predictions/capabilities", undefined, 15000],
+    ["/v2/sleep-predictions", { schemaVersion: 2 }, 60000],
     ["/v2/families/family-a/profile", { profile: {} }, 15000],
+    [v3, undefined, 15000],
+    [`${child}/snapshot`, undefined, 120000],
+    [`${child}/sleep-feed-snapshot`, undefined, 15000],
+    [
+      `${child}/record-operations`,
+      { operation: { collection: "extra", extraRecord: { kind: "avatar" } } },
+      120000,
+    ],
+    [
+      `${child}/record-operations`,
+      { operation: { collection: "entry" } },
+      15000,
+    ],
   ];
   for (const [path, body, timeout] of cases) {
     const client = clientBoundary();
@@ -171,6 +253,187 @@ test("family snapshots and avatar uploads retain a bounded two-minute transfer w
       "settled requests release their timer",
     );
     assert.equal(client.request()?.signal.aborted, false);
+  }
+});
+
+test("child reads use the first-party V3 transport and reject unrecognized paths before requesting tokens", async () => {
+  const client = clientBoundary();
+  const roster = "/v3/families/11111111-1111-1111-1111-111111111111/children";
+  const child = `${roster}/22222222-2222-2222-2222-222222222222`;
+  client.response(304, undefined, '"child-scope"');
+  const result = await client.api.familyConditionalRead(
+    `${child}/snapshot`,
+    '"child-scope"',
+  );
+  assert.equal(result.status, "not_modified");
+  assert.equal(
+    client.request()?.url,
+    `https://family.example.invalid${child}/snapshot`,
+  );
+  assert.equal(client.request()?.headers["If-None-Match"], '"child-scope"');
+  assert.equal(
+    client.request()?.headers["X-LittleDays-Care-Schema"],
+    undefined,
+  );
+  let tokenCalls = 0;
+  client.token(async () => {
+    tokenCalls++;
+    return "unused";
+  });
+  for (const path of [
+    `${roster}/../snapshot`,
+    `${child}/snapshot?child=other`,
+    `${child}/members`,
+    "/v3/families",
+    "/v3/unsupported",
+  ])
+    await assert.rejects(client.api.familyRequest(path), {
+      code: "invalid_request",
+      status: 0,
+    });
+  assert.equal(tokenCalls, 0);
+  assert.equal(client.requestCount(), 1);
+});
+
+test("the permanent child deletion route is a recognized first-party V3 write", async () => {
+  const client = clientBoundary();
+  const child =
+    "/v3/families/11111111-1111-1111-1111-111111111111/children/22222222-2222-2222-2222-222222222222";
+  client.response(200, {
+    childId: "22222222-2222-2222-2222-222222222222",
+    deletedAt: "2026-11-26T00:00:00Z",
+  });
+  await client.api.familyRequest(`${child}/delete`, { operationId: "op" });
+  assert.equal(
+    client.request()?.url,
+    `https://family.example.invalid${child}/delete`,
+  );
+  assert.equal(client.request()?.method, "POST");
+  for (const path of [
+    `${child}/delete/all`,
+    `${child}/deleted`,
+    `${child}/DELETE?x=1`,
+  ])
+    await assert.rejects(client.api.familyRequest(path, {}), {
+      code: "invalid_request",
+      status: 0,
+    });
+  assert.equal(client.requestCount(), 1);
+});
+
+test("creating a family with its children is a large first-party V3 write and never a read", async () => {
+  const client = clientBoundary();
+  client.response(200, { primary: {}, additionalChildren: [] });
+  await client.api.familyRequest("/v3/families", { operationId: "op" });
+  assert.equal(
+    client.request()?.url,
+    "https://family.example.invalid/v3/families",
+  );
+  assert.equal(client.request()?.method, "POST");
+  // Same upload allowance as the single-child creation route.
+  assert.deepEqual(client.delays, [20000, 120000]);
+  for (const [path, body] of [
+    ["/v3/families", undefined],
+    ["/v3/families/", {}],
+    ["/v3/families?x=1", {}],
+    ["/v3/familiesx", {}],
+  ] as const)
+    await assert.rejects(client.api.familyRequest(path, body), {
+      code: "invalid_request",
+      status: 0,
+    });
+  assert.equal(client.requestCount(), 1);
+});
+
+test("AI requests time out after one minute without automatic retries", async () => {
+  for (const stalledPhase of ["response", "body"]) {
+    const client = clientBoundary();
+    if (stalledPhase === "response") client.delay();
+    else client.delayBody();
+    const pending = client.api.familyRequest("/v2/sleep-predictions", {
+      schemaVersion: 2,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(client.delays, [20000, 60000], stalledPhase);
+    assert.equal(client.request()?.signal.aborted, false);
+    client.elapse(60000);
+    client.callbacks[1]();
+    await assert.rejects(pending, { code: "ai_request_timeout", status: 0 });
+    assert.equal(client.request()?.signal.aborted, true);
+    assert.equal(client.requestCount(), 1);
+    assert.deepEqual(client.cancelled, [1, 2]);
+    assert.deepEqual(client.diagnostics.at(-1), [
+      "[family-request]",
+      {
+        operation: "write",
+        phase: "api",
+        durationMs: 60000,
+        outcome: "timeout",
+      },
+    ]);
+  }
+});
+
+test("AI timeout classification preserves cancellation and confirmed authorization failures", async () => {
+  for (const mode of ["cancel", "forbidden", "token-timeout"] as const) {
+    const client = clientBoundary();
+    const signal = new AbortController();
+    if (mode === "forbidden") {
+      client.response(403);
+      client.delayBody();
+    } else if (mode === "token-timeout") {
+      client.token(() => new Promise(() => {}));
+    } else client.delay();
+    const pending = client.api.familyRequest(
+      "/v2/sleep-predictions",
+      { schemaVersion: 2 },
+      signal.signal,
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    if (mode === "cancel") signal.abort();
+    else client.callbacks[mode === "token-timeout" ? 0 : 1]();
+    await assert.rejects(pending, {
+      code:
+        mode === "cancel"
+          ? "network_unavailable"
+          : mode === "forbidden"
+            ? "forbidden"
+            : "ai_request_timeout",
+      status: mode === "forbidden" ? 403 : 0,
+    });
+    assert.equal(client.requestCount(), mode === "token-timeout" ? 0 : 1);
+    assert.deepEqual(client.cancelled, mode === "token-timeout" ? [1] : [1, 2]);
+  }
+});
+
+test("AI HTTP failures retain fixed codes and discard response details", async () => {
+  for (const [code, status] of [
+    ["ai_timeout", 504],
+    ["ai_invalid_response", 503],
+    ["ai_provider_busy", 503],
+    ["ai_provider_unavailable", 503],
+    ["ai_hourly_limit", 429],
+    ["ai_daily_limit", 429],
+    ["ai_busy", 429],
+  ] as const) {
+    const client = clientBoundary();
+    client.response(status, {
+      code,
+      message: "private-provider-payload",
+      records: [{ note: "private" }],
+    });
+    await assert.rejects(
+      client.api.familyRequest("/v2/sleep-predictions", { schemaVersion: 2 }),
+      (error: any) => {
+        assert.equal(error.code, code);
+        assert.equal(error.status, status);
+        assert.equal(error.message, code);
+        assert.equal(JSON.stringify(error).includes("private"), false);
+        return true;
+      },
+    );
+    assert.equal(client.requestCount(), 1);
+    assert.equal(JSON.stringify(client.diagnostics).includes("private"), false);
   }
 });
 
@@ -473,4 +736,270 @@ test("logout aborts session recognition before its HTTP deadline", async () => {
   await assert.rejects(pending, /network_unavailable/);
   assert.equal(client.request()?.signal.aborted, true);
   assert.deepEqual(client.cancelled, [1, 2]);
+});
+
+test("AI durable job cancellation sends DELETE and accepts a bodyless acknowledgement", async () => {
+  const client = clientBoundary();
+  client.response(204);
+  client.failJson();
+  assert.equal(
+    await client.api.familyRequest(
+      "/v2/sleep-prediction-jobs/fictional-id",
+      undefined,
+      undefined,
+      "DELETE",
+    ),
+    undefined,
+  );
+  assert.equal(client.request()?.method, "DELETE");
+  assert.equal(client.jsonCalls(), 0);
+  assert.equal(client.requestCount(), 1);
+});
+
+test("AI job status reads have a bounded transport timeout without changing generation or non-AI timeouts", async () => {
+  const client = clientBoundary();
+  client.delay();
+  const pending = client.api.familyRequest(
+    "/v2/sleep-prediction-jobs/fictional-id",
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(client.delays, [20000, 15000]);
+  client.callbacks[1]();
+  await assert.rejects(pending, { code: "ai_request_timeout", status: 0 });
+  assert.equal(client.requestCount(), 1);
+  assert.equal(client.request()?.signal.aborted, true);
+});
+
+test("conditional family reads authenticate one GET and return a modified value with its strong validator", async () => {
+  const client = clientBoundary();
+  const value = { revision: "8", entries: [] };
+  client.response(200, value, '"scope-next"');
+  const result = await client.api.familyConditionalRead(
+    "/v2/families/family-a/sleep-feed-snapshot",
+    '"scope-before"',
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), {
+    status: "modified",
+    value,
+    etag: '"scope-next"',
+  });
+  assert.equal(client.request()?.method, "GET");
+  assert.equal(client.request()?.headers["If-None-Match"], '"scope-before"');
+  assert.equal(
+    client.request()?.headers.Authorization,
+    "Bearer synthetic-test-only",
+  );
+  assert.equal(client.request()?.headers["X-LittleDays-Care-Schema"], "2");
+  assert.equal(client.requestCount(), 1);
+  assert.equal(client.jsonCalls(), 1);
+  assert.deepEqual(client.delays, [20000, 15000]);
+  assert.deepEqual(client.cancelled, [1, 2]);
+  assert.doesNotMatch(
+    JSON.stringify(client.diagnostics),
+    /scope-before|scope-next|family-a|Bearer|entries/,
+  );
+});
+
+test("matching conditional 304 reads return without parsing a body or retrying", async () => {
+  const client = clientBoundary();
+  client.response(304, undefined, '"scope-same"');
+  client.failJson();
+  const result = await client.api.familyConditionalRead(
+    "/v2/families/family-a/sleep-feed-snapshot",
+    '"scope-same"',
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), {
+    status: "not_modified",
+    etag: '"scope-same"',
+  });
+  assert.equal(client.jsonCalls(), 0);
+  assert.equal(client.requestCount(), 1);
+  assert.deepEqual(client.cancelled, [1, 2]);
+});
+
+test("modified conditional reads tolerate missing or unsafe response validators without caching them", async () => {
+  for (const etag of [
+    null,
+    "",
+    'W/"weak"',
+    "unquoted",
+    '"line\r\nbreak"',
+    `"${"a".repeat(511)}"`,
+  ]) {
+    const client = clientBoundary();
+    const value = { revision: "1", entries: [] };
+    client.response(200, value, etag);
+    const result = await client.api.familyConditionalRead(
+      "/v2/families/family-a/sleep-feed-snapshot",
+      null,
+    );
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(result)),
+      { status: "modified", value, etag: null },
+      String(etag),
+    );
+    assert.equal(client.request()?.headers["If-None-Match"], undefined);
+    assert.equal(client.jsonCalls(), 1);
+  }
+  const client = clientBoundary();
+  const boundary = `"${"a".repeat(510)}"`;
+  client.response(200, { ok: true }, boundary);
+  const result = await client.api.familyConditionalRead(
+    "/v2/families/family-a/sleep-feed-snapshot",
+    null,
+  );
+  assert.equal(
+    result.etag,
+    boundary,
+    "512 characters including quotes is the maximum accepted validator",
+  );
+});
+
+test("conditional 304 cannot acknowledge a missing, mismatched or unsafe validator", async () => {
+  for (const [expected, returned] of [
+    [null, '"scope"'],
+    ['"scope"', null],
+    ['"scope"', '"other"'],
+    ['"scope"', 'W/"scope"'],
+    ['"scope"', '"line\r\nbreak"'],
+    ['"scope"', `"${"a".repeat(511)}"`],
+  ] as const) {
+    const client = clientBoundary();
+    client.response(304, undefined, returned);
+    client.failJson();
+    await assert.rejects(
+      client.api.familyConditionalRead(
+        "/v2/families/family-a/sleep-feed-snapshot",
+        expected,
+      ),
+      { code: "invalid_response" },
+    );
+    assert.equal(client.jsonCalls(), 0);
+    assert.equal(client.requestCount(), 1);
+  }
+});
+
+test("unsafe outgoing conditional validators fail before token acquisition or HTTP", async () => {
+  for (const etag of ['W/"weak"', '"line\r\nbreak"', `"${"a".repeat(511)}"`]) {
+    const client = clientBoundary();
+    let tokens = 0;
+    client.token(async () => {
+      tokens++;
+      return "unused-token";
+    });
+    await assert.rejects(
+      client.api.familyConditionalRead(
+        "/v2/families/family-a/sleep-feed-snapshot",
+        etag,
+      ),
+      { code: "invalid_request", status: 0 },
+    );
+    assert.equal(tokens, 0);
+    assert.equal(client.requestCount(), 0);
+    assert.equal(client.jsonCalls(), 0);
+    assert.deepEqual(client.delays, []);
+    assert.deepEqual(client.diagnostics, []);
+  }
+});
+
+test("conditional reads reject non-200 success statuses instead of treating them as a snapshot", async () => {
+  for (const status of [201, 202, 204]) {
+    const client = clientBoundary();
+    client.response(status, { revision: "1", entries: [] });
+    await assert.rejects(
+      client.api.familyConditionalRead(
+        "/v2/families/family-a/sleep-feed-snapshot",
+        null,
+      ),
+      { code: "invalid_response" },
+    );
+    assert.equal(client.requestCount(), 1);
+  }
+});
+
+test("conditional reads preserve authentication, revocation and deleted-account denials", async () => {
+  for (const [status, code] of [
+    [401, "sign_in_required"],
+    [403, "membership_revoked"],
+    [410, "account_deleted"],
+  ] as const) {
+    const client = clientBoundary();
+    client.response(status, { code });
+    if (status === 401) client.failJson();
+    await assert.rejects(
+      client.api.familyConditionalRead(
+        "/v2/families/family-a/sleep-feed-snapshot",
+        '"scope"',
+      ),
+      { code, status },
+    );
+    assert.equal(client.requestCount(), 1);
+    if (status === 401) assert.equal(client.jsonCalls(), 0);
+  }
+});
+
+test("conditional reads cancel before token completion and never send a late request", async () => {
+  const client = clientBoundary();
+  let release!: (value: string) => void;
+  client.token(
+    () =>
+      new Promise<string>((resolve) => {
+        release = resolve;
+      }),
+  );
+  const session = new AbortController();
+  const pending = client.api.familyConditionalRead(
+    "/v2/families/family-a/sleep-feed-snapshot",
+    '"scope"',
+    session.signal,
+  );
+  void pending.catch(() => {});
+  await new Promise((resolve) => setImmediate(resolve));
+  session.abort();
+  await assert.rejects(pending, { code: "network_unavailable" });
+  release("late-token");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(client.requestCount(), 0);
+  assert.deepEqual(client.cancelled, [1]);
+});
+
+test("server timing admits only bounded fixed numeric metrics without exposing raw header values", async () => {
+  const client = clientBoundary();
+  client.serverTiming(
+    'directory_lookup;dur=125.25, sql_commands;dur=84;count=4, private_user_email;dur=2, total;dur=600001, serialize;dur=NaN, family_lock;dur=5;desc="private-family-detail"',
+  );
+  await client.api.familyRequest("/v1/me");
+  const timings = client.diagnostics.filter(
+    (entry: any) => entry[0] === "[family-api-timing]",
+  );
+  assert.deepEqual(timings, [
+    [
+      "[family-api-timing]",
+      {
+        operation: "identity",
+        status: 200,
+        metrics: { directory_lookup: 125.25, sql_commands: 84 },
+      },
+    ],
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(client.diagnostics),
+    /private|600001|NaN|family_lock/,
+  );
+});
+
+test("oversized server timing headers are ignored without affecting conditional success", async () => {
+  const client = clientBoundary();
+  client.serverTiming(`total;dur=1,${"private".repeat(300)}`);
+  client.response(304, undefined, '"scope"');
+  const result = await client.api.familyConditionalRead(
+    "/v2/families/family-a/sleep-feed-snapshot",
+    '"scope"',
+  );
+  assert.equal(result.status, "not_modified");
+  assert.equal(
+    client.diagnostics.some((entry: any) => entry[0] === "[family-api-timing]"),
+    false,
+  );
+  assert.equal(client.jsonCalls(), 0);
 });

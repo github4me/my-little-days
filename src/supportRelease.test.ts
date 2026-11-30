@@ -4,11 +4,16 @@ import vm from "node:vm";
 import test from "node:test";
 import ts from "typescript";
 import { SUPPORT_PURCHASES_ENABLED } from "./support/release";
+import * as privacyLinks from "./privacyLinks";
 
 type Element = {
   type: unknown;
   props: Record<string, any>;
 };
+
+test("the approved native coffee release is enabled explicitly in source", () => {
+  assert.equal(SUPPORT_PURCHASES_ENABLED, true);
+});
 
 const createElement = (
   type: unknown,
@@ -66,15 +71,16 @@ function provider(platform: string, enabled = SUPPORT_PURCHASES_ENABLED) {
     "./catalog": {},
     "./purchaseState": {},
     "./purchaseCoordinator": {},
+    "./priceQuote": {},
+    "expo-crypto": { randomUUID: unexpectedHook },
     // Deliberately no ./store or expo-iap: even loading either fails this test.
   });
   return { render: api.SupportPurchaseProvider, contextProvider };
 }
 
-test("this release keeps coffee hidden and inert without loading StoreKit on any platform", async () => {
-  assert.equal(SUPPORT_PURCHASES_ENABLED, false);
+test("a disabled release keeps coffee hidden and inert without loading StoreKit on any platform", async () => {
   for (const platform of ["ios", "android", "web"]) {
-    const { render, contextProvider } = provider(platform);
+    const { render, contextProvider } = provider(platform, false);
     const children = { app: "ordinary recording screens" };
     const element: Element = render({ children });
     assert.equal(element.type, contextProvider);
@@ -99,12 +105,20 @@ test("the enabled implementation remains available behind the explicit release g
   assert.notEqual(element.type, contextProvider);
   assert.equal(typeof element.type, "function");
   assert.equal(element.props.children[0], "app");
+  for (const platform of ["android", "web"]) {
+    const unsupported = provider(platform, true);
+    const hidden: Element = unsupported.render({ children: "app" });
+    assert.equal(hidden.type, unsupported.contextProvider);
+    assert.equal(hidden.props.value.visible, false);
+    assert.equal(hidden.props.value.canPurchase, false);
+  }
 });
 
 function route(visible: boolean) {
   const effects: (() => void)[] = [];
   let reloads = 0;
   let backs = 0;
+  const activity: boolean[] = [];
   const controller = {
     visible,
     canPurchase: true,
@@ -114,6 +128,7 @@ function route(visible: boolean) {
     reloadProducts: async () => {
       reloads++;
     },
+    setScreenActive: (active: boolean) => activity.push(active),
     selectProduct: () => assert.fail("No product selection during routing"),
     purchase: () => assert.fail("No purchase during routing"),
   };
@@ -134,8 +149,16 @@ function route(visible: boolean) {
       backs++;
     },
   });
-  effects.forEach((effect) => effect());
-  return { element, reloads, backs };
+  const cleanups = effects.map((effect) =>
+    effect(),
+  ) as unknown as (() => void)[];
+  return {
+    element,
+    reloads,
+    backs,
+    activity,
+    unmount: () => cleanups.forEach((cleanup) => cleanup?.()),
+  };
 }
 
 test("a stale coffee route returns to More without rendering products or loading them", () => {
@@ -143,10 +166,14 @@ test("a stale coffee route returns to More without rendering products or loading
   assert.equal(disabled.element, null);
   assert.equal(disabled.reloads, 0);
   assert.equal(disabled.backs, 1);
+  assert.deepEqual(disabled.activity, [false]);
   const enabled = route(true);
   assert.equal(enabled.element?.type, "SupportScreen");
   assert.equal(enabled.reloads, 1);
   assert.equal(enabled.backs, 0);
+  assert.deepEqual(enabled.activity, [true]);
+  enabled.unmount();
+  assert.deepEqual(enabled.activity, [true, false]);
 });
 
 test("privacy keeps normal help but does not advertise unavailable purchases", () => {
@@ -161,9 +188,13 @@ test("privacy keeps normal help but does not advertise unavailable purchases", (
       "./ui": { Card: "Card", T: "T", Theme: {}, heading: {}, row: {} },
       "./i18n": {
         t: (value: string) => value,
-        useI18n: () => ({ localize: (_zh: string, en: string) => en }),
+        useI18n: () => ({
+          locale: "en",
+          localize: (_zh: string, en: string) => en,
+        }),
       },
       "./support/release": { SUPPORT_PURCHASES_ENABLED: enabled },
+      "./privacyLinks": privacyLinks,
     });
     const titles: string[] = [];
     const visit = (node: unknown) => {

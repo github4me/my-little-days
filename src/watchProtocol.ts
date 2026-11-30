@@ -10,9 +10,15 @@ export type WatchCommand = {
   workspaceKey: string;
   generation: number;
   bridgeId?: string;
+  source?: "sleep-control";
   snapshotSequence?: number;
   createdAt: string;
-  kind: "create" | "finish-sleep" | "finish-feed" | "resolve-conflict";
+  kind:
+    | "create"
+    | "finish-sleep"
+    | "finish-feed"
+    | "discard-feed"
+    | "resolve-conflict";
   entry?: Entry;
   stoppedAt?: string;
   amount?: number;
@@ -36,9 +42,12 @@ export type WatchReceipt = {
   workspaceKey: string;
   generation: number;
   bridgeId?: string;
+  source?: "sleep-control";
   status: "saved" | "pending" | "shared" | "rejected";
   error?: string;
   conflict?: WatchConflict;
+  /** The phone no longer has a failed change to review; not a successful save. */
+  resolved?: boolean;
 };
 export type WatchLedger = Record<
   string,
@@ -58,10 +67,13 @@ export type WatchContext = {
   formattingLocale?: string;
   /** New recording can be paused without hiding already-issued conflicts. */
   recordingEnabled?: boolean;
+  /** Explicit support for durable, permission-checked feed cancellation. */
+  feedDiscardEnabled?: boolean;
   profile: { name: string; birthDate: string };
   entries: (Entry & {
     version?: string;
     canControl?: boolean;
+    canDiscard?: boolean;
     pendingOperationId?: string;
   })[];
   totals: {
@@ -74,11 +86,37 @@ export type WatchContext = {
   sleepRanges?: [number, number][];
   // Read-only widget access is independent from the Watch recording rollout.
   widgetTotals?: { feedMl: number; diaperCount: number; sleepMinutes: number };
+  /** Only the latest feed timestamp, not its record or family identity. */
+  widgetLastFeedAt?: string;
+  /** Widget-only sleep anchors; never included in the Watch transport. */
+  widgetLastSleepEndedAt?: string;
+  widgetSleepStartedAt?: string;
+  /** Stable elapsed-time origin for today's total while a sleep is ongoing. */
+  widgetSleepTotalAnchor?: string;
+  /** Dedicated iPhone projection. A null projection clears native surfaces. */
+  phone?: PhoneCompanionContext | null;
   bridgeId?: string;
   generation?: number;
   sequence?: number;
   invalidate?: boolean;
 };
+export type PhoneCompanionContext = Pick<
+  WatchContext,
+  | "workspaceKey"
+  | "status"
+  | "expiresAt"
+  | "language"
+  | "locale"
+  | "formattingLocale"
+  | "recordingEnabled"
+  | "entries"
+  | "totalsDate"
+  | "widgetTotals"
+  | "widgetLastFeedAt"
+  | "widgetLastSleepEndedAt"
+  | "widgetSleepStartedAt"
+  | "widgetSleepTotalAnchor"
+>;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const instant = (value: unknown) =>
   typeof value === "string" &&
@@ -100,10 +138,17 @@ export function parseWatchCommand(raw: string): WatchCommand {
     !Number.isSafeInteger(c.generation) ||
     c.generation < 1 ||
     (c.bridgeId !== undefined && !uuid.test(c.bridgeId)) ||
+    (c.source !== undefined &&
+      (c.source !== "sleep-control" ||
+        (c.kind !== "create" && c.kind !== "finish-sleep"))) ||
     !instant(c.createdAt) ||
-    !["create", "finish-sleep", "finish-feed", "resolve-conflict"].includes(
-      c.kind,
-    ) ||
+    ![
+      "create",
+      "finish-sleep",
+      "finish-feed",
+      "discard-feed",
+      "resolve-conflict",
+    ].includes(c.kind) ||
     (c.dependsOn !== undefined && !uuid.test(c.dependsOn)) ||
     (c.baseVersion !== undefined &&
       (typeof c.baseVersion !== "string" || c.baseVersion.length > 128))
@@ -135,9 +180,31 @@ export function parseWatchCommand(raw: string): WatchCommand {
       c.entry.note !== ""
     )
       throw new Error("invalid_watch_command");
-  } else if (!instant(c.stoppedAt)) throw new Error("invalid_watch_command");
+    if (
+      c.source === "sleep-control" &&
+      (c.entry.type !== "sleep" || c.entry.end)
+    )
+      throw new Error("invalid_watch_command");
+  } else if (c.kind !== "discard-feed" && !instant(c.stoppedAt))
+    throw new Error("invalid_watch_command");
   if (c.expectedEntry !== undefined)
     c.expectedEntry = validateEntry(c.expectedEntry);
+  if (
+    c.kind === "discard-feed" &&
+    (c.entry !== undefined ||
+      c.stoppedAt !== undefined ||
+      c.amount !== undefined ||
+      !c.expectedEntry ||
+      c.expectedEntry.id !== c.recordId ||
+      c.expectedEntry.type !== "feed" ||
+      c.expectedEntry.feedRunning !== true ||
+      c.expectedEntry.end !== undefined ||
+      c.expectedEntry.note !== "" ||
+      (c.baseVersion !== undefined && !c.baseVersion) ||
+      (c.baseVersion !== undefined) === (c.dependsOn !== undefined) ||
+      c.dependsOn === c.commandId)
+  )
+    throw new Error("invalid_watch_command");
   return c;
 }
 
@@ -175,8 +242,44 @@ function canonical(value: unknown): unknown {
     );
   return value;
 }
-export const watchFingerprint = (command: WatchCommand) =>
-  JSON.stringify(canonical(command));
+export const watchFingerprint = ({
+  source: _source,
+  ...command
+}: WatchCommand) => JSON.stringify(canonical(command));
+// Hash this complete source on the phone; never publish its private note.
+export const watchDiscardSource = (entry: Entry) =>
+  JSON.stringify(canonical(validateEntry(entry)));
+
+function ownWatchStart(
+  ledger: WatchLedger | undefined,
+  command: WatchCommand,
+): WatchCommand {
+  const dependency = command.dependsOn && ledger?.[command.dependsOn];
+  if (!dependency) throw new Error("watch_dependency_pending");
+  if (dependency.receipt.status === "rejected")
+    throw new Error("watch_dependency_rejected");
+  const original = parseWatchCommand(dependency.fingerprint);
+  if (
+    original.kind !== "create" ||
+    !original.entry ||
+    original.recordId !== command.recordId ||
+    original.workspaceKey !== command.workspaceKey ||
+    original.bridgeId !== command.bridgeId ||
+    original.generation !== command.generation
+  )
+    throw new Error("record_changed");
+  return original;
+}
+
+export function requireWatchDiscardDependency(
+  ledger: WatchLedger | undefined,
+  command: WatchCommand,
+  current: Entry,
+) {
+  const original = ownWatchStart(ledger, command);
+  if (watchDiscardSource(original.entry!) !== watchDiscardSource(current))
+    throw new Error("record_changed");
+}
 export function watchReceipt(
   command: WatchCommand,
   status: WatchReceipt["status"],
@@ -189,6 +292,7 @@ export function watchReceipt(
     workspaceKey: command.workspaceKey,
     generation: command.generation,
     ...(command.bridgeId ? { bridgeId: command.bridgeId } : {}),
+    ...(command.source ? { source: command.source } : {}),
     status,
     ...(error ? { error } : {}),
   };
@@ -238,7 +342,11 @@ export function validateWatchLedger(value: unknown): WatchLedger | undefined {
       receipt.workspaceKey !== command.workspaceKey ||
       receipt.generation !== command.generation ||
       receipt.bridgeId !== command.bridgeId ||
+      (receipt.source !== undefined && receipt.source !== "sleep-control") ||
       !["saved", "pending", "shared", "rejected"].includes(receipt.status) ||
+      (receipt.resolved !== undefined &&
+        (typeof receipt.resolved !== "boolean" ||
+          receipt.status !== "rejected")) ||
       (receipt.conflict !== undefined && receipt.status !== "rejected")
     )
       throw new Error("local_data_invalid");
@@ -313,6 +421,15 @@ export function watchEntryChange(
       command.expectedEntry.feedKind !== entry.feedKind)
   )
     throw new Error("record_changed");
+  if (command.kind === "discard-feed") {
+    if (
+      !command.expectedEntry ||
+      watchDiscardSource({ ...entry, note: "" }) !==
+        watchDiscardSource(command.expectedEntry)
+    )
+      throw new Error("record_changed");
+    return null;
+  }
   return command.kind === "finish-sleep"
     ? finishLiveSleep(entry, command.stoppedAt!)
     : finishFeed(entry, command.stoppedAt!, command.amount);
@@ -322,10 +439,36 @@ export function applyPersonalWatchCommand(
   ledger: WatchLedger | undefined,
   command: WatchCommand,
   now = Date.now(),
+  currentDiscardVersion?: string,
 ) {
   const prior = previousWatchReceipt(ledger, command);
   if (prior) return { state, ledger: ledger!, receipt: prior };
+  if (
+    command.kind === "discard-feed" &&
+    command.dependsOn &&
+    ledger?.[command.dependsOn]?.receipt.status === "rejected"
+  )
+    throw new Error("watch_dependency_rejected");
+  if (
+    command.kind === "discard-feed" &&
+    command.dependsOn &&
+    ledger?.[command.dependsOn]?.receipt.status === "saved" &&
+    !state.entries.some((entry) => entry.id === command.recordId)
+  )
+    throw new Error("record_changed");
   const entry = watchEntryChange(state, command, now);
+  if (command.kind === "discard-feed") {
+    const current = state.entries.find((item) => item.id === command.recordId)!;
+    if (command.dependsOn) {
+      requireWatchDiscardDependency(ledger, command, current);
+      if (ledger?.[command.dependsOn]?.receipt.status !== "saved")
+        throw new Error("watch_dependency_pending");
+    } else if (
+      !currentDiscardVersion?.startsWith("sha256:") ||
+      command.baseVersion !== currentDiscardVersion
+    )
+      throw new Error("record_changed");
+  }
   const next = validateState({
     ...state,
     entries: [

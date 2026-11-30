@@ -144,7 +144,13 @@ function wrapperWorld() {
       createFamilyFromSeed: async (draft) => {
         world.saves.push({ key: account, draft: plain(draft) });
       },
+      createFamilyWithChildren: async (family) => {
+        world.familySaves.push(plain(family));
+      },
     },
+    // Other child profiles on this device: { id, state, archived, extras }.
+    siblings: [],
+    familySaves: [],
     stored: null,
     loads: [],
     saves: [],
@@ -215,9 +221,37 @@ function wrapperWorld() {
     },
     "./OwnerSetupCard": { __esModule: true, default: "OwnerSetupCard" },
     "./personalExtras": {
-      loadPersonalExtras: async () => {
+      loadPersonalExtras: async (childId) => {
         if (world.captureError) throw world.captureError;
-        return plain(world.extras);
+        const sibling = world.siblings.find(({ id }) => id === childId);
+        return plain(sibling ? sibling.extras : world.extras);
+      },
+    },
+    "../storage": {
+      listPersonalChildren: async () => [
+        ...(world.originalRemoved
+          ? []
+          : [
+              {
+                id: "primary",
+                ...plain(world.source.profile),
+                archived: world.originalHidden === true,
+              },
+            ]),
+        ...world.siblings.map(({ id, state, archived }) => ({
+          id,
+          ...plain(state.profile),
+          archived: archived === true,
+        })),
+      ],
+      loadPersonalChildForSeed: async (childId = "primary") => {
+        const sibling = world.siblings.find(({ id }) => id === childId);
+        return sibling
+          ? { state: plain(sibling.state), archived: sibling.archived === true }
+          : {
+              state: plain(world.source),
+              archived: world.originalHidden === true,
+            };
       },
     },
     "./pilotStorage": {
@@ -580,4 +614,167 @@ test("native pre-auth discard rollback preserves both old rows and queue remains
     JSON.parse(world.tables.pilot_accounts.get(account)),
     plain(world.emptyPilot),
   );
+});
+
+function sibling(id, name, { archived = false, running = false } = {}) {
+  return {
+    id,
+    archived,
+    state: {
+      schemaVersion: 1,
+      profile: { name, birthDate: "2026-02-03", sex: "male" },
+      entries: [
+        {
+          id: `${name}-sleep`,
+          type: "sleep",
+          start: "2026-09-02T01:00:00.000Z",
+          ...(running ? {} : { end: "2026-09-02T02:00:00.000Z" }),
+          note: "",
+        },
+      ],
+    },
+    extras: [
+      { id: "avatar", kind: "avatar", dataUrl: null },
+      {
+        id: "play-2026-09-02-face",
+        kind: "play-checkin",
+        day: "2026-09-02",
+        activityId: "face",
+      },
+    ],
+  };
+}
+const secondId = "b1000000-0000-4000-8000-000000000001";
+const hiddenId = "b1000000-0000-4000-8000-000000000002";
+
+test("a device with several child profiles reviews and uploads every one of them, including a hidden child", async () => {
+  const world = wrapperWorld();
+  world.siblings = [
+    sibling(secondId, "Second"),
+    sibling(hiddenId, "Hidden", { archived: true }),
+  ];
+  let card = await world.ready();
+  // Before review the card already names every profile that will be uploaded.
+  assert.deepEqual(
+    [...card.otherChildren].map(({ name, hidden, total }) => [
+      name,
+      hidden,
+      total,
+    ]),
+    [
+      ["Second", false, undefined],
+      ["Hidden", true, undefined],
+    ],
+  );
+  const draft = await card.onPrepare(recipient);
+  assert.deepEqual(plain(draft.inviteeEmails), [recipient]);
+  card = world.render() && world.card();
+  assert.deepEqual(
+    [...card.otherChildren].map(
+      ({ key, name, hidden, total, playCheckins, hasPhoto }) => [
+        key,
+        name,
+        hidden,
+        total,
+        playCheckins,
+        hasPhoto,
+      ],
+    ),
+    [
+      [secondId, "Second", false, 1, 1, false],
+      [hiddenId, "Hidden", true, 1, 1, false],
+    ],
+  );
+  assert.equal(world.familySaves.length, 0);
+  await card.onSave(draft);
+  assert.equal(world.saves.length, 0);
+  const [family] = world.familySaves;
+  assert.deepEqual(family.first.source, plain(world.source));
+  assert.deepEqual(family.first.inviteeEmails, [recipient]);
+  assert.deepEqual(
+    family.others.map(({ localChildId, archived, seed }) => [
+      localChildId,
+      archived,
+      seed.source.profile.name,
+      seed.inviteeEmails.length,
+      seed.counts.total,
+    ]),
+    [
+      [secondId, false, "Second", 0, 1],
+      [hiddenId, true, "Hidden", 0, 1],
+    ],
+  );
+});
+
+test("several children are not uploaded when any of them changed, appeared, disappeared or has a running timer", async () => {
+  for (const change of [
+    (world) => {
+      world.siblings[0].state.entries[0].note = "edited";
+    },
+    (world) => {
+      world.siblings[1].archived = false;
+    },
+    (world) => {
+      world.siblings.push(
+        sibling("b1000000-0000-4000-8000-000000000003", "Third"),
+      );
+    },
+    (world) => {
+      world.siblings = [];
+    },
+    (world) => {
+      world.siblings[0].extras.pop();
+    },
+  ]) {
+    const world = wrapperWorld();
+    world.siblings = [
+      sibling(secondId, "Second"),
+      sibling(hiddenId, "Hidden", { archived: true }),
+    ];
+    const card = await world.ready();
+    const draft = await card.onPrepare(recipient);
+    change(world);
+    world.render();
+    await assert.rejects(card.onSave(draft), /owner_source_changed/);
+    assert.equal(world.familySaves.length, 0);
+    assert.equal(world.saves.length, 0);
+  }
+  const world = wrapperWorld();
+  world.siblings = [sibling(secondId, "Second", { running: true })];
+  const card = await world.ready();
+  await assert.rejects(card.onPrepare(recipient), /owner_active_timer/);
+  assert.equal(world.familySaves.length, 0);
+});
+
+test("the first visible child leads the family, and a device with no visible or no remaining child cannot start one", async () => {
+  // The original profile is hidden: the first visible sibling leads, and the
+  // hidden original is uploaded as a sibling under a stable identifier.
+  let world = wrapperWorld();
+  world.originalHidden = true;
+  world.siblings = [sibling(secondId, "Second")];
+  let card = await world.ready();
+  assert.equal(card.profile.name, "Second");
+  const draft = await card.onPrepare(recipient);
+  await card.onSave(draft);
+  const [family] = world.familySaves;
+  assert.equal(family.first.source.profile.name, "Second");
+  assert.deepEqual(
+    family.others.map(({ localChildId, archived, seed }) => [
+      localChildId,
+      archived,
+      seed.source.profile.name,
+    ]),
+    [["00000000-0000-4000-8000-000000000001", true, world.source.profile.name]],
+  );
+
+  world = wrapperWorld();
+  world.originalHidden = true;
+  card = await world.ready();
+  await assert.rejects(card.onPrepare(recipient), /personal_child_archived/);
+
+  world = wrapperWorld();
+  world.originalRemoved = true;
+  card = await world.ready();
+  await assert.rejects(card.onPrepare(recipient), /personal_child_removed/);
+  assert.equal(world.saves.length + world.familySaves.length, 0);
 });

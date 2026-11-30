@@ -185,7 +185,7 @@ Current full-history schema is version 2, with shared extras schema version 1. T
 
 | Method and path | Result |
 | --- | --- |
-| `GET /v2/capabilities` | `{schemaVersion:2,recordKinds:["feed","diaper","sleep","growth","milestone","care"],maxSeedBytes:33554432,extrasSchemaVersion:1,careSchemaVersion:2,conflictReplacementEnabled:true}` |
+| `GET /v2/capabilities` | `{schemaVersion:2,recordKinds:["feed","diaper","sleep","growth","milestone","care"],maxSeedBytes:33554432,extrasSchemaVersion:1,careSchemaVersion:2,conflictReplacementEnabled:true,collaborativeEditingEnabled:true}` |
 | `POST /v2/families` | Atomic owner setup and full snapshot |
 | `GET /v2/families/{familyId}/snapshot` | Authorized full snapshot; supports `If-None-Match` |
 | `POST /v2/families/{familyId}/record-operations` | Versioned entry/care/extra create, update or delete |
@@ -268,6 +268,7 @@ Mobile activation waits for validation and durable storage of the authorized ful
   extraRecords: [{record: FamilyExtraRecord, version, recordedBy, lastEditedBy}],
   crossMemberTimerCompletionEnabled: boolean,
   conflictReplacementEnabled: boolean,
+  collaborativeEditingEnabled: boolean,
   family: {id, babyName, role, membershipId, babyBirthDate, profileVersion},
   historyId, revision,
   members: [{id, displayName, email, role, membershipId, status, endedAt}],
@@ -284,6 +285,8 @@ Full clients consume entries, careRecords and extraRecords; empty feeds preserve
 `crossMemberTimerCompletionEnabled` is true only when the serving API enforces the narrow completion contract. Clients must treat a missing or false value as unsupported and keep cross-member completion controls disabled; author and owner behavior remains available under the ordinary permission rules. The flag is represented in the snapshot ETag so an API rollback cannot reuse a cached enabled response.
 
 `conflictReplacementEnabled` is true only when the serving API can issue and verify durable feed/sleep conflict receipts. Clients must treat a missing or false value as unsupported. The flag is also represented in the ETag. A replacement-capable client must not infer permission from a changed rowversion alone.
+
+`collaborativeEditingEnabled` advertises shared-record editing and deletion. Only explicit `true` enables the new client permissions and opt-in last-server-save-wins save / first-delete-wins deletion policies. It is included in the snapshot ETag. This addition is implemented locally on 24 October 2026; deployment and device acceptance are separate, outstanding actions. Older clients/APIs retain the compatibility behavior described below.
 
 Owners receive invitation administration and ended membership history. Caregivers receive active members, null member emails and no invitations. Invitation expiry advances revision before computing the ETag. The ETag includes schema/history/revision/membership; authorization always precedes a possible 304 response.
 
@@ -369,15 +372,37 @@ offers it; a client that does not ask receives the same bytes as before.
   kind: "create" | "update" | "delete", collection: "entry" | "care" | "extra",
   baseVersion?: string, entry?: Entry, careRecord?: CareRecord,
   extraRecord?: FamilyExtraRecord, replacesOperationId?: GUID,
-  timerCompletion?: "feed" | "sleep"
+  timerCompletion?: "feed" | "sleep",
+  observedSleepStartId?: GUID,
+  editPolicy?: "last-server-save-wins-v1" | "first-delete-wins-v1"
 }
 ```
 
-Create omits baseVersion; update/delete uses the exact last-read record version. Create/update supplies only the selected collection payload, with its ID exactly matching recordId. Delete supplies no payload. Entry/care source ID spelling/case/trailing spaces are preserved; IDs need not be GUIDs. Extra IDs cannot have surrounding whitespace or control characters. Ordinary deletion tombstones prevent ID reuse. Separate records may overlap in time, including independent active timers.
+Create omits baseVersion; update/delete supplies the last-read record version. Legacy updates/deletes require that exact current version; opt-in collaborative updates and first-delete-wins deletions accept a stale but syntactically valid version. Create/update supplies only the selected collection payload, with its ID exactly matching recordId. Delete supplies no payload. Entry/care source ID spelling/case/trailing spaces are preserved; IDs need not be GUIDs. Extra IDs cannot have surrounding whitespace or control characters. Ordinary deletion tombstones prevent ID reuse. Separate records may overlap in time, including independent active timers.
 
-Owners can edit/delete any record; caregivers ordinarily edit/delete only their original contributions. There is one narrow timer exception: any active family member may update another member's currently active sleep or feed entry to finish that same timer. The update must preserve the ID, type, start, note and, for feeds, feed kind; it may add the end timestamp and finalize a bottle amount. It cannot change the starter's other content, reopen a timer or convert it to another entry kind. The server keeps `recordedBy`, sets `endedBy` and `lastEditedBy` to the finishing account, and applies the usual base-version check, so concurrent attempts resolve as one success and `412 record_changed` for a stale attempt. The completed entry retains both timestamps and both participant identities.
+#### Collaborative record editing and deletion (24 October 2026, not deployed)
 
-A cross-member stop always uses that auditable active-to-completed update, including when a sleep has run for less than 60 seconds. It creates a completed sleep entry with its end timestamp and `endedBy`; there is no cross-member timer-deletion exception. Delete remains limited to the existing record author or owner permission, supplies no payload and cannot be authorized merely by active family membership. Ordinary record editing and deletion permissions are otherwise unchanged.
+Active owners and caregivers may edit any record in their own family's `entry`, `care` or non-singleton `extra` collections. A new client stamps `editPolicy: "last-server-save-wins-v1"` when enqueuing a create or update, only after an authorized snapshot explicitly advertises support. Inside the existing serialized family transaction, that policy permits cross-author saves and ignores a stale update base rowversion. A create for an already-live ID becomes a save to that same record, retaining its original author; a deleted ID remains rejected. The last successfully committed save wins for the **whole record**, not individual fields or device timestamps. A later-synchronized offline save can therefore overwrite an earlier online save. No device-time ordering or automatic field merge is implied.
+
+All active members may also delete those shared records. The owner's clarified rule is **first successful deletion wins**: a new delete carries `editPolicy: "first-delete-wins-v1"`, retains the existing confirmation and accepts an older observed rowversion even if another member has edited the record. The first commit writes the tombstone and deletion actor. A later opted-in delete of that same tombstoned ID returns its own durable successful receipt without changing the first tombstone, actor or family revision. A never-existing ID still receives `412 record_changed`. Tombstones reject all later updates and re-creation of the same ID, including collaborative saves; deletion is final for that ID. Legacy deletes without the explicit policy retain strict current-version checks.
+
+Authorship stays `recordedBy`; the actual saving/deleting member becomes `lastEditedBy`. Active membership, exact membership/history context, payload bounds, immutable extra kind, capacity and single-active-timer gates remain enforced. Replay checks precede mutation: an identical operation returns its original receipt without overwriting a later save; reuse with changed content is rejected. No SQL migration or new infrastructure is needed.
+
+Do not stamp or change the policy on previously queued operations, their replay or reviewed conflict replacements. Missing policy retains the older author/owner update rules, create collision rejection and strict update/delete version checks; older receipt fingerprints remain unchanged because null policy is omitted from serialization. Existing conflict-resolution requests remain bound to their original receipt and reviewed rowversion. Singleton family settings and baby profile remain owner-only; singleton deletion remains invalid. Legacy v1 bottle-only families are unchanged. These individual-record rules do not change account-deletion cleanup or family lifecycle behavior.
+
+New queue entries preserve the policy, ID, baseVersion and payload across refresh/restart. A newer same-scope snapshot does not fail an opted-in save/delete solely for version drift. Missing update targets, missing/false capability, changed account/family/grant/history and active-timer conflicts still stop sending. New creates remain pending until the server decides whether that ID is new, live or tombstoned. An opted-in delete remains pending when a later snapshot omits the target, so the server can acknowledge its already-deleted state; absence alone is not invented acknowledgement. The `collab2` ETag distinguishes this refined protocol from the earlier unreleased strict-delete candidate. UI permissions are separate for editing and deletion. Saving locally remains distinct from server confirmation.
+
+For legacy updates without the policy, owners can edit any record; caregivers ordinarily edit only their original contributions. Any active family member may finish another member's currently active sleep or feed timer. For a legacy cross-member finish, the update must preserve the ID, type, start, note and, for feeds, feed kind. It may add the end timestamp and finalize a bottle amount. The server keeps `recordedBy` and sets `endedBy` and `lastEditedBy` to the finishing account. Unmarked legacy completions still use the usual base-version check.
+
+A cross-member stop always uses that auditable active-to-completed update, including when a sleep has run for less than 60 seconds. It creates a completed sleep entry with its end timestamp and `endedBy`. An explicit discard/delete is a separate confirmed action; the collaborative release allows it for all active members using the explicit first-delete policy. Timer-identity and pending-start follow-up guards remain separate. Older serving APIs still restrict deletion to the original author or owner, so the client does not enable cross-author deletion without the new snapshot capability.
+
+#### Shared sleep buttons
+
+The V2 full and sleep/feed snapshots and the V3 child equivalents advertise `sleepStartId`. It is the operation ID of the most recent committed sleep start for that child. The empty GUID represents a child with no marker yet. A new client records this value as `observedSleepStartId` on a new open sleep. The server acknowledges a late start without changing records or revision if that marker has changed or another sleep is active. Keeping the marker after the sleep ends also protects against a delayed duplicate start.
+
+For a `timerCompletion: "sleep"` update or short-sleep cancellation, the first successful server commit determines the result for that timer. Later completions of an ended or deleted timer return `sleepActionIgnored: true`, with the current revision. The same flag is used for ignored starts. The client uses the authoritative snapshot and drops a superseded optimistic action. Short-sleep cancellation of an active timer is permitted only to the account that started it. Ordinary record edits and feeding retain their existing rules.
+
+DbUp `0016_SleepStartControl.sql` adds one nullable marker per child scope and leaves existing records intact. Apply the migration before releasing the new API, then release the app. Legacy clients can keep using the same endpoints and omit `observedSleepStartId`.
 
 #### Reviewed feed/sleep conflict replacement
 
@@ -385,7 +410,7 @@ When an otherwise authorized feed or sleep update uses a stale `baseVersion`, a 
 
 After showing both versions, the client may discard its preserved operation, or submit a **new** operation ID with the exact same intended payload, the reviewed current rowversion in `baseVersion`, and the failed operation ID in `replacesOperationId`. A timer finish also repeats its server-issued `timerCompletion` marker. The service reconstructs and hashes the original request from its receipt before applying anything. A missing, cross-account, cross-grant, altered or forged source returns `409 conflict_resolution_unavailable` or `409 conflict_resolution_changed`. If the record changes again, the replacement receives a new `412 record_changed`; refresh and review the new current version instead of silently rebasing.
 
-Ordinary edit permissions remain unchanged: an owner may edit any record and a caregiver may edit their original record. Any active member may replace only the narrow competing completion of another member's feed/sleep timer, with ID/type/start/note and feed kind still identical. This supports phone-versus-Watch and member-versus-member races without granting arbitrary edit access.
+Reviewed replacements retain the legacy permissions: an owner may edit any record and a caregiver may edit their original record. Any active member may replace only the narrow competing completion of another member's feed timer, with ID/type/start/note and feed kind still identical. A marked sleep completion cannot replace an end already saved by another member. Receipt-bound operations retain their own version checks. New ordinary collaborative edits follow the preceding subsection.
 
 Replacement is deliberately non-optimistic. Until its receipt is accepted and a sufficiently fresh snapshot arrives, lists and charts keep the authoritative family version. A successful snapshot exposes a bounded audit on that entry:
 
@@ -453,11 +478,30 @@ Full clients use these authenticated v1 routes:
 
 A returning client with a recognized account and a matching full family cache verifies access through the protected family snapshot. A matching conditional response also verifies access. The client uses `/v1/me` for account discovery, explicit account refresh, lifecycle confirmation and recovery when the grant or history changes. Its optional `X-LittleDays-Identity-Reason` header labels the existing timing log.
 
+For a signed-in account with confirmed absence of a family, opening Family Sharing or manually refreshing checks invitations immediately. While the app is active, the inbox is checked every 30 seconds on Family Sharing and every 10 minutes elsewhere. Active family members keep their 30-second family data refresh.
+
 Grant-scoped mutations carry operationId/membershipId/historyId. Removal also carries targetMembershipId. Accept/decline have no prior grant and take an operation ID. Invitation creation adds email; nomination adds userId. See [Contracts.cs](../server/LittleDays.FamilyApi/Contracts.cs) for exact DTOs. Invitations last 30 days and appear in the app; there is no email dispatch, share-token URL or baby-data preview before acceptance.
 
 The total active-member limit defaults to six (one admin plus five others) and caps older larger configuration values at six. Active non-admin members and distinct live pending invitations reserve the five other places; an invitation for an already active member cannot reserve another place. Replacing an existing live invitation adds no place. Decline, revocation, expiry or departure releases capacity. New creation/invitation/acceptance checks run inside the serialized transaction; existing over-limit members/history are not deleted. Ownership transfer retains the same family, records and original authors, and ordinary departure/removal retains accepted contributions.
 
-`POST /v1/account-deletion-status` is intentionally unauthenticated; `{deletionId,receiptSecret}` returns only deletion ID/status/request time for a matching secret. Account deletion uses `{operationId,receiptSecret}` and cannot delete an account that still owns an open family. Existing creator/last-editor deletion rules are unchanged. If the deleted account is referenced only as `endedBy` on a surviving completed timer, cleanup clears that attribution and advances the affected family revision rather than deleting the record solely because that account finished it. Pending deletion also makes a related notification ineligible.
+`POST /v1/account-deletion-status` is intentionally unauthenticated; `{deletionId,receiptSecret}` returns only deletion ID/status/request time for a matching secret. Account deletion uses `{operationId,receiptSecret}` and cannot delete an account that still owns an open family. Pending deletion also makes a related notification ineligible.
+
+**26 October 2026 retention change — staged, not deployed:** deleting an account
+must not remove shared records from remaining family members. Both legacy feeds
+and full-family records retain their IDs, current content and deletion state.
+Only attribution to the deleted account is replaced by the empty GUID for
+required author/editor fields and optional conflict participants; `endedBy` is
+cleared. Other members' attribution, current content and bounded conflict
+summaries remain unchanged. The transaction advances each affected open family's
+revision so authorized clients can refresh. Deletion markers remain stored: an
+account purge cannot make a deleted ID available for create/update again.
+
+Account access revocation, metadata/invitation/device cleanup, AI diagnostic
+cleanup, directory deletion/status receipts and ownership prerequisites remain.
+Closing a family is still a separate whole-family purge. No schema migration or
+request/receipt rewrite is introduced. Deploy and update deletion disclosures
+together; old public app copy describes the prior creator/last-editor purge and
+must not be mistaken for this new retention policy.
 
 ## Compatibility and errors
 

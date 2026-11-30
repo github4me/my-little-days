@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { familyBackupEnglish } from "./locales/familyBackupOverrides";
+import { sharedReminderEnglish } from "./locales/sharedReminderOverrides";
+import { routineTimelineEnglish } from "./locales/routineTimelineOverrides";
+import { sleepGuidanceEnglish } from "./locales/sleepGuidanceOverrides";
+import { feedDiscardEnglish } from "./locales/feedDiscardOverrides";
+import { recordPreferencesEnglish } from "./locales/recordPreferencesOverrides";
 import {
   MANUAL_OVERRIDE_KEYS,
   manualEnglishOverride,
@@ -23,6 +28,69 @@ const locales = [
 const placeholders = (value: string) =>
   [...value.matchAll(/\{[A-Za-z0-9_]+\}/g)].map((match) => match[0]).sort();
 
+test("sleep guidance locales preserve references, limits and placeholders", () => {
+  for (const [source, template] of Object.entries(sleepGuidanceEnglish)) {
+    assert.deepEqual(placeholders(template), placeholders(source), source);
+    for (const locale of locales) {
+      const translated = manualEnglishOverride(locale, template);
+      assert.ok(translated?.trim(), `${locale}: ${template}`);
+      assert.notEqual(translated, template, `${locale}: English fallback`);
+      assert.deepEqual(placeholders(translated!), placeholders(template));
+      if (template.includes("07:00")) {
+        assert.ok(translated!.includes("07:00"), `${locale}: daytime start`);
+        assert.ok(translated!.includes("19:00"), `${locale}: daytime end`);
+      }
+    }
+  }
+});
+
+test("feed discard consequences and distinct keep/discard actions are localized", () => {
+  assert.equal(feedDiscardEnglish.保留记录, "Keep record");
+  assert.equal(feedDiscardEnglish.放弃记录, "Discard record");
+  assert.match(
+    feedDiscardEnglish["结束计时并删除这条喂养记录。此操作无法撤销。"],
+    /delete.*cannot be undone/,
+  );
+  for (const locale of locales) {
+    for (const template of Object.values(feedDiscardEnglish)) {
+      const translated = manualEnglishOverride(locale, template);
+      assert.ok(translated?.trim(), `${locale}: ${template}`);
+      assert.notEqual(translated, template, `${locale}: English fallback`);
+    }
+    assert.notEqual(
+      manualEnglishOverride(locale, feedDiscardEnglish.保留记录),
+      manualEnglishOverride(locale, feedDiscardEnglish.放弃记录),
+    );
+  }
+  assert.equal(
+    manualEnglishOverride("zh-Hant", feedDiscardEnglish.放弃记录),
+    "放棄記錄",
+  );
+});
+
+test("Records settings groups and defaults are translated in every additional locale", () => {
+  for (const locale of locales) {
+    for (const template of Object.values(recordPreferencesEnglish)) {
+      const translated = manualEnglishOverride(locale, template);
+      assert.ok(translated?.trim(), `${locale}: ${template}`);
+      assert.notEqual(translated, template, `${locale}: English fallback`);
+      assert.deepEqual(placeholders(translated!), placeholders(template));
+    }
+  }
+});
+
+test("daily rhythm translations preserve all date, duration and count placeholders", () => {
+  for (const [source, template] of Object.entries(routineTimelineEnglish)) {
+    assert.deepEqual(placeholders(template), placeholders(source), source);
+    for (const locale of locales) {
+      const translated = manualEnglishOverride(locale, template);
+      assert.ok(translated?.trim(), `${locale}: ${template}`);
+      assert.notEqual(translated, template, `${locale}: English fallback`);
+      assert.deepEqual(placeholders(translated!), placeholders(template));
+    }
+  }
+});
+
 test("family download help and privacy policy have translations in every additional locale", () => {
   for (const locale of locales) {
     for (const template of Object.values(familyBackupEnglish)) {
@@ -30,6 +98,16 @@ test("family download help and privacy policy have translations in every additio
       assert.ok(translated?.trim(), `${locale}: ${template}`);
       assert.notEqual(translated, template, `${locale}: English fallback`);
       assert.deepEqual(placeholders(translated!), placeholders(template));
+    }
+  }
+});
+
+test("shared reminder status and add controls have translations in every additional locale", () => {
+  for (const locale of locales) {
+    for (const template of Object.values(sharedReminderEnglish)) {
+      const translated = manualEnglishOverride(locale, template);
+      assert.ok(translated?.trim(), `${locale}: ${template}`);
+      assert.notEqual(translated, template, `${locale}: English fallback`);
     }
   }
 });
@@ -108,5 +186,11 @@ test("compact feed and diaper recency displays elapsed time only", () => {
 test("care acknowledgement action is localized in every additional locale", () => {
   for (const locale of locales) {
     assert.ok(manualEnglishOverride(locale, "OK")?.trim(), locale);
+  }
+});
+
+test("short care date label is localized in every additional locale", () => {
+  for (const locale of locales) {
+    assert.ok(manualEnglishOverride(locale, "Date")?.trim(), locale);
   }
 });

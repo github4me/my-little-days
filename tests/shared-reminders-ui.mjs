@@ -88,6 +88,7 @@ function view(overrides = {}) {
           };
         if (name === "../i18n")
           return {
+            localize: (_zh, en) => en,
             useI18n: () => ({
               locale: "en",
               formattingLocale: "en-US",
@@ -133,6 +134,13 @@ function view(overrides = {}) {
 }
 test("shared reminder draft does not save or enable device delivery until explicit action", async () => {
   const screen = view();
+  assert.equal(screen.field("Title"), undefined);
+  assert.equal(
+    screen.button("Add new reminder").props.accessibilityState.expanded,
+    false,
+  );
+  screen.button("Add new reminder").props.onPress();
+  screen.render();
   screen.field("Title").props.onChange("Bottle reminder");
   screen.field("Minutes").props.onChange("20");
   screen.render();
@@ -145,6 +153,8 @@ test("shared reminder draft does not save or enable device delivery until explic
   assert.equal(screen.calls[0][1].settings.minutes, 20);
   assert.equal(screen.calls[0][1].settings.title, "Bottle reminder");
   assert.ok(Date.parse(screen.calls[0][1].onceAt) > Date.now());
+  assert.equal(screen.field("Title"), undefined);
+  assert.ok(screen.button("Add new reminder"));
   await screen.button("Enable on this phone").props.onPress();
   await tick();
   assert.equal(screen.calls[1][0], "enable");
@@ -189,9 +199,147 @@ test("shared reminder delete is permission gated and needs confirmation", async 
   assert.deepEqual(screen.calls, [["delete", "r1", "v1"]]);
 });
 
+test("shared reminder delete is independently gated from editing", async () => {
+  const record = {
+    id: "r1",
+    kind: "reminder",
+    settings: {
+      kind: "feed",
+      mode: "daily",
+      title: "Feed",
+      minutes: 120,
+      dailyTime: "09:00",
+      silent: true,
+    },
+  };
+  const screen = view({
+    records: [
+      { record, version: "v1", recordedBy: "other", lastEditedBy: "other" },
+    ],
+    canEdit: () => false,
+    canDelete: () => true,
+  });
+  assert.equal(
+    screen.button("Edit family reminder: Feed").props.disabled,
+    true,
+  );
+  assert.equal(
+    screen.button("Delete family reminder: Feed").props.disabled,
+    false,
+  );
+  screen.button("Delete family reminder: Feed").props.onPress();
+  screen.render();
+  assert.deepEqual(screen.calls, []);
+  await screen.button("Confirm delete").props.onPress();
+  await tick();
+  assert.deepEqual(screen.calls, [["delete", "r1", "v1"]]);
+});
+
+test("current status and existing reminders lead; the new form stays collapsed and preserves its draft", () => {
+  const record = {
+    id: "r1",
+    kind: "reminder",
+    settings: {
+      kind: "feed",
+      mode: "daily",
+      title: "Morning milk",
+      minutes: 120,
+      dailyTime: "09:00",
+      silent: true,
+    },
+  };
+  const screen = view({
+    records: [{ record, version: "v1" }],
+    enabled: true,
+  });
+  const nodes = screen.nodes();
+  const textIndex = (value) =>
+    nodes.findIndex(
+      (node) => node.type === "T" && node.props.children.includes(value),
+    );
+  assert.ok(textIndex("Current status") >= 0);
+  assert.ok(
+    textIndex("Reminder setting on this phone: On") >
+      textIndex("Current status"),
+  );
+  assert.ok(textIndex("Morning milk") > textIndex("Family reminders"));
+  assert.ok(
+    nodes.findIndex(
+      (node) =>
+        node.type === "Pressable" &&
+        node.props.accessibilityLabel === "Add new reminder",
+    ) > textIndex("Morning milk"),
+  );
+  assert.equal(screen.field("Title"), undefined);
+
+  screen.button("Add new reminder").props.onPress();
+  screen.render();
+  screen.field("Title").props.onChange("Evening milk");
+  screen.render();
+  screen.button("Hide new reminder").props.onPress();
+  screen.render();
+  assert.equal(screen.field("Title"), undefined);
+  screen.button("Add new reminder").props.onPress();
+  screen.render();
+  assert.equal(screen.field("Title").props.value, "Evening milk");
+
+  screen.button("Edit family reminder: Morning milk").props.onPress();
+  screen.render();
+  assert.equal(screen.field("Title").props.value, "Morning milk");
+  assert.equal(screen.button("Add new reminder"), undefined);
+  screen.button("Cancel edit").props.onPress();
+  screen.render();
+  assert.equal(screen.field("Title").props.value, "Evening milk");
+});
+
+test("failed save keeps the new reminder form open and shows an error", async () => {
+  const screen = view({
+    onSave: async () => {
+      throw new Error("request_failed");
+    },
+  });
+  screen.button("Add new reminder").props.onPress();
+  screen.render();
+  screen.field("Title").props.onChange("Bottle reminder");
+  screen.render();
+  await screen.button("Save reminder").props.onPress();
+  await tick();
+  screen.render();
+  assert.equal(screen.field("Title").props.value, "Bottle reminder");
+  assert.ok(screen.button("Hide new reminder"));
+  assert.ok(
+    screen
+      .nodes()
+      .some(
+        (node) => node.type === "T" && node.props.accessibilityRole === "alert",
+      ),
+  );
+});
+
+test("failed phone delivery change stays visible with the form collapsed", async () => {
+  const screen = view({
+    onEnable: async () => {
+      throw new Error("request_failed");
+    },
+  });
+  await screen.button("Enable on this phone").props.onPress();
+  await tick();
+  screen.render();
+  assert.equal(screen.field("Title"), undefined);
+  assert.ok(
+    screen
+      .nodes()
+      .some(
+        (node) => node.type === "T" && node.props.accessibilityRole === "alert",
+      ),
+  );
+});
+
 test("daily reminders save when the now-hidden once interval is empty or invalid", async () => {
   for (const minutes of ["", "0", "10081", "not-a-number"]) {
     const screen = view();
+    screen.button("Add new reminder").props.onPress();
+    screen.render();
     screen.field("Minutes").props.onChange(minutes);
     screen.render();
     screen

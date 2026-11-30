@@ -10,6 +10,7 @@ Released to the existing Azure API/database and iOS Expo preview on 16 September
 - Invite capacity is five other people, excluding the administrator. Active members and distinct live pending invitations reserve places.
 - Shared reminder rules are visible to the family. Notifications remain opt-in on each phone; downloading a rule never grants notification permission or enables delivery. Expired one-time reminders do not restart.
 - Avatar and activity selection are family-wide settings managed by the administrator. Members can add reminders and check-ins, and edit/delete their own contributions; the administrator can manage all contributions.
+- Staged 24 October collaboration update: with explicit API support, active members can edit/delete other members' reminder rules and check-ins too. New adds/updates use last successful server save wins; first successful deletion wins and prevents restoration by later saves. Avatar, activity selection and saved reminder-form settings remain owner-only. This is not deployed yet; see [the new contract](FAMILY-API-CONTRACT.md#collaborative-record-editing-and-deletion-24-october-2026-not-deployed).
 - Leaving, removal and logout clear family content and local family notifications. Offline devices cannot learn remote removals until reconnecting; no family data is restored to the personal database.
 
 ## Compatibility and storage
@@ -25,7 +26,7 @@ The append-only DbUp migration `0003_FamilySharedExtras.sql` expands the existin
 1. **Create:** read the personal history, app-owned avatar file, all stored play-check-in days, play selections, saved reminder settings and scheduled/automatic reminder rules. The review includes extra-category counts and an avatar preview. Legacy activity favorites are used only when a modern selection is absent; deliberately cleared selections remain cleared.
 2. **Confirm:** recheck the reviewed source immediately before first dispatch with personal/reminder writes blocked and drained. A changed or unreadable source stops creation before cleanup and requires a new review. An uncertain network result is resolved using the same durable activation operation, not a second creation.
 3. **Join:** do not upload the recipient's personal extras. Require an extras-capable server, validate the downloaded family snapshot, and durably save it before clearing/replacing the recipient's original local data. Cancelling before confirmation does not erase data.
-4. **Use:** display and edit extras only through the family cache and versioned family-operation queue. Nothing is written back into personal storage. Owner-only settings cannot be edited by a member; member-authored reminders/check-ins follow the same author/administrator rules as other shared records.
+4. **Use:** display and edit extras only through the family cache and versioned family-operation queue. Nothing is written back into personal storage. Owner-only settings cannot be edited by a member; reminder/check-in permissions follow the serving API's explicit collaboration capability, falling back to author/administrator access on older APIs.
 
 This describes explicit create/join activation. It does not add a new per-device destructive migration when an already joined account signs in on another phone. The existing second-phone policy remains unchanged.
 

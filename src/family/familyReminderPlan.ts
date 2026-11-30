@@ -26,6 +26,26 @@ export type FamilyReminderPlan = {
 // device replaces stale content while retaining the shared rule.
 export const familyReminderContentVersion = 1;
 
+export type FamilyReminderSource = {
+  childKey: string;
+  records: readonly FamilyExtraRecord[];
+  entries: readonly Entry[];
+};
+
+export function familyReminderPlansForChildren(
+  children: readonly FamilyReminderSource[],
+  now: number,
+  locale: SupportedLocale,
+): FamilyReminderPlan[] {
+  return children.flatMap(({ childKey, records, entries }) =>
+    familyReminderPlans(records, entries, now, locale).map((plan) => ({
+      ...plan,
+      recordId: JSON.stringify([childKey, plan.recordId]),
+      fingerprint: JSON.stringify([childKey, plan.fingerprint]),
+    })),
+  );
+}
+
 export function isFamilyReminderData(
   data: Record<string, unknown> | undefined,
 ): boolean {

@@ -1,7 +1,30 @@
 # Buy me a coffee — implementation plan
 
-Status: **approved and implemented locally; Apple catalog, native archive and sandbox acceptance are not yet performed**.
+Status: **price-safeguard local build 0.2.1 (54) uploaded to Apple on 2 October 2026 at 03:45:44Z; readback at 03:54:30Z confirmed VALID / internal IN_BETA_TESTING for Team (Expo) and Early Birds. Products/prices/12 localizations configured; physical sandbox acceptance and public App Review remain pending**.
+
+Build 54 retains price/currency/storefront, refreshes on page entry/foreground and
+before checkout, shows the currency code, and requires another tap after a quote
+change. Failed or timed-out reads cannot start payment. This addresses an app-side
+stale-price risk, not a guarantee of atomic Apple catalog/checkout pricing.
+Current Australian base prices: **A$1.99 / A$3.99 / A$5.99**, corrected and read back later on 2 October at the owner's explicit AUD confirmation. This supersedes the original rollout prices below; other storefronts keep Apple's automatic equivalents. Build 53 reads live StoreKit prices and needs no binary change for this correction.
 Prepared: 20 September 2026. Repository baseline: `bc48826a7229f72a099714677c4e7b8860d499bd` on `feature/family-invitations`.
+
+Rollout implementation, 2 October 2026 (supersedes the earlier preflight below):
+
+- Owner explicitly approved A$2.99/A$4.99/A$9.99 and all Apple-supported territories, including future territories, and confirmed Paid Apps Active with banking/tax complete. Business status is owner-confirmed, not independently browser-verified.
+- Created the three exact Consumables in existing app `6809826484`; saved Australian base prices, automatic currency equivalents, all 175 current territories, review notes and 12 localized names/descriptions per product. Readback matched. No app-level availability, tax category, agreements or public submission was changed. Products remain `MISSING_METADATA`; real review screenshots and public-review readiness remain outstanding.
+- Fixed delayed approval correlation using an unlinked per-attempt UUID, protected against historical callbacks/stale errors, and added five direct enabled-provider regression cases. Unsupported Android/web remain inert even with the source gate enabled.
+- Completed all current app locales and More/privacy text. Impeccable supplemental layout checks found one German large-text overflow; shortened the loading message and confirmed 32 cases with no remaining harness findings. Mock UI evidence is not native or Apple review evidence.
+- Full `npm run verify` passed. The fresh local archive, upload/processing and physical StoreKit sandbox acceptance are tracked separately in the runbook; enabling source does not claim those have passed.
+- Local build 53 passed actual IPA/signing/configuration/symbol inspection and Apple validation/upload. Apple readback at `02:57:05Z` is `VALID` / internal `IN_BETA_TESTING` for Team (Expo) and Early Birds; external beta review remains unsubmitted. This is not public IAP approval or physical purchase acceptance.
+
+Historical rollout preflight, 2 October 2026:
+
+- Owner reports Paid Apps Agreement approval. Live App Store Connect API inventory at `2026-10-02T01:55:21Z` returned **zero products** for the existing app and `isOrEverWasMadeForKids=false`; agreement/banking/tax status was not independently verified.
+- A$2.99/A$4.99/A$9.99 and availability remain proposed, awaiting confirmation. No Apple products or commercial settings were changed.
+- Existing purchase tests pass, but enabled-provider review found a deferred-approval correlation/lock defect. Fix and directly exercise the deferred approval path without confusing older same-SKU transactions before enabling.
+- The purchase screen still has only English and Simplified Chinese catalogs. Complete the other current app locales and corresponding storefront metadata before rollout.
+- Local release 52 already includes the native IAP dependency, Phone, Watch and Widget, but has coffee disabled. This proves packaging, not purchase acceptance. Do not enable the entry in a release with an empty catalog. See the dated [runbook checkpoint](AZURE-MANUAL-SETUP-RUNBOOK.md#coffee-rollout-preflight--2-october-2026).
 
 Implementation checkpoint, 20 September 2026:
 
@@ -19,7 +42,7 @@ Use repeatable **consumable** in-app purchases. This is developer support, not a
 
 V1 includes:
 
-- iPhone and iPad; English and Simplified Chinese; System/Light/Night appearances.
+- iPhone and iPad; all 12 current app languages; System/Light/Night appearances.
 - Three voluntary amounts, native payment confirmation, clear cancellation/pending/error states, and a thank-you after verified success.
 - Recovery of unfinished purchases across navigation, account changes, and process restarts.
 - A collapsed explanation/reference section below the purchase controls.
@@ -34,15 +57,15 @@ V1 excludes:
 
 The app must remain equally usable whether someone supports it or not. There is no recurring infrastructure bill introduced by this design. Apple commissions still apply: under ordinary terms the standard rate is 30%, with 15% for eligible developers enrolled in the Small Business Program; actual proceeds depend on applicable agreements and taxes. Enrollment for this account has not been verified. See [Apple's terms](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/) and [Small Business Program](https://developer.apple.com/app-store/small-business-program/).
 
-## 2. Proposed amounts and product catalog
+## 2. Approved amounts and product catalog
 
-These are **suggested Australian base prices, not approved or created products**. Confirm the available price points and other storefront prices in App Store Connect before creating them.
+These Australian base prices were **corrected at the owner's request and read back on 2 October 2026**. Apple supplies the other storefront prices; always read live StoreKit display prices in the app. A dollar sign or the app's selected language does not establish the Apple account's storefront currency.
 
-| Tier   | English / Chinese label | Suggested AU price | Proposed immutable product ID         |
+| Tier   | English / Chinese label | Approved AU price | Immutable product ID         |
 | ------ | ----------------------- | ------------------ | ------------------------------------- |
-| Small  | Small thanks / 小小心意 | A$2.99             | `com.littledays.babylog.tip.small`    |
-| Medium | A coffee / 一杯咖啡     | A$4.99             | `com.littledays.babylog.tip.coffee`   |
-| Large  | Big thanks / 多一份支持 | A$9.99             | `com.littledays.babylog.tip.generous` |
+| Small  | Small thanks / 小小心意 | A$1.99             | `com.littledays.babylog.tip.small`    |
+| Medium | A coffee / 一杯咖啡     | A$3.99             | `com.littledays.babylog.tip.coffee`   |
+| Large  | Big thanks / 多一份支持 | A$5.99             | `com.littledays.babylog.tip.generous` |
 
 Each product is Consumable, quantity one per purchase. IDs do not contain currency or price, so later price changes do not require new IDs. Maintain one allowlist shared by product loading, purchase requests, and transaction processing.
 
@@ -161,7 +184,7 @@ Only if the adapter audit demonstrates a concrete durable-processing requirement
 For that contingency only, minimum fields would be environment, transaction ID, product ID, processing/finish state and timestamp, with a unique environment/transaction key. Reverify on replay; prune only safely completed markers, never discard unresolved work by age. This is not an accounting ledger or a promise of exactly-once visual feedback after every possible crash. Document the reason, retention policy and native validation before adding it.
 
 - Do not persist cards, Apple account details, full receipts/JWS payloads, family IDs, baby data, or Entra tokens for this feature.
-- Do not attach `appAccountToken` or associate a tip with the logged-in family user; app sign-in and Apple billing are separate identities.
+- Never associate a tip with the logged-in family user; app sign-in and Apple billing are separate identities. The 2 October recovery fix uses Apple's `appAccountToken` field only for a fresh random UUID per purchase attempt. The app retains it in memory, never derives it from an account/family/device identifier, and never persists, logs, backs up or sends it to Azure. Apple echoes it on the transaction so delayed approval cannot be confused with an older same-SKU purchase. This narrowly replaces the original blanket prohibition; it is not an account-linked payment journal.
 - Keep StoreKit recovery independent of app sign-out, family join/leave and account deletion. If retained markers become necessary, keep them minimal, unlinked to the deleted app account, and covered by a documented cleanup policy.
 - Exclude payment markers from family synchronization and user baby-data exports. Reinstallation is not a supported support-history restore workflow.
 - Never log purchase tokens/raw receipts. Do not add analytics just to count tips. Use App Store Connect financial reports for revenue, not local client counters. See [Apple's financial-data guidance](https://developer.apple.com/documentation/storekit/transaction/price).
@@ -272,6 +295,6 @@ TestFlight purchases use Apple's sandbox and do not charge testers or become pro
 
 ## 12. Approval checkpoint
 
-Recommended approval package: iPhone/iPad only; voluntary consumable tips with no benefits; A$2.99/A$4.99/A$9.99 suggested base tiers; dedicated More screen; expo-iap subject to the verification gate; no new backend.
+Current approved package: iPhone/iPad only; voluntary consumable tips with no benefits; A$1.99/A$3.99/A$5.99 Australian base tiers after the 2 October correction; dedicated More screen; verified StoreKit transaction handling; no new backend.
 
 Before implementation, confirm or revise those product choices. Before external setup/release, resolve the remote baseline tag, actual Paid Apps Agreement/category state, exact library compatibility and selected storefront prices. None of these account states has been assumed complete.

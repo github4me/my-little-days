@@ -38,10 +38,17 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
     disk.outbox.filter { !$0.terminal && $0.command.bridgeId == disk.context?.bridgeId && $0.command.workspaceKey == disk.context?.workspaceKey && $0.command.generation == disk.context?.generation }.count
   }
   var rejectedCount: Int {
-    disk.outbox.filter { $0.receipt?.status == "rejected" && $0.command.bridgeId == disk.context?.bridgeId && $0.command.workspaceKey == disk.context?.workspaceKey && $0.command.generation == disk.context?.generation }.count
+    rejectedItems.count
   }
   var rejectedItems: [WatchOutboxItem] {
-    disk.outbox.filter { $0.receipt?.status == "rejected" && $0.command.bridgeId == disk.context?.bridgeId && $0.command.workspaceKey == disk.context?.workspaceKey && $0.command.generation == disk.context?.generation }
+    disk.outbox.filter { $0.needsReview && $0.command.bridgeId == disk.context?.bridgeId && $0.command.workspaceKey == disk.context?.workspaceKey && $0.command.generation == disk.context?.generation }
+  }
+  func dismissNotice(_ item: WatchOutboxItem) {
+    var value = disk
+    value.dismissNotice(item.id)
+    value.reconcileProjection()
+    do { try persist(value) }
+    catch { notice = text("error.sync_status_save_failed") }
   }
   func conflictResolutionPending(_ item: WatchOutboxItem) -> Bool {
     disk.outbox.contains {
@@ -183,10 +190,51 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
       feedRunning: running ? true : nil, amount: bottle ? (running ? 0 : amount) : nil, feedKind: kind),
       initialMilkAmount: bottle && running ? amount.map { Int($0.rounded()) } : nil)
   }
-  @discardableResult func finishFeed(_ entry: WatchEntry, stoppedAt: Date, amount: Double?) -> Bool {
-    guard stoppedAt >= entry.startedAt,
-          !entry.isBottle || (amount != nil && amount! >= 0 && amount! <= 2_000 && amount!.isFinite) else { return false }
-    return enqueue("finish-feed", entry: entry, stoppedAt: stoppedAt, amount: entry.isBottle ? amount : nil)
+  func canDiscardFeed(_ entry: WatchEntry) -> Bool {
+    storageAvailable && disk.canDiscardFeed(entry, at: Date())
+  }
+  @discardableResult func discardFeed(_ entry: WatchEntry, expectedContext: WatchContext?) -> Bool {
+    enqueueFeedAction("discard-feed", entry: entry, expectedContext: expectedContext)
+  }
+  @discardableResult func finishFeed(_ entry: WatchEntry, stoppedAt: Date, amount: Double?,
+    expectedContext: WatchContext?) -> Bool {
+    enqueueFeedAction("finish-feed", entry: entry, expectedContext: expectedContext,
+      stoppedAt: stoppedAt, amount: amount)
+  }
+  private func enqueueFeedAction(_ kind: String, entry: WatchEntry, expectedContext: WatchContext?,
+    stoppedAt: Date? = nil, amount: Double? = nil) -> Bool {
+    guard ready else {
+      notice = text("error.verify_access")
+      return false
+    }
+    guard recordingEnabled else {
+      notice = text("sync.recording_paused")
+      return false
+    }
+    guard disk.outbox.count < maximumCommands else {
+      notice = text("error.storage_full")
+      return false
+    }
+    guard let command = disk.feedCommand(kind, entry: entry, expectedContext: expectedContext,
+      at: Date(), stoppedAt: stoppedAt, amount: amount) else {
+      notice = text("error.feed_changed")
+      return false
+    }
+    // Keep the old timer and selected amount until the command is durable. The
+    // start command is never rewritten, even if its transfer is still in flight.
+    var value = disk
+    value.append(command)
+    do {
+      try persist(value)
+      WKInterfaceDevice.current().play(.success)
+      notice = kind == "discard-feed" ? text("notice.feed_discarded") : text("notice.saved")
+      flush()
+      return true
+    } catch {
+      notice = kind == "discard-feed" ? text("error.discard_failed") : text("error.save_failed")
+      WKInterfaceDevice.current().play(.failure)
+      return false
+    }
   }
   @discardableResult func toggleSleep() -> Bool {
     if let entry = activeSleep {
@@ -291,17 +339,10 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
       value.acceptContext(context)
     }
     if let json = message["receipt"] as? String, json.utf8.count <= 32_768,
-       let data = json.data(using: .utf8), let receipt = try? JSONDecoder().decode(WatchReceipt.self, from: data),
-       receipt.schemaVersion == 1, let index = value.outbox.firstIndex(where: { $0.id == receipt.commandId }),
-       value.outbox[index].command.workspaceKey == receipt.workspaceKey,
-       value.outbox[index].command.bridgeId == receipt.bridgeId,
-       value.outbox[index].command.generation == receipt.generation {
-      let old = value.outbox[index].receipt?.status
-      if old != "shared" && old != "saved" && old != "rejected" {
-        value.outbox[index].receipt = receipt
-        if receipt.status == "rejected" {
-          notice = rejectionMessage(receipt.error)
-        }
+       let data = json.data(using: .utf8), let receipt = try? JSONDecoder().decode(WatchReceipt.self, from: data) {
+      let previouslyRejected = value.outbox.first { $0.id == receipt.commandId }?.receipt?.status == "rejected"
+      if value.acceptReceipt(receipt), receipt.status == "rejected", receipt.resolved != true, !previouslyRejected {
+        notice = rejectionMessage(receipt.error)
       }
     }
     if let id = message["received"] as? String,

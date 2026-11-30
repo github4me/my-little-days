@@ -116,6 +116,24 @@ test("refresh preserves native schedule and switching family cannot inherit opt-
   assert.deepEqual(f.getStored(), { origin: "family-b", enabled: false });
 });
 
+test("updating one child's fingerprint preserves the other child's native schedule", async () => {
+  const f = fixture({ origin: "family-a", enabled: true });
+  const a = { ...plan, fingerprint: "child-a:revision-1" };
+  const b = { ...plan, fingerprint: "child-b:revision-1" };
+  await f.coordinator.sync("family-a", [a, b]);
+  const sibling = [...f.scheduled.values()].find(
+    (value) => value.fingerprint === b.fingerprint,
+  );
+  assert.ok(sibling);
+  await f.coordinator.sync("family-a", [
+    { ...a, fingerprint: "child-a:revision-2" },
+    b,
+  ]);
+  assert.equal(f.calls(), 3);
+  assert.equal(f.scheduled.size, 2);
+  assert.deepEqual(f.scheduled.get(sibling.id), sibling);
+});
+
 test("suspension cancels visible/scheduled reminders but preserves preference for verified recovery", async () => {
   const f = fixture({ origin: "family-a", enabled: true });
   await f.coordinator.sync("family-a", [plan]);

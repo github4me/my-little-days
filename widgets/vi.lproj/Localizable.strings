@@ -1,11 +1,34 @@
 "widget.gallery.name" = "Chăm sóc hôm nay";
+"widget.lock.feed" = "Bú";
+"widget.lock.awake" = "Thức";
+"widget.lock.asleep" = "Ngủ";
 "widget.gallery.description" = "Sữa, lần thay tã và giấc ngủ đã ghi hôm nay. Chạm để mở Hôm nay.";
+"widget.gallery.feed.description" = "Thời gian từ lần bú cuối, chữ lớn. Đặt cạnh “Ngủ” để lấp đầy hàng trên Màn hình khóa.";
+"widget.gallery.sleep.description" = "Thời gian đã ngủ hoặc đã thức, chữ lớn. Đặt cạnh “Bú” để lấp đầy hàng trên Màn hình khóa.";
 "widget.today" = "Hôm nay";
 "widget.milk" = "Sữa";
 "widget.nappies" = "Tã";
 "widget.sleep" = "Ngủ";
 "widget.recorded_sleep" = "Giấc ngủ đã ghi";
 "widget.unit.ml" = "mL";
-"widget.unit.hour_short" = "giờ";
 "widget.updated" = "Cập nhật: ";
 "widget.empty" = "Mở Little Days\nđể cập nhật hôm nay";
+"widget.since_feed" = "Cữ bú gần nhất: %@ trước";
+"widget.no_feed" = "Chưa ghi nhận cữ bú";
+"widget.since_sleep" = "Thức dậy %@ trước";
+"widget.asleep_for" = "Đã ngủ %@";
+"widget.no_sleep" = "Chưa ghi nhận giấc ngủ";
+"widget.last_feed" = "Lần bú cuối";
+"widget.awake" = "Đã thức";
+"widget.asleep" = "Đã ngủ";
+"widget.open_app" = "Mở ứng dụng để cập nhật";
+"widget.no_record" = "Chưa có bản ghi";
+
+/* Lock Screen sleep recording */
+"control.sleep.title" = "Sleep recording";
+"control.sleep.state" = "Sleeping";
+"control.sleep.start" = "Fell asleep";
+"control.sleep.wake" = "Woke up";
+"control.sleep.pending" = "Saved on this iPhone · open app to sync";
+"control.sleep.review" = "Open app to check";
+"control.sleep.description" = "Record falling asleep or waking up. Saved on this iPhone; open My Little Days to sync with your family.";

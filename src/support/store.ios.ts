@@ -3,6 +3,7 @@ import {
   fetchProducts,
   finishTransaction,
   getPendingTransactionsIOS,
+  getStorefront,
   initConnection,
   purchaseErrorListener,
   purchaseUpdatedListener,
@@ -39,6 +40,7 @@ function normalizedTransaction(
     environment: iosPurchase.environmentIOS,
     isUpgraded: iosPurchase.isUpgradedIOS,
     revocationDate: iosPurchase.revocationDateIOS,
+    attemptId: iosPurchase.appAccountToken,
   };
 }
 
@@ -48,6 +50,7 @@ class IosSupportStore implements SupportPurchaseStore {
   private updateSubscription: { remove(): void } | null = null;
   private errorSubscription: { remove(): void } | null = null;
   private connected = false;
+  private productRead: Promise<SupportStoreProduct[]> | null = null;
   private readonly purchases = new Map<string, Purchase>();
 
   async start(callbacks: SupportStoreCallbacks): Promise<void> {
@@ -96,24 +99,50 @@ class IosSupportStore implements SupportPurchaseStore {
   async getProducts(
     productIds: readonly string[],
   ): Promise<SupportStoreProduct[]> {
+    // A timed-out JS caller cannot cancel StoreKit. Serialize a fresh read after
+    // it rather than letting late responses overwrite the native cache in reverse.
+    const read = (this.productRead?.catch(() => {}) ?? Promise.resolve()).then(
+      () => this.readProducts(productIds),
+    );
+    this.productRead = read;
+    try {
+      return await read;
+    } finally {
+      if (this.productRead === read) this.productRead = null;
+    }
+  }
+
+  private async readProducts(
+    productIds: readonly string[],
+  ): Promise<SupportStoreProduct[]> {
+    const storefront = await getStorefront();
     const products = await fetchProducts({
       skus: [...productIds],
       type: "in-app",
     });
+    if (storefront !== (await getStorefront())) {
+      throw new Error("support_storefront_changed");
+    }
     return ((products ?? []) as Product[]).map((product) => ({
       productId: product.id,
       displayPrice: product.displayPrice,
+      price: product.price ?? null,
+      currency: product.currency,
+      storefront,
     }));
   }
 
   async requestPurchase(
     productId: string,
+    attemptId: string,
   ): Promise<SupportStoreTransaction | null> {
     const result = await requestPurchase({
       request: {
         apple: {
           sku: productId,
           quantity: 1,
+          // A fresh UUID for this attempt only; never reuse app/family identity.
+          appAccountToken: attemptId,
           andDangerouslyFinishTransactionAutomatically: false,
         },
       },

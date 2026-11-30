@@ -85,20 +85,30 @@ try {
       exact: true,
     });
     await footer.scrollIntoViewIfNeeded();
+    await page
+      .getByRole("button", { name: "Notes · optional", exact: true })
+      .click();
     await page.getByLabel("Notes", { exact: true }).fill("Night-time care");
     await page.screenshot({
       path: path.join(output, `editor-footer-dark-${width}.png`),
     });
+    const discarded = page
+      .waitForEvent("dialog")
+      .then((dialog) => dialog.accept());
     await page.getByLabel("Close editor", { exact: true }).click();
+    await discarded;
+    await page.getByLabel("Close editor", { exact: true }).waitFor({
+      state: "hidden",
+    });
     await page.getByRole("tab", { name: "Care", exact: true }).click();
     await page.getByRole("button", { name: "Daily care", exact: true }).click();
     await page.getByRole("button", { name: "Nails", exact: true }).click();
-    const careTime = page.getByLabel("Care time", { exact: true });
+    const careTime = page.getByLabel("Time", { exact: true });
     await careTime.fill("09:00");
     const box = await careTime.boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= width);
     await page
-      .getByRole("button", { name: "Save care record", exact: true })
+      .getByRole("button", { name: "Save record", exact: true })
       .scrollIntoViewIfNeeded();
     await page.screenshot({
       path: path.join(output, `care-dark-${width}.png`),

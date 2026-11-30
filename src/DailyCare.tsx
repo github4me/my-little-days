@@ -56,6 +56,7 @@ export default function DailyCare({
   supplementsEnabled = !sharedMode,
   versions = {},
   canEdit = () => true,
+  canDelete = canEdit,
 }: {
   records: CareRecord[];
   birthDate: string;
@@ -66,6 +67,7 @@ export default function DailyCare({
   supplementsEnabled?: boolean;
   versions?: Record<string, string>;
   canEdit?: (id: string) => boolean;
+  canDelete?: (id: string) => boolean;
 }) {
   const c = useContext(Theme);
   const { fontScale } = useWindowDimensions();
@@ -156,10 +158,7 @@ export default function DailyCare({
     setPicker(null);
   }
   function dateTimeField(mode: CarePickerMode) {
-    const label =
-      mode === "date"
-        ? text("照护日期", "Care date")
-        : text("照护时间", "Care time");
+    const label = mode === "date" ? text("日期", "Date") : text("时间", "Time");
     const value = mode === "date" ? date : time;
     if (Platform.OS === "web")
       return (
@@ -307,7 +306,7 @@ export default function DailyCare({
     }
   }
   async function remove(id: string) {
-    if (lock.current || !canEdit(id)) return;
+    if (lock.current || !canDelete(id)) return;
     lock.current = true;
     setBusy(true);
     try {
@@ -412,9 +411,7 @@ export default function DailyCare({
       </View>
       <Card style={{ padding: 14, gap: 12 }}>
         <T raw style={{ fontWeight: "700" }}>
-          {editing
-            ? text("编辑照护记录", "Edit care record")
-            : text("记录一次照护", "Record a care session")}
+          {editing ? text("编辑记录", "Edit record") : text("记录", "Record")}
         </T>
         {kind === "temperature" ? (
           <>
@@ -593,13 +590,13 @@ export default function DailyCare({
         </Pressable>
         <Field
           editable={!busy}
-          label={text("照护备注", "Care notes")}
+          label={text("备注", "Notes")}
           value={note}
           onChange={setNote}
           maxLength={1000}
         />
         <Button
-          label={text("保存照护记录", "Save care record")}
+          label={text("保存记录", "Save record")}
           disabled={busy || (kind === "supplement" && !supplementsEnabled)}
           onPress={() => void save()}
         />
@@ -714,9 +711,9 @@ export default function DailyCare({
                   "打开删除确认",
                   "Opens a confirmation before deleting",
                 )}
-                disabled={busy || !canEdit(r.id)}
+                disabled={busy || !canDelete(r.id)}
                 onPress={() => {
-                  if (canEdit(r.id)) {
+                  if (canDelete(r.id)) {
                     deleteVersion.current = versions[r.id];
                     setConfirm(r.id);
                   }
@@ -738,7 +735,7 @@ export default function DailyCare({
                 </T>
                 <Button
                   label={text("确认删除照护记录", "Confirm care deletion")}
-                  disabled={busy || !canEdit(r.id)}
+                  disabled={busy || !canDelete(r.id)}
                   onPress={() => void remove(r.id)}
                 />
                 <Button
@@ -944,8 +941,8 @@ export default function DailyCare({
                   }}
                 >
                   {picker.mode === "date"
-                    ? text("照护日期", "Care date")
-                    : text("照护时间", "Care time")}
+                    ? text("日期", "Date")
+                    : text("时间", "Time")}
                 </T>
                 <Pressable
                   accessibilityRole="button"

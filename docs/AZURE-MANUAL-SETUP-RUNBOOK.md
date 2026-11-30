@@ -1,5 +1,204 @@
 # My Little Days: manual Azure and GitHub setup runbook
 
+## Account retention and Lock Screen fix — 26 October 2026, local only
+
+The owner resolved the previously pending account-deletion choice: deleting an
+account must retain shared family records for other members. The local worker
+now retains content and deletion tombstones, removes only that account’s record
+attribution, and preserves existing access/directory cleanup. No schema change.
+The Lock Screen widget’s blanket privacy flag was removed and its text enlarged;
+Home Screen privacy flags and authorization/expiry guards remain. App deletion
+copy and capability-gated collaboration help were updated in all app languages.
+
+Verification: disposable local SQL **845 API + 157 migrator tests passed**, zero
+failures/skips; focused SQL **32 passed**; non-incremental server build has zero
+warnings/errors. App typecheck and **1,191 checks passed**, zero failures/skips.
+Native synthetic preview compiles the production SwiftUI view, including large
+text and both appearances. The iPhone 11 remains unavailable; native locked-host
+and two-device collaboration acceptance are not claimed.
+
+No Azure/GitHub/Expo/Apple configuration or deployment was performed in this
+task. TestFlight 0.2.6 (81) is unchanged. The older sections’ “policy choice
+pending” wording is historical: the choice is now resolved, but release remains
+pending scoped GitHub publication/CI, coordinated app/public account-deletion
+wording, authorized deployment and a new local iOS build/upload. Current public
+privacy/support pages were not changed ahead of the running API. Recheck live
+environment protections and the frozen SHA before any later release; preserve
+the existing production target, SQL tier and AI settings. No additional manual
+Azure setup or new secret is needed for these fixes.
+
+See [the implementation and verification receipt](ACCOUNT-RETENTION-AND-LOCKSCREEN-FIX-2026-10-26.md)
+for exact commands, scoped tests, retained-data semantics and remaining gates.
+
+## Clarified conflict policy / build 80 — 24 October 2026, preparing; production held
+
+Owner clarified individual records: any active member may update/delete another
+member's records; adds/updates use last successful server save wins and first
+successful deletion wins. This supersedes build79's strict-delete candidate,
+not account deletion or family lifecycle. Separate account-deletion policy
+choice is still pending; no production workflow has been dispatched.
+
+Backend commit `86841a7c5909cbe06d538907bc95f3a6ccdfe36d`, tree
+`c7b0f9c7702aef48f243aa1e167a1aa064ccfb4f`, was published through the GitHub
+connector on `feature/family-invitations`; five API/test files changed from
+`0a13eb0`. [CI 40038797327](https://github.com/github4me/my-little-days/actions/runs/40038797327),
+API/SQL job `120704684527`: **844 API + 157 migrator tests passed**, zero
+failures/skips, including concurrent creates, save/delete races, repeated
+deletion, tombstone attribution, no resurrection and access/replay checks in
+disposable SQL. Browser job `120704684242` also completed successfully; the full
+workflow is green without a retry or further source changes.
+Local non-incremental build had zero warnings/errors; local tests passed 732
+with 197 SQL skips, superseded by the real-SQL CI evidence above. Offline local
+restore used cached packages and did not claim network security auditing.
+Frozen phone verification passed **1,187 checks**, no failures/skips.
+
+Phone tree `5fb1cea544c5eca7a47f2203116b491fcd0ba86a`, based on build79 tree
+`2d5ea1bc48425ee02ad3e6996537488379befd53`, contains 541 files / 12 scoped
+changes. Source archive SHA256
+`78e6ec4a142bb78c3e9bdd1dfa1d66f45e05e3f477e28cf62b0710f231b505da`.
+Candidate **0.2.5 (80)** completed its local archive at 23:28:58 UTC. No EAS cloud build, paid workflow,
+new resource, migration or secret. Build79 is now `VALID` / `IN_BETA_TESTING` in
+Team (Expo) and Early Birds automatically; it predates the first-delete policy.
+
+Build80 IPA SHA256 `d9c57d31eedc003f25fa7c8b7aaaaaae66b2fd90abc2143f7395334bb5bbcafb`:
+Phone/Watch/widget signatures, profile/App Group placement, 12 locales,
+production URL/IDs, demo-off/OTA-off and price/link guards passed. Signed Hermes
+bytecode exactly reproduces the reviewed Release JS, including both conflict
+policies and prior AI recovery guards. All three target dSYM UUIDs match the
+archive/IPA; symbols ZIP SHA256
+`ae168834f9b1c2cd621eb1b2993dd020cc900a925be3d13829cd12289655fdf2`.
+Fresh isolated browser export/checks passed (72 component, four app, five privacy
+cases plus full navigation/history), Watch/widget models35/10 passed. Physical
+iPhone11 remains unavailable. Build-owned temporary keychain/profiles and three
+p12 copies were removed; managed credentials unchanged. Direct Apple validation
+passed with no errors at **23:32:14 UTC**; upload succeeded **23:35:00 UTC**, delivery
+`1fb2d357-b2b1-4770-a95e-5d249e8ed111`. Readback **23:35:51 UTC** remains
+`PROCESSING`, no errors/warnings; build80 is not yet listed for beta access.
+Do not duplicate upload. Existing Apple review still selects build78,
+`WAITING_FOR_REVIEW` / `AFTER_APPROVAL`; no review write occurred.
+
+New creates/updates explicitly use `last-server-save-wins-v1`; a create for a
+live ID saves that same record without changing its original author. New deletes
+explicitly use `first-delete-wins-v1`, accepting a stale but valid observed
+version. First commit writes the tombstone; later deletes get their own durable
+receipt without changing its actor/version or the family revision. No save can
+reuse a deleted ID. Missing policy keeps legacy behavior; never rewrite old
+queued bytes. Snapshot ETag uses `collab2`. Domain/timer, singleton/admin,
+membership/history and idempotency guards remain. Do not destructively test real
+family records. This record rule does not resolve account-deletion semantics.
+
+After the policy choice, recheck **Settings → Environments → family-database /
+family-pilot**, branch/head and flags. Use **Actions → Deploy family API and
+database**, trusted branch, `database_bootstrapped=true`, `adopt_ef=false`, approved
+SHA. Target remains hosting tenant `7b7e6e31-a778-4334-aee2-e969fa27fd0e`, subscription
+`4768a858-f23f-4a39-bb64-eabc9c142627`, resource group `my-little-days-pilot-rg`, API
+`little-days-api-522fpstfbtds2`, SQL `little-days-sql-522fpstfbtds2` / `little-days-family`.
+Require catalog verification and zero pending scripts; clean up only the run's
+temporary firewall rule. Preserve Basic SQL, paused infrastructure gates,
+retained operator IP, AI settings/quotas/diagnostics and privacy. Health is not
+signed-in SQL/device proof. Do not replace Apple review build78. Receipts:
+`work/family-collaboration-delete-wins-release-20261024/`.
+
+## Family collaboration / TestFlight 79 — 24 October 2026, uploaded; deployment held
+
+Owner requested backend deployment and a TestFlight update, not an Apple-review
+replacement. Existing review build 0.2.5 (78) must remain selected. Current
+candidate is 0.2.5 (79), fresh Apple readback confirmed 79 unused and all five
+Expo production public values correct. Local-only Mac build; no EAS cloud build,
+paid workflow, new service, credential rotation or infrastructure apply.
+
+Release input:
+
+- Backend scoped commit `0f537a60c2f09b778b8d1334d0d8b30f969a93df`, followed by
+  test-only correction `0a13eb09c0c51a192b0b8cf384acd6a32e58e207`, published through
+  the GitHub connector with expected-head leases on `feature/family-invitations`.
+  Only eight API/test files changed from parent 56bd3c0. Runtime API files are
+  identical between the two commits; the correction changes the old test that
+  expected cross-member deletion to remain forbidden. It now checks stale-delete
+  rejection followed by authorized current-version deletion.
+- Phone source tree `2d5ea1bc48425ee02ad3e6996537488379befd53`, based on build78
+  tree0155f90e, 541 files / 25 scoped changes. Source archive SHA256
+  `1017c542776752ded92e8da62d59459e964b2305bc99d7eb9af7e3f8b543a4be`.
+  The subsequent backend test-only correction is not in the phone snapshot;
+  `server/` is excluded from the native build and the runtime API blobs match.
+  Frozen app verification passed 1,184 tests, zero failures/skips.
+
+Release checks as of 22:56 UTC on 23 October (24 October AEDT): exact-revision
+CI `40035768311`, API/SQL job `120694711410` passed **831 API + 157 migrator
+tests**, zero failures/skips. Its separate browser job failed a pre-existing
+demo milk-amount input expectation; only the failed browser job was rerun at
+22:54 UTC, without moving the release SHA or bypassing a gate. Attempt 2 then
+completed **successfully**, including browser job `120697354576`; the API/SQL
+result is carried into job `120697356058`. No further code change was needed.
+
+Local archive 0.2.5 (79) completed. Phone/Watch/widget signatures, profiles,
+production configuration, OTA-off/demo-off state, 12 locales, signed collaboration
+and AI recovery guards, byte-identical Hermes reproduction, and matching dSYM
+UUIDs passed. IPA SHA256
+`acfd2ee8d270770c37c777fae693d8011dbee64d764876da586fcad8025f9d34`.
+Fresh isolated browser checks passed (72 component, four app, five privacy-link
+cases and navigation/history); Watch/widget model suites passed 35/10 tests.
+Build-owned temporary keychain/profiles and three p12 copies were removed;
+existing managed credentials are unchanged. Direct Apple validation passed
+22:57:04 UTC; upload succeeded **22:59:46 UTC**, delivery
+`d9a2c526-1052-4869-9db8-d554ece16320`. First processing readback 22:59:58 did
+not yet list build79; do not duplicate upload. TestFlight processing/group
+availability and production deployment are not yet complete.
+
+Handoff readback **23:03:48 UTC**: Apple delivery remains `PROCESSING`, no
+errors/warnings/infos; build79 is not yet listed for beta access. Internal-group
+attachment has therefore **not** run. Existing 0.2.5 review still selects build78,
+`WAITING_FOR_REVIEW`, `AFTER_APPROVAL`. No production workflow was dispatched and
+no Azure setting/data was changed. The pending owner policy answer is required
+before production release. Resume with a fresh Apple delivery/build readback,
+then use the gated `internal-testflight.cjs` helper only after `VALID`; its only
+allowed destination groups are the two existing internal groups from build78.
+Do not duplicate the upload or replace the review submission. Recheck trusted
+branch head and environment protections before a later authorized deployment.
+
+Read-only GitHub environment preflight: **Settings → Environments → family-pilot**
+and **family-database** still allow only `feature/family-invitations`. Required
+reviewers and wait timers are unchecked; the one displayed protection rule is
+the branch restriction, not a human approval gate. Neither environment contains
+secrets. Retained API deployment flag true, database migrations flag true, hosting
+tenant `7b7e6e31-a778-4334-aee2-e969fa27fd0e`, subscription
+`4768a858-f23f-4a39-bb64-eabc9c142627`, resource group `my-little-days-pilot-rg`,
+App Service `little-days-api-522fpstfbtds2`, SQL server
+`little-days-sql-522fpstfbtds2`, database `little-days-family`. No settings changed.
+
+Production dispatch remains pending while the owner reviews the existing
+account-deletion rule: deleting an account also deletes records it last edited,
+including other members' original records. Leave/removal retains contributions.
+Do not silently change this policy or treat the prepared binary as deployed.
+
+After that decision and passing exact-revision SQL CI, use **Actions → Deploy
+family API and database → Run workflow**, select the trusted branch, set
+`database_bootstrapped=true`, leave `adopt_ef=false`, and verify the run's SHA
+matches the frozen approved commit before it mutates Azure. No new SQL scripts
+are part of this feature: require catalog verification and zero pending scripts,
+not a migration exit code alone. Preserve the retained operator firewall rule and
+confirm cleanup removes only the run-owned temporary rule. Do not invoke the old
+free-only infrastructure workflow or change SQL tier/hosting capacity.
+
+Expected API result: authenticated v2 capability/snapshot advertises
+`collaborativeEditingEnabled=true`. Shared updates explicitly use
+`last-server-save-wins-v1`; all active members may delete shared records with the
+current rowversion. Keep singleton/profile/admin permissions, idempotent receipts,
+grant/history checks and tombstones. Health 200 alone is not signed-in SQL proof.
+Preserve production AI override 1,000/day, 50 concurrent, 30/account/hour, existing
+model/Fast/AU$50 safeguards and diagnostics. No provider dashboards or public
+privacy changes are part of this release.
+
+Apple path after native acceptance gates: inspect signed Phone/Watch/Widget,
+embedded production configuration, OTA-off state, collaboration code and all
+three dSYM UUIDs; validate and upload the exact IPA with direct Apple tooling.
+Confirm Apple processing and the existing internal Team (Expo)/Early Birds
+groups separately. Do not submit/reselect a public App Store version, add testers,
+or accept an agreement. Two physical-device acceptance remains outstanding; the
+iPhone11 was unavailable at the prior check. Receipts and local build helpers:
+`work/family-collaboration-release-20261024/`. Completion evidence will follow
+only after the actions actually succeed.
+
 ## Minute-validation and failure-field backend rollout — 18 October 2026
 
 **Backend deployed and active**, release `39111462996` completed 08:35:21 UTC,
@@ -317,6 +516,131 @@ SDK directory. Its first-run banner mentioned an ASP.NET development certificate
 this does not establish whether a certificate was newly created or reused.
 No certificate trust or deletion operation was performed.
 
+## AI timing logging — local implementation, 15 October 2026
+
+Added metadata-only `SleepAiTiming` application events for queue/claim, access,
+quota, OpenAI response, validation, saving, total processing and polling. Actual
+returned tier and token counts are captured where supplied. Only the dedicated
+logger category is Information; payload/SDK logging stays disabled. No schema,
+model, Fast setting, 4-second polling, quota, timeout or consent behavior changes.
+
+**Historical pre-rollout checkpoint:** at implementation time it was not deployed,
+and no Azure settings had changed. The rollout section above supersedes that status.
+No paid monitoring service, TestFlight build or Apple review change occurred.
+Definitions, exact target, evaluation caveats and local test evidence:
+[AI timing logging](AI-TIMING-LOGGING.md).
+
+## OpenAI Fast mode enabled — 15 October 2026, 09:42 UTC
+
+Owner explicitly requested Fast mode, then narrowed the task to speed mode only.
+No polling or app-source changes, new builds, uploads or Apple submission changes
+were made. `AI_SLEEP_JOB_POLL_MS` remains **4000 ms**.
+
+Location: OpenAI Platform → **Reticle Information Technology Pty Ltd** → project
+**My Little Ones** (`proj_Z63Ed6CGtNfXyC5QIHmui8gg`) → Settings → General →
+**Project Default Service Tier**. Changed only **Standard → Fast**, selected Save,
+and observed **Project updated successfully** with Fast still selected afterward.
+Screenshot receipt: `/tmp/my-little-days-fast-mode-20261015.jpg`.
+
+Expected result: requests without an explicit service tier inherit the project
+default, subject to OpenAI's gradual ramp-up. The existing provider request in
+`SleepAiService.cs` does not override this field, so no backend deployment or phone
+rebuild is required for this setting. Reference:
+[OpenAI Fast mode](https://developers.openai.com/api/docs/guides/fast-mode).
+
+GPT-6 Luna, request limits, budget, residency, allowed tiers, governance settings,
+credentials and privacy settings were left unchanged. No spending/retention
+dashboard checks or live inference tests were performed; saved configuration is
+verified, but provider response speed has not been measured. The proposed
+3-second app polling change was explicitly deferred by the owner.
+
+## App Review replaced with build 75 — 14 October 2026, 11:20 UTC
+
+After being told that replacement withdraws and restarts review, the owner
+explicitly confirmed replacing 74 with **0.2.3 (75)**. This new authorization
+supersedes the TestFlight-only restriction in the historical checkpoints below;
+the original build/upload acceptance receipts remain unchanged.
+
+Location: App Store Connect → Apps → My Little Days (**6809826484**) → iOS
+**0.2.3**, version `c76215c3-f614-4d15-a1b6-ae28cab3372b`. One cancellation
+request withdrew submission `eb4b85e6-0f3f-4ec6-97ce-2b20f0e796d7`.
+Apple returned CANCELING, then COMPLETE with its sole version item REMOVED
+and version DEVELOPER_REJECTED. This is successful withdrawal, not approval;
+do not repeat the cancellation because the earlier receipt says incomplete.
+
+Selected exact build **75**, `3b489589-99f2-479a-925c-79c4216fb161`, then
+updated only the build number/clock sentence in review notes and the clock
+bullet in en-AU What's New. Public privacy/support content was rechecked at
+11:16:42 UTC. Checksums confirmed all 12 screenshot assets/order, other
+localized metadata, privacy links, private reviewer/contact fields, and public
+**0.2.2 (58)** were preserved. No backend, provider, signing, GitHub or commerce
+configuration changed, and no new build/upload was needed.
+
+New submission **`12dd48a3-eaff-4479-8206-d1947fb6b43b`** was submitted at
+**2026-10-14T11:20:18.730Z** (22:20 AEDT), containing one intended version item.
+Fresh readback at **11:20:22.143 UTC** confirms both submission and version
+**WAITING_FOR_REVIEW**, selected build **75**, release type **AFTER_APPROVAL**.
+Expected outcome is automatic public release after approval; approval/release
+has not occurred. Do not submit again while Apple reviews it.
+
+Evidence: `work/ai-24h-clock-release-20261014/review/` contains the immutable
+baseline, separate root authorization/readiness, one-attempt write journals,
+metadata and final submit receipt. Existing signed-artifact/frozen tests remain
+valid; physical iPhone/Watch/widget, native accessibility and live-provider
+acceptance remain unverified. Dense clock labels and representative older
+marketing screenshots retain the limitations in the clock release record.
+
+## 24-hour clock TestFlight complete — 14 October 2026, 10:54 UTC
+
+**0.2.3 (75)** is **VALID / IN_BETA_TESTING**, available to the existing
+internal **Team (Expo)** and **Early Birds** groups. Delivery
+`3b489589-99f2-479a-925c-79c4216fb161` is COMPLETE with no errors/warnings.
+Official validation passed 10:47:24 UTC; one direct upload completed
+10:49:57 UTC; final availability was read back 10:54:06 UTC (21:54 AEDT).
+No new testers/groups or external-beta submission were needed.
+
+Exact source tree `873470afda1fdaa31c602274e286542e50192c1d`; IPA SHA-256
+`4edbeb835fe3cce171f1c4eb0b3876780869f89dd7b8449d242790006815b095`.
+Local Mac build only. Signed Phone/Watch/widget and dSYMs, production config,
+runtime 0.2.3, OTA off, demo off and compiled 24-hour clock all verified.
+Tests: full 1,159; focused AI 202; component browser 58; App 4; privacy 5;
+Watch model 35; widget model 10. Only three operation-owned temporary signing
+copies were removed; managed originals and user data were untouched.
+
+App Store Connect → My Little Days (6809826484) → iOS 0.2.3 still selects
+**74**, WAITING_FOR_REVIEW, AFTER_APPROVAL unchanged. Do not replace it or
+submit 75 for public review without a new request. No backend, AI prompt,
+privacy, GitHub or commerce changes occurred. Install75 through TestFlight
+without uninstalling. Physical iPhone/Watch/widget and native accessibility
+remain unverified; dense endpoint/outer-hour label legibility needs device
+confirmation. Full evidence and retained limitations:
+[clock release record](AI-24H-CLOCK-TESTFLIGHT-2026-10-14.md),
+`work/ai-24h-clock-release-20261014/` and `artifacts/MyLittleDays-0.2.3-75.*`.
+
+## 24-hour clock TestFlight preparation — 14 October 2026, 10:34 UTC
+
+Owner approved the two-turn full-day clock and requested TestFlight delivery.
+Scope is build **0.2.3 (75)** only; do not change the current build-74 App Review
+submission, backend, AI prompt, privacy or commercial settings. Follow the
+[scoped release record](AI-24H-CLOCK-TESTFLIGHT-2026-10-14.md) and receipts under
+`work/ai-24h-clock-release-20261014/`.
+
+Read-only preflight at 10:32:45 UTC confirmed build 75 absent, expected production
+Expo configuration, all three existing Store profiles valid, and App Store
+Connect → My Little Days (6809826484) → iOS 0.2.3 still selecting **74** in
+WAITING_FOR_REVIEW with AFTER_APPROVAL unchanged. Frozen mobile tree
+`873470afda1fdaa31c602274e286542e50192c1d` preserves build 74 plus exactly eight
+approved overlays (two additions), 537 files. Only the staging build number
+changes; no dirty-checkout or public metadata replacement is authorized.
+
+Use local Mac EAS production archive, existing managed signing, runtime 0.2.3,
+OTA disabled and direct Apple upload. Expected verification: actual signed
+Phone/Watch/widget all build 75, correct production flags, source-bound tests,
+then Apple VALID / IN_BETA_TESTING in the existing internal groups. Upload,
+processing and tester availability must be recorded separately. At this
+checkpoint no build/upload is complete. Physical iPhone remains locked; native
+acceptance is outstanding, not a reason to uninstall/reset it.
+
 ## App Review submitted — 14 October 2026, 05:40 UTC
 
 Account Holder agreement acceptance was confirmed by the owner and the update
@@ -432,7 +756,6 @@ Physical iPhone/Watch/widget and live authenticated provider operation were not
 proved by synthetic tests, signing, health checks or upload. No data-bearing app
 was uninstalled/reset; model, AU$50 safeguards and provider dashboards unchanged.
 
-
 ## Backend prompt deployment completion — 14 October 2026, 04:48 UTC
 
 The preparation checkpoint is now complete for the backend only. GitHub
@@ -465,6 +788,10 @@ were made. [Prompt evidence](AI-REFERENCE-PROMPT-2026-10-14.md) and sanitized
 local operation receipts identify each boundary. TestFlight processing, tester
 availability, physical acceptance and actual Apple review submission remain
 separate checkpoints; do not mark them complete from this backend success.
+
+For recurring failure patterns, product decisions and future working rules, see [project lessons and working memory](PROJECT-LESSONS.md). This runbook remains the source for exact setup and dated deployment evidence.
+
+Last updated: 14 October 2026 (Australia/Melbourne). Historical inventory below is not implicitly revalidated by this date.
 
 ## Embedded sleep reference prompt and one-tap AI candidate — 14 October 2026 AEDT
 
@@ -627,6 +954,39 @@ Phone/Watch/widget Store signatures, production config, runtime0.2.3 and OTA-off
 before one Apple upload. The paired iPhone is locked; no uninstall or data reset
 is allowed. Native app-switch acceptance remains outstanding until demonstrated.
 
+## Sliding sleep clock — TestFlight candidate 72, 14 October 2026 AEDT
+
+Owner approved the preview, implementation and TestFlight upload only. The
+twelve-local-hour display advances in four-hour steps to include current/next
+AI sleep while keeping Now visible; original data, AI endpoints, request
+triggers, expiry and backend settings are unchanged. See the
+[scoped release evidence](SLIDING-SLEEP-CLOCK-TESTFLIGHT-2026-10-14.md).
+
+Fresh Apple/Expo read-only preflight at **11:56 AEDT / 00:56 UTC** on 14 October
+confirmed predecessor 71 VALID / IN_BETA_TESTING in existing internal groups,
+candidate 72 absent, all five production fields, runtime0.2.3, OTAoff and three
+existing Store signing profiles matching. The exact UTC receipt is
+`work/sliding-clock-20261014/release-prep/preflight-1791939406586.json`.
+No manual Azure/GitHub/Expo/Apple setup, secret change, model/budget change or
+new paid build service is required for this display-only release.
+
+Candidate source was frozen at **01:02:40 UTC** from immutable71 plus ten
+reviewed overlays (three new files, no removals): tree
+`da211f246f6e796adfc688bca16676229904b1a7`; source archive SHA256
+`556d1ba41874e5e0bafec40532455d0de175328c43220ff8a46b2ad51cf5c64c`.
+Fresh tests passed:1099full,153focused,57component,3App,5privacy,35Watch and
+10widget. The local Store archive/export, exact IPA/production configuration,
+all three signatures and matching symbols passed independent review. IPA SHA256
+`439baa1ec160d63ff4b0441b228e52bbbcd3690124b62f5cbc07104e4261e50d`.
+Apple validation **01:16:22.288UTC** and one upload **01:20:02.099UTC** succeeded
+with no errors; delivery `778c116a-52b8-4ec8-98b0-0de668fdc5e8`.
+**Do not upload again.** Readback **01:20:15.927UTC** confirms PROCESSING with
+no errors/warnings; build72 not yet indexed/tester-confirmed. Checkout build is
+now72. Three temporary signing
+copies and uploader submission-key copies were removed; originals retained.
+The paired iPhone is locked; native acceptance remains pending.
+Public0.2.2(58) is unchanged.
+
 ## AI hourly allowance and friendly failure reasons — 14 October 2026 AEDT
 
 Owner requested 30 AI attempts/account/hour, plain-language failure reasons under
@@ -682,6 +1042,102 @@ copies were cleaned; managed originals remain. Public0.2.2(58) is unchanged.
 Physical iPhone is paired but its connection/lock-state check failed; no app was
 uninstalled or data reset. Exact prior live AI failure remains unproven.
 
+## AI animation and Now labels — build 70 uploaded, 14 October 2026 AEDT
+
+The owner requested upload of the existing UI candidate after being informed
+that the live AI failure diagnosis remains unresolved. This is a TestFlight-only
+release, not an API repair or public App Store release. See the
+[scoped artifact and delivery record](AI-BRAIN-ANIMATION-FIX-2026-10-14.md).
+The six reviewed overlays add the stable native breathing loop, 25% brain
+expansion and `现在` / `現在` / `Now` endpoints over immutable build 69.
+Source tree `4b498a21bedac51ceb4b6ca1e0c61c3cfa9e4ba3`; local Store archive and
+exact Phone/Watch/widget IPA, signature, production configuration and dSYM checks
+passed. Fresh tests: 1,072 full, 101 AI/client, 35 component, 3 App, 5 privacy,
+35 Watch and 10 widget model checks. Physical-device acceptance remains pending.
+
+Apple validation passed **13 October 23:03:40.631 UTC**; one upload succeeded
+**23:05:51.276 UTC**, both without errors. Delivery
+`e40ca4a5-d5a4-45d0-b226-cfcbc1572a27`. Readback **23:06:23.844 UTC**:
+**PROCESSING**, no errors/warnings; build 70 not yet indexed/tester-confirmed.
+Do not upload again. Checkout build is now 70. Public **0.2.2 (58)** is unchanged.
+Operation-owned temporary signing/submission copies were removed; managed
+originals remain. No new manual Azure/GitHub/Expo/Apple setup or account setting
+change was required. The separate SSH diagnostic blocker below remains; no
+provider, retention, spending, model, consent, backend or infrastructure change.
+
+## AI unavailable diagnosis — 14 October 2026 AEDT, pending live probe
+
+[Scoped diagnostic checkpoint](AI-FAILURE-DIAGNOSIS-2026-10-14.md): fresh anonymous
+checks at 13 October **22:37:10 UTC** returned live/ready **200** and protected AI
+capabilities **401**. Fresh portal inspection showed Application logging **Off**;
+the existing provider returns generic unavailable without historical reason
+metadata. No failure category or API repair is established. Last verified API
+deployment remains `46a50aa9d1987d8f69c5e6c7f727893a72c54884`; provider file hash
+`269ab61b1ad9c5c4c6b718e8c0dc6321eae7a226b7a4b9ecad18ec95d4742ba7` matches.
+
+An exact-prompt/schema **73-record synthetic** probe is prepared, with at most
+two sequential 60-second provider requests authorized and **zero executed**.
+Offline actual-SDK reasoning-shape checks and actual backend/client validator
+controls pass; these do not establish live provider acceptance. Existing App
+Service **Development Tools → SSH → Go** is blocked by an open Chrome extension
+panel. The owner must complete/dismiss that panel, then verify the same app's
+SSH console opens before the bounded probe. Exact target/tenant/subscription,
+evidence and verification instructions are in the linked checkpoint.
+No settings, logging, credentials, model, gates, retention, budget or
+infrastructure changed; no provider dashboard was reopened. Native build 70
+preparation is separate and does not imply upload or Apple/device acceptance.
+
+## AI loading brain and external actions — build 69, 14 October 2026 AEDT
+
+Owner requested TestFlight for the breathing loading brain, AI actions outside
+Help and short `启用AI` / `关闭AI` labels. [Scoped release record](AI-BRAIN-TESTFLIGHT-2026-10-14.md).
+Exactly five overlays over immutable build 68 were frozen; unrelated workspace
+changes excluded. Tree `7367d51ba25478877c1eaeae7f5a3b23c7421196`.
+Local Store build and independent exact-signed-IPA/Hermes inspection passed.
+Fresh verification: 1,072 full tests, 101 AI/client, 30 component-browser,
+3 App-browser, 5 privacy-browser, 35 Watch and 10 widget model tests.
+Phone/Watch/Widget signatures, production fields, runtime, OTA-off and dSYMs match.
+No backend, model, prompt, timeout, consent contract, budget or retention change.
+No new manual Azure/GitHub/Expo/provider setup was required. Existing managed
+signing originals were reused; operation-owned temporary copies cleaned.
+
+Apple validation passed **13 October 21:42:19.474 UTC**; one upload succeeded
+**21:45:08.096 UTC**, no errors. Delivery `30ec50d0-d4a9-4115-b179-a88be98fcb0b`.
+Readback **21:51:27.654 UTC**: PROCESSING, no errors/warnings; internal tester
+availability not yet confirmed. Do not upload again. Checkout build number now 69.
+Physical-device/live-AI acceptance remains pending. Public 0.2.2 (58) unchanged;
+no public submission or release, external beta review or tester-group change.
+
+## One-minute AI client and build 68 — 14 October 2026 AEDT
+
+The owner requested TestFlight with each AI-specific stage limited to 60 seconds,
+not a three-minute aggregate. [Scoped client record](AI-TIMEOUT-2026-10-14.md).
+Frozen build 68 tree `01086e85518efc83eb5a8f994907ca17fbbc0ae0` contains exactly
+three overlays over immutable build 67: app build bookkeeping, prediction HTTP
+40→60 seconds and its focused regression. No UI, authentication, consent, model,
+input/output or unrelated API timeout change. The separate brain/button HTML
+preview is not part of this release.
+
+Fresh preflight checked resolved production Expo fields, Store/local build mode,
+runtime 0.2.3, OTA-off and absence of Apple build 68. Local-only signed archive and
+full verification passed: 1,072 full tests, 101 AI/client, 28 component-browser,
+3 App-browser, 5 privacy-browser. Source-bound independent review verified all
+523 frozen files, 445 packaged files, all three target signatures/entitlements and
+dSYM UUID sets, plus actual signed-Hermes 60,000-ms prediction timeout. IPA SHA256
+`15aa6adaadb3e8f87f483fb68ef24b4ad476e65a84cd12a4baa1a33e96e4bf70`.
+Temporary operation-owned signing copies were cleaned; managed originals remain.
+
+Apple validation passed **13 October 20:55:19.860 UTC**, no errors. Upload succeeded
+once at **20:57:53.954 UTC**; delivery `1433ec6d-fa4e-4e67-ac8c-b94b14541faf`.
+Final readback at **21:00:57.287 UTC** confirmed delivery **COMPLETE**, no
+errors/warnings, and **0.2.3 (68) VALID / IN_BETA_TESTING** in existing internal
+**Team (Expo)** and **Early Birds** groups. External state remains
+READY_FOR_BETA_SUBMISSION; no external review or group setting changed.
+Do not upload again. Checkout iOS build number advanced 67→68 after successful
+upload; frozen evidence is unchanged. Physical-device/live-AI acceptance remains
+pending; public 0.2.2 (58) is unchanged.
+Backend timeout deployment below completed independently; no new manual account
+setup, provider credential, retention/budget or infrastructure change was required.
 
 ## One-minute AI backend timeouts — 14 October 2026 AEDT
 
@@ -704,6 +1160,34 @@ trusted-branch restrictions were freshly checked; no environment setting,
 schema, identity, model, prompt, budget, retention or infrastructure change.
 No provider dashboard was reopened. No new manual setup is required. TestFlight
 client delivery and physical-device acceptance are tracked separately.
+
+## Single-ring AI display and build 67 — 14 October 2026 AEDT
+
+Owner requested the approved single-ring UI, removal of debug and local TestFlight
+delivery. [Scoped operation and evidence](AI-SINGLE-RING-2026-10-14.md) track the
+pipeline separately: frozen source, local signed archive, artifact inspection,
+Apple validation/upload, processing/internal availability and physical acceptance.
+Frozen tree `2f749342cb4d02fbd5a6116f7fdc7f10a4735119` is based on build 66 with only
+11 reviewed overlays and two retired debug files removed. Local build, 1,071
+checks, 83 AI-client tests, browser suites, Store signatures/configuration and
+signed-bundle debug removal checks passed. Independent final artifact audit and
+Apple validation passed; validation completed 13 October **20:00:58.972 UTC**
+(14 October 07:00:58 AEDT), no errors. The single exact-IPA upload succeeded at
+**20:04:47.337 UTC**, no errors; delivery
+`d37dfdd7-7b46-4e65-976d-73f14c147a4c`. Final readback **20:08:14.470 UTC**
+confirmed delivery **COMPLETE**, no errors/warnings, and **0.2.3 (67)**
+**VALID / IN_BETA_TESTING** in existing internal **Team (Expo)** and **Early Birds**
+groups. External state remains **READY_FOR_BETA_SUBMISSION**; no external review
+or group change occurred. Receipt:
+`work/ai-single-ring-release-20261014/release-prep/apple-status-1791922094470.json`.
+Do not repeat the upload. Only checkout iOS build-number bookkeeping advanced
+66→67 after success; immutable artifacts remain unchanged.
+
+No Azure/backend, provider, privacy contract, retention/budget or Apple public
+release setting changes. Existing production Expo fields and exact next Apple
+build 67 were rechecked before the local-only production build. The public app
+remains 0.2.2 (58); physical iPhone/native acceptance remains pending. No new
+manual account setup or secrets are required for this UI-only release.
 
 ## Overlap-aware AI and build 66 — 13 October 2026 UTC / 14 October AEDT
 
@@ -824,10 +1308,6 @@ read remote runbook with an expected-SHA lease; never publish the dirty local
 runbook wholesale. The operation-owned `runbook-checkpoint-fragment.md` contains
 only this section.
 
-For recurring failure patterns, product decisions and future working rules, see [project lessons and working memory](PROJECT-LESSONS.md). This runbook remains the source for exact setup and dated deployment evidence.
-
-Last updated: 20 September 2026 (Australia/Sydney).
-
 ## AI TestFlight and activation checkpoint — 13 October 2026
 
 See [the AI TestFlight operation record](AI-TESTFLIGHT-2026-10-13.md) for the
@@ -848,8 +1328,228 @@ support false. Post-change health/routing/authentication checks passed at
 10:34:10 UTC. This is not signed-in model/SQL or physical-device acceptance.
 Build64 frozen tests and signed Phone/Watch/widget inspections passed. Apple
 validation and the single upload succeeded at 10:46:11 UTC; exact delivery is
-PROCESSING with no errors/warnings at 10:46:25 UTC. TestFlight availability and
+PROCESSING with no errors/warnings at the final 10:55:57 UTC readback. TestFlight availability and
 device acceptance are not yet implied. Public App Store 0.2.2 (58) is unchanged.
+
+## AI backend deployment checkpoint — 13 October 2026
+
+See [the scoped deployment record](AI-BACKEND-DEPLOYMENT-2026-10-13.md) for the
+current target, live GitHub protection/variable readback, migration prerequisite,
+exact tests and release acceptance. The owner requested no repeat retention or
+spending-cap checks; those checks and approval flags are unchanged. This backend
+deployment keeps AI disabled and is separate from AI activation or TestFlight.
+Run `38380435550` deployed `7a79d5ebccd2ba0205fae5624b59e508de304c72`
+successfully: all CI passed, migration `0009` applied, final catalog check showed
+zero pending scripts, and temporary firewall access was removed. Live anonymous
+health and protected-route checks passed after startup propagation. Signed-in
+SQL/API and physical-device acceptance remain outstanding; see the release record.
+
+## Planned AI sleep activation — 12 October 2026 (not deployed)
+
+The local pure-AI implementation is documented in [AI sleep integration](AI-SLEEP-INTEGRATION.md). This section adds future manual steps; it does **not** revalidate the historical inventory or record a deployment. No model account, paid resource, secret, live setting, privacy publication or real-child-data request was created by this implementation. Keep `SleepAi:Enabled=false` until every gate below is evidenced.
+
+**Owner decisions and access check — 13 October 2026:** The owner corrected the
+intended OpenAI project to `proj_Z63Ed6CGtNfXyC5QIHmui8gg`, replacing the earlier
+`proj_q4Hs0ZFWWeAWX0FeyCLENgEO`. The current selection is **Personal → Default
+project**, and **Settings → General → Project ID** was read back successfully.
+The earlier project-access blocker is resolved; do not request another account
+switch. The owner has confirmed Zero Data Retention approval and authorized an
+**AUD 50/month** AI budget. Do not ask for these decisions again. Owner confirmation
+is distinct from effective provider configuration; no real-child traffic is enabled.
+
+Read-only **Project settings → Limits** inspection showed `$0.00 / $50.00`,
+**Limit not enforced**, a 100% alert, and allowed models `gpt-6-luna` and
+`gpt-5.6-luna`. The edit form's **Enforce a hard limit** switch was off. No value
+was edited or saved. The form labels its currency only as `$`; do not treat that
+as AUD or configure USD 50 against an AUD 50 authorization. Verify the provider's
+currency and use a conservative equivalent with conversion/enforcement headroom
+before saving an enforced limit and reading it back.
+
+Attempting to open **Organization settings → Data controls → Data retention**
+was blocked by another Chrome extension UI. The effective retention configuration
+has not been read back. To resume browser work, dismiss that extension UI; do not
+change credentials or create another project. Then verify the effective retention
+policy for the corrected project and continue the configuration/evaluation steps
+below using the recorded owner decisions. No provider, Azure, credential or
+activation setting was changed, no secret was accessed, and no AI request was sent.
+
+**Selected model — 13 October 2026 (local only):** The owner selected
+`gpt-6-luna`. The local backend default and `SleepAi:Model` now match. OpenAI's
+[model page](https://developers.openai.com/api/docs/models/gpt-6-luna) lists this
+exact ID as its default snapshot with Responses and structured-output support;
+no dated suffix is published. The model-name gate now permits this one exact
+reviewed exception in addition to existing dated IDs, retaining every other
+activation check. Do not invent a dated `gpt-6-luna` ID or switch models silently.
+When the existing deployment prerequisites are met, set **App Service → Settings
+→ Environment variables → App settings → `SleepAi__Model`** to `gpt-6-luna` on the
+verified target below, keep `SleepAi__SupportsTemperature=false`, and leave
+`SleepAi__Enabled=false` until activation acceptance is complete. Read back only
+non-secret settings; ensure no prior environment override selects another model.
+Expected result: the configured request uses exactly `gpt-6-luna`, with no
+temperature, no stored/background output or tools, and strict JSON validation.
+No live provider/Azure setting or model request was changed by this selection.
+
+**Credential storage decision — 13 October 2026 (instructions only):** The owner
+requires no Key Vault or additional paid Azure service. Use the existing App
+Service's encrypted-at-rest application settings; the backend already binds
+`SleepAi__ApiKey` to `SleepAi:ApiKey`. This needs no new Azure resource or code
+change. Existing hosting and OpenAI usage charges still apply. No credential was
+created/read/saved and no live setting was changed while documenting this path.
+
+- In OpenAI **Reticle Information Technology Pty Ltd → My Little Ones** (current
+  labels verified in the retry below; previously Personal → Default project), confirm project ID
+  `proj_Z63Ed6CGtNfXyC5QIHmui8gg`, then open **API keys → Create new secret key**.
+  Use a dedicated project API key named `my-little-days-sleep-api`, restricted to
+  the permissions needed to create Responses API requests. Do not create an
+  organization Admin API key. The project ID itself is not a credential.
+- In Azure, verify the hosting tenant, subscription, resource group, app and
+  intended environment/slot in step 1 below. On existing App Service
+  `little-days-api-522fpstfbtds2`, open **Settings → Environment variables → App
+  settings → Add**. Copy the key directly from OpenAI into the value for
+  `SleepAi__ApiKey` (two underscores, no surrounding quotes). Never send it through
+  chat or include it in screenshots, source, Expo settings or shell history.
+- Add/update `SleepAi__Model=gpt-6-luna`, `SleepAi__SupportsTemperature=false`
+  and `SleepAi__Enabled=false`; leave unrelated settings and all remaining
+  activation gates unchanged. Select **Apply** in each entry dialog, then
+  **Apply** on the Environment variables page to persist the changes. Coordinate
+  with any deployment first: applying app settings restarts the API.
+- Verify the exact setting name is present with its value masked and the
+  non-secret fields match. Do not export the full settings collection or reveal
+  the key to prove it exists. Restrict Azure access: principals allowed to read
+  app settings can access secrets, despite encryption at rest. Rotate the key
+  if exposed. Keep any retained copy in the owner's password manager, not this repo.
+- Expected result: server-only credential prepared, AI still disabled. This
+  does not deploy the new backend or prove the key/model permissions work. Once
+  the reviewed AI backend is deployed, verify authenticated capabilities remain
+  `enabled:false`; validate provider access later with synthetic inputs as part
+  of the existing activation checks, never with real child records just to test
+  a key. Record only configuration presence/status, not the secret.
+
+Sources: [OpenAI key setup](https://developers.openai.com/api/docs/quickstart),
+[OpenAI permissions](https://developers.openai.com/api/docs/guides/rbac),
+[App Service settings](https://learn.microsoft.com/en-us/azure/app-service/configure-common?tabs=portal#configure-app-settings),
+[App Service security](https://learn.microsoft.com/en-us/azure/app-service/overview-security),
+and [.NET environment configuration](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/configuration/?view=aspnetcore-10.0#environment-variables-configuration-provider).
+
+**Credential follow-up — 13 October 2026 (read-only):** After the owner reported
+setup complete, the existing Azure portal tab confirmed hosting tenant
+`7b7e6e31-a778-4334-aee2-e969fa27fd0e`, the subscription/resource group/App Service
+in step 1, and no slot path. `SleepAi__ApiKey` is present with source **App
+Service**; its value was left hidden and was not copied or tested. Individual
+non-secret values read back as `SleepAi__Model=gpt-6-luna`,
+`SleepAi__SupportsTemperature=false`, and `SleepAi__Enabled=false`. **Apply** and
+**Discard** were disabled, with no pending settings edits. No live setting was
+changed, no new Azure resource was created and no provider request was made.
+Opening the existing OpenAI retention tab was again blocked by another Chrome
+extension UI. Dismiss that UI before continuing provider verification; effective
+retention and enforced spending controls remain unverified. This check establishes
+saved configuration presence, not key validity, a deployed AI release or readiness
+to enable the feature.
+
+**Browser retry — 13 October 2026 (read-only, access restored):** On the owner's
+request to retry, the prior OpenAI tab no longer existed. A fresh tab loaded
+successfully, so the extension-popup blocker above is no longer the current
+blocker. The visible organization is **Reticle Information Technology Pty Ltd**
+and project **My Little Ones**; General still shows the correct project ID
+`proj_Z63Ed6CGtNfXyC5QIHmui8gg` and residency **Global**. No names were edited.
+Organization **Data controls → Data retention** showed **API call logging:
+Disabled**, but no Zero Data Retention policy/organization-project controls were
+visible; the project settings also exposed no Data retention tab. This is not
+proof that ZDR is absent or that it is effective. Owner approval remains recorded,
+but effective ZDR for this project still needs authoritative confirmation; do not
+replace that check with the API-logging toggle or `store:false`.
+
+Project **Limits** showed `$0.00 / $50.00`, **Limit not enforced**, alerts at 10%
+and 100%, and allowed models `gpt-6-luna` / `gpt-5.6-luna`. No enforced project
+cap was evidenced. [OpenAI's spend-limit reference](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/projects/subresources/spend_limit/methods/update)
+defines USD amounts, not AUD; preserve the owner's AUD 50 authorization with
+conversion/enforcement headroom rather than interpreting the displayed 50 as AUD.
+No settings were saved, no key was revealed or tested, and no inference or
+child-data request was sent. The saved Azure key's project association is not
+established by these UI reads. Continue with effective retention and enforced
+spending verification, then the existing disabled-deployment/evaluation gates.
+
+**Integration-test checkpoint — 13 October 2026, 05:46 UTC / 16:46 AEDT:**
+After the owner reported the controls updated, read-only inspection of the same
+OpenAI project showed **Limit enforced**, `$0.00 / $50.00`, and “Requests will
+start to fail when limit is reached.” This supersedes the earlier unenforced
+observations above. The displayed 50 is not evidence of an AUD-denominated cap:
+the provider spend-limit reference specifies USD. Resolve the AUD 50-equivalent
+ceiling with conversion/enforcement headroom before production activation.
+Organization **Data controls → Data retention** still showed API call logging
+**Disabled**, without an effective ZDR policy visible. No setting was changed.
+
+Azure **Settings → Environment variables → App settings**, on the same hosting
+tenant/subscription/resource group/App Service in step 1, still showed the key
+present and hidden, `SleepAi__Model=gpt-6-luna`,
+`SleepAi__SupportsTemperature=false`, and `SleepAi__Enabled=false`, with no
+pending edits. Local synthetic checks passed: **server Passed: 84, Failed: 0,
+Skipped: 0; client Passed: 36, Failed: 0, Skipped: 0**. Exact commands and the
+mocked-provider scope are recorded in [AI sleep integration](AI-SLEEP-INTEGRATION.md#integration-test-rerun--13-october-2026).
+
+To test the saved key in place without copying it to the Mac or chat, opened the
+existing App Service **Development Tools → SSH → Go**. Chrome blocked automation
+on the new Azure SSO/SSH tab because another extension UI was open. No terminal
+command or live provider request ran; no secret was revealed or copied. The
+owner must dismiss/complete that extension UI on the Azure SSH tab before retry.
+Expected next result: the existing App Service SSH console is reachable, then a
+bounded synthetic-only request can verify key/model access without changing
+activation flags. Do not treat local tests or SSH navigation as live integration
+acceptance. No deployment, production enablement, SQL test, device test or
+real-child-data request occurred in this checkpoint.
+
+**Integration retry — 13 October 2026, completed 05:52 UTC / 16:52 AEDT:**
+On the owner's explicit retry, the same App Service **Development Tools → SSH**
+tab opened successfully and displayed **SSH CONNECTION ESTABLISHED**. This
+resolves the SSH extension-UI blocker recorded above. Runtime preflight checked
+the exact `WEBSITE_SITE_NAME`, `SleepAi__Enabled=false`,
+`SleepAi__Model=gpt-6-luna`, `SleepAi__SupportsTemperature=false` and nonempty key
+presence without printing its value. No settings or activation flags were edited.
+
+Two bounded, sequential synthetic-only requests were made from that existing
+container to `https://api.openai.com/v1/responses`, explicitly binding
+`OpenAI-Project: proj_Z63Ed6CGtNfXyC5QIHmui8gg`. Each used `gpt-6-luna`,
+`store:false`, `background:false`, the current strict sleep JSON schema, maximum
+4096 output tokens, a 10-second connect/35-second overall timeout, and no retries
+or redirects. The server key stayed inside a non-tracing SSH subshell and was
+passed to curl's standard-input configuration, not a command argument or file.
+Only allowlisted status/usage fields and synthetic output text were displayed;
+raw errors/headers and unrelated environment values were not displayed. No
+software was installed or remote files written.
+
+- Empty records: HTTP **200**, response **completed**, model **gpt-6-luna**,
+  `insufficient_data` with `periods:[]`, as expected; usage 243 input / 38 output
+  tokens. Exact output JSON/status/keys were checked locally.
+- Fictional seven-day history plus today: **86 generated records**, age **100
+  days**, IANA zone **Australia/Melbourne**, fictional clock **13 October 2026
+  16:55 AEDT**. HTTP **200**, response **completed**, model **gpt-6-luna**,
+  two predicted periods; usage 4635 input / 677 output tokens. The exact output
+  transcribed from the SSH result passed the existing app temporal validator
+  unchanged, with a synthetic response envelope/clock for this diagnostic.
+
+The detailed synthetic results are in [AI sleep integration](AI-SLEEP-INTEGRATION.md#live-provider-smoke-tests--13-october-2026).
+These checks establish working saved credentials and provider/model/project
+access, not a deployed API, SQL-backed authorization, signed-in device acceptance,
+prediction accuracy or effective ZDR. No real child records were sent. Preserve
+all rollout gates: verify effective retention and the AUD-equivalent cap, deploy
+the reviewed backend disabled, and complete authenticated end-to-end acceptance
+before production enablement. The 120 earlier local test passes remain separate
+evidence from these two live provider requests.
+
+1. **Resolve the deployment target read-only.** In Azure Portal, confirm hosting tenant `7b7e6e31-a778-4334-aee2-e969fa27fd0e`, subscription `4768a858-f23f-4a39-bb64-eabc9c142627`, resource group `my-little-days-pilot-rg`, App Service `little-days-api-522fpstfbtds2`, and the intended environment/slot. Recheck the deployed SHA, current environment protections, SQL/recovery readiness and resource ownership. Preview may share production data. Do not re-enable paused infrastructure gates, provision a new SQL database, or assume old inventory is live. Expected result: a frozen, explicitly approved target/configuration; this change needs no DbUp migration.
+2. **Approve a provider project before provisioning or spending.** In the intended OpenAI organization's project/data-controls settings, record the selected organization/project identifiers (not secrets), approved data handling/processing locations, and documented child-data authorization. Obtain and verify Zero Data Retention for the exact organization/project/model/Responses configuration before transmitting a child's personal data. `store:false`, removing names, or a budget notification is not evidence of Zero Data Retention. Verify the selected `gpt-6-luna` model ID and strict JSON Schema support against current provider documentation, using the documented exact-ID exception above. Expected result: approved provider configuration and a synthetic evaluation only; do not enable real-child traffic merely to test credentials.
+3. **Verify an enforceable spending stop.** Agree the maximum spend with the owner and demonstrate a provider or gateway hard stop covering all app instances/projects/keys used by this feature. The implementation's per-instance daily and per-account hourly counters are only abuse controls, reset on process restart, and are not a monetary cap or a distributed quota. Expected result: a recorded hard-limit test, without child records; otherwise `SleepAi__HardSpendControlVerified` stays `false`.
+4. **Configure server-only secrets and settings, initially disabled.** With explicit deployment approval, follow the direct App Service credential instructions above on the verified target; do not provision Key Vault or another paid secret service. Put the key directly in the encrypted-at-rest `SleepAi__ApiKey` application setting; never in Expo variables, GitHub source, app bundles, logs or this runbook. Set `SleepAi__Model=gpt-6-luna`; keep `SleepAi__Enabled=false` and `SleepAi__SupportsTemperature=false`. Only after documented verification set `SleepAi__ChildDataProcessingApproved`, `SleepAi__ZeroDataRetentionApproved`, and `SleepAi__HardSpendControlVerified` to `true`. Initial quota fields are `SleepAi__MaxRequestsPerAccountPerHour=6` and `SleepAi__MaxRequestsPerInstancePerDay=200`; a change requires a cost review. Expected result after the AI backend is deployed: authenticated `GET /v2/sleep-predictions/capabilities` still returns `enabled:false` until deliberate activation. Do not print the key during verification. App-setting saves restart the API; allow bounded startup propagation, one health request at a time.
+5. **Publish the correct privacy materials before activation.** Review the provider-specific child-data practices and cross-border/retention obligations with the owner. Prepare corresponding changes in `github4me/my-little-days-privacy` (privacy and support pages), then verify the actual public URLs after an authorized GitHub-plugin publish. In App Store Connect, review **App Privacy**, the privacy-policy URL and the version's **App Review Information**. Explain optional third-party AI sharing, the exact minimized age/sleep/feed input, explicit consent and revocation, no local fallback, and behavior when AI is unavailable. Preserve existing disclosures for family sharing and other services. Do not claim the prior privacy label covers this new processor; publication/declarations need owner approval.
+6. **Validate the frozen release, then opt in.** Deploy the reviewed API SHA through the verified release path with the feature still disabled. Verify authenticated SQL-backed account/family-grant authorization, cross-account denial, recovery-gate denial and disabled capabilities using dedicated synthetic accounts only. Run schema/timeout/refusal/expired-result, midnight/DST, and held-out prediction-quality checks against the selected model; passing unit tests do not establish infant sleep prediction accuracy. Build iOS locally with verified public URL/IDs/scope, demo flag `0`, runtime and distribution; test on a connected physical iPhone before an independently authorized TestFlight upload. Cover English/Hans/Hant, light/night, large text/VoiceOver, offline/revocation/restart and account/family switches. Expected result: separate API, model-quality and physical-device acceptance evidence, with no production-family mutations.
+7. **Activation and rollback.** Only after all preceding evidence and explicit approval, set `SleepAi__Enabled=true` on the verified target. Verify authenticated capability becomes enabled and that no records leave the device before that user's explicit AI consent. Confirm the same-account/same-profile response revision is rendered unchanged and invalid/expired replies never become a local prediction. Roll back by setting `SleepAi__Enabled=false`; new server requests then fail closed. An already delivered client result can remain until its 15-minute expiry or a context/record change, so server shutdown alone is not immediate remote erasure. In-app revocation immediately clears predictions and aborts the local request, stops future sharing, and cannot recall data already sent. Record the release/configuration IDs and evidence, never records or credentials.
+
+**Master deployment review (29 September):** the committed feature and master
+branches match, but live `FAMILY_INFRA_BRANCH` and all four environment branch
+rules still select `feature/family-invitations`. Live SQL has migrations 0001–0008;
+0009 is not applied. The current Basic database and paused infrastructure gates
+were confirmed. See the [readiness review and ordered cutover plan](MASTER-DEPLOYMENT-READINESS-2026-09-29.md)
+for current evidence and exact steps; the review changed documentation only.
 
 This is the operator's step-by-step reference for infrastructure, SQL bootstrap, customer authentication, API settings and releases. It records known values without storing secrets. Existing names containing `pilot` are compatibility identifiers: do not rename them or create replacement resources just because the product now supports full family sharing.
 
@@ -1779,13 +2479,22 @@ The existing setup instructions record `feature/family-invitations` as the trust
 
 Perform these steps only when intentionally switching the release branch; none were applied for the wording correction.
 
+**29 September verification:** this cutover is still pending. The live repository
+variable and all four environment branch rules still select the feature branch;
+none of the environments has a required reviewer, administrator bypass is enabled,
+and master has no branch protection/ruleset. The API/database OIDC credentials
+were inspected and bind the unchanged environment names, not a branch. Follow
+the [current detailed plan](MASTER-DEPLOYMENT-READINESS-2026-09-29.md), including
+the pending 0009 release and post-apply verification. Keep free-only
+infrastructure disabled throughout the branch cutover.
+
 1. **GitHub → repository → Actions.** Wait for in-progress infrastructure/API/database releases to finish. Pause new manual releases during the cutover. Record the current successful release SHA and configuration values so the release branch can be restored if needed. Do not abandon an active database migration or its firewall cleanup.
-2. **GitHub → Settings → Secrets and variables → Actions → Variables.** Record the current `FAMILY_INFRA_ENABLED` and `FAMILY_INFRA_APPLY_ENABLED`, then temporarily set both to `false`. Also open **Settings → Environments → family-infra → Environment variables** and explicitly set its existing `FAMILY_INFRA_APPLY_ENABLED` value to `false`: the earlier setup stores the apply flag there. Align all existing repository/environment copies; do not rely on conflicting scope values or their availability timing. Check both infrastructure environments for any other conflicting copies. This prevents a merge from starting Azure infrastructure preview/apply work while configuration is changing. Do not disable CI or delete approval protections.
+2. **GitHub → Settings → Secrets and variables → Actions → Variables.** Keep `FAMILY_INFRA_ENABLED=false`. Also open **Settings → Environments → family-infra → Environment variables** and retain `FAMILY_INFRA_APPLY_ENABLED=false`: the earlier setup stores the apply flag there. Align any other existing copies; do not rely on conflicting scope values or their availability timing. These gates remain off after the branch cutover until the separate Basic-profile integration is complete. Do not disable CI or delete approval protections.
 3. **GitHub → Settings → Rules → Rulesets** (or **Branches → Branch protection rules**). Protect `master`: use reviewed pull requests, require the relevant successful CI checks, and prevent force-push/deletion. Select check names from actual successful runs rather than inventing them. Create the feature-branch PR into `master`, review it and merge after CI passes. Keep the source branch until cutover verification succeeds.
 4. **GitHub → Settings → Secrets and variables → Actions → Variables.** Set `FAMILY_INFRA_BRANCH` to `master` (the branch name only, not `refs/heads/master`). Check **Settings → Environments → each deployment environment → Environment variables** for an old same-name override and align it. Leaving the variable on the feature branch keeps deployment tied to that branch even after merge.
 5. **GitHub → Settings → Environments.** For each of `family-infra-preview`, `family-infra`, `family-database` and `family-pilot`, update **Deployment branches and tags** so the intended release branch `master` is allowed. Replace any feature-only selected-branch rule; do not use an unrestricted all-branches rule as a workaround. Retain required reviewers and other protections. If the policy permits protected branches, verify that the target branch actually qualifies.
 6. **Azure portal → the infrastructure tenant → App registrations → each GitHub deployment identity → Certificates & secrets → Federated credentials.** Inspect, do not recreate, the preview, infra-deploy, database-migrate and API-deploy credentials. If their subjects bind the unchanged environment names, a branch-only cutover normally needs no Azure credential change. If a custom subject or trust condition includes `refs/heads/feature/family-invitations` or a branch-specific workflow reference, coordinate an exact update to the new branch before release. Preserve issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, and the repository's actual subject format (including immutable owner/repository IDs if present). Never copy a guessed legacy subject. Do not change the customer sign-in tenant's mobile/API registrations, redirects, scopes or Graph credentials for this branch move. See [GitHub OIDC subjects](https://docs.github.com/en/actions/reference/security/oidc) and [Entra's exact credential matching](https://learn.microsoft.com/en-us/graph/api/resources/federatedidentitycredentials-overview?view=graph-rest-1.0).
-7. **Validate before applying.** Confirm CI passed on the merged revision. For infrastructure verification, set `FAMILY_INFRA_ENABLED=true` while keeping `FAMILY_INFRA_APPLY_ENABLED=false` at the effective environment scope, manually run the infrastructure workflow from `master`, and inspect the Azure preview/what-if output. The apply job may wait for environment approval; if started with apply disabled, its `CheckOnly` guard intentionally fails before Azure login. Successful preview plus waiting/blocked apply is expected here, not an all-green deployment run. Do not bypass the guard. Confirm the plan reuses the same web app/database/plan and does not replace or delete live resources. Only restore apply after deliberate review and capacity confirmation, then start a fresh run for an intended infrastructure change. Do not apply merely to rename "pilot" labels.
+7. **Validate the application release without re-enabling free-only infrastructure.** Confirm CI passed on the merged revision, including real SQL tests. The live database is now paid Basic; ordinary `main.bicep`/`resources.bicep` and their wrappers still target free/serverless. Keep both infrastructure gates false and let their credential-free compile/tests run where applicable. Before any later Azure infrastructure preview/apply, implement and verify [the Basic-profile integration](AZURE-SQL-BASIC-MIGRATION.md#7-githubbicep-steady-state-follow-up-required-before-re-enabling-infrastructure), including preserved operator rules/backup policy and matching preview/apply fingerprints. Only then review a fresh Basic-aware preview and an intentional apply. API/DbUp release does not require that infrastructure reactivation.
 8. **GitHub → Actions → Deploy family API and database → Run workflow → master.** When ready to release, review the selected revision, confirm the existing database bootstrap, and approve the protected database/API jobs. Do not enable EF adoption or reset the DbUp journal for an already managed database. Check migration/deployment results and `/health/live`, then perform a signed-in, non-destructive family read/sync check; liveness alone does not verify SQL or authorization. A commit arriving while approval is pending may require a fresh run rather than bypassing the stale-revision check.
 9. **Record and finish.** Record workflow IDs, deployed source SHA, successful checks and any setting changes here. Keep Expo publication separate: GitHub/Azure deployment does not update the installed iPhone JavaScript or submit to TestFlight. Follow section 19 if building for Apple. Only retire the old feature branch after the new release route is verified. Restoring a branch setting does not undo database migrations; never attempt a data rollback by deleting journals or recreating the database.
 
@@ -2677,6 +3386,14 @@ needed for this update. Retain the current Basic database and timer setting.
    secrets or an empty cohort must not be bypassed by switching on the flags anyway.
 
 ### C. Deploy, opt in and validate
+
+**29 September 2026 status:** Family entry notifications are disabled in the
+client and their More entry is hidden. A launched/foregrounded updated client
+attempts to revoke any prior device registration, retaining a durable retry if
+offline. The following rollout steps are historical and must not be executed
+until a separately reviewed client re-enable and live service configuration
+check. Existing older builds and already sent/in-flight alerts are not changed
+by a client-only release.
 
 1. Freeze reviewed source and publish through the GitHub plugin. Run **GitHub →
    Actions → Deploy family API and database** for the selected release branch.
@@ -4517,16 +5234,2791 @@ locally built, different Apple build 44; retain both release histories.
   app to test. The source build-number baseline is advanced to **47** to avoid
   reuse on the next local release.
 
+## Local TestFlight build 48 — 29 September 2026 Melbourne
 
-## AI backend deployment checkpoint — 13 October 2026
+- **Frozen source:** branch `feature/family-invitations`, base HEAD
+  `43e7885257cd18c9d97ad2766c6124a6aec4aadf` plus the in-progress tracked
+  source changes and the two new code files
+  `src/family/familyPushFeature.ts` and
+  `src/locales/sharedReminderOverrides.ts`. The frozen tracked diff SHA-256 was
+  `8f5886826deaa939e3a0b8271c56be3d3445b0fe9a70adb4b86de383125436d3`;
+  the new-file SHA-256 values were respectively
+  `cf304eb875e58cfa25a914c6a5ac918ead62e33ae2f2eaef7299c7554f692d18`
+  and `b975a94b057a6cf367695d7b4307c589326ae4700a1864259952ed2b00972f97`.
+  This TestFlight binary is **not** attributable to a single committed SHA;
+  unrelated local agent configuration was excluded. The staged build number
+  auto-incremented **47 → 48**; repository `app.json` was then advanced to 48
+  to prevent a subsequent reuse.
+- **Verification and local build:** `npm ci`, `npm run verify`, Watch Swift
+  **24** tests, Widget **7** tests, iOS Watch prebuild checks, sleep-chart
+  tests, web export, browser flows and Apple-guidance browser flows passed.
+  The latter test was aligned with the intended initially collapsed Notes
+  disclosure. Local EAS CLI **24.7.0** / Xcode production Store build used
+  `--local --freeze-credentials --clear-cache`, the existing Phone/Watch/Widget
+  signing assets, the verified production public values and demo `0`; no EAS
+  cloud build or submission. Archive:
+  `~/Library/Developer/Xcode/Archives/2026-09-29/MyLittleDays 2026-09-29 15.50.38.xcarchive`.
+- **Artifact:** retained ignored `artifacts/MyLittleDays-0.2.1-48.ipa`
+  (**17,007,950 bytes**, SHA-256
+  `6b12b8b3366b697d58372c26d2d4dbc081e0cd1f664e85783c93e3e15fcbe802`),
+  `.dSYM.zip`, `.build.log`, `.validation.log` and `.upload.log`. Also retained
+  a dependency-free frozen `artifacts/MyLittleDays-0.2.1-48.source.tar.gz`
+  (**1,958,332 bytes**, SHA-256
+  `7ff3d59668de7ae22b6f367d88d40a73adb5f0709a50b03c7ddb001f279f77f7`)
+  because the build includes uncommitted work. Phone, Watch and Widget are
+  each **0.2.1 (48)** with expected bundle IDs, matching dSYM UUIDs and valid
+  deep/strict code signatures; the dSYM zip passed an integrity check. Phone
+  has production push, Phone/Widget retain the App Group, all
+  targets disable debug entitlement, and there is no Apple Pay entitlement.
+  Twelve locale bundles, the production URL/identity values in Hermes and
+  disabled OTA were verified. The signed bundle is embedded and does not need
+  a development packager.
+- **Apple delivery and availability:** local Apple validation returned
+  **VERIFY SUCCEEDED with no errors**; direct `xcrun altool` upload returned
+  **UPLOAD SUCCEEDED with no errors** at about `2026-09-29T06:03:37Z`,
+  delivery/build ID `1782800f-1204-402b-a7d2-422592c5c637`. Apple readback
+  at `2026-09-29T06:11Z` confirms app `6809826484`, build **48**
+  `processingState=VALID`, internal and external
+  `IN_BETA_TESTING`, and Beta App Review **APPROVED**. The existing internal
+  `Team (Expo)` and `Early Birds` groups received the build automatically.
+  Only the existing `Outside birds` external group was linked, then this build
+  was submitted for external Beta App Review; no testers, groups, credentials,
+  signing profiles or public App Store release were created or replaced.
+- **Remaining acceptance:** update the existing TestFlight installation on a
+  physical iPhone **without uninstalling**; verify preserved family data,
+  offline edits/re-authentication, changed recording/reminder flows, paired
+  Watch and Widget, both languages/appearances, small-screen layout and large
+  text/VoiceOver. Apple processing and group access do not establish those
+  on-device results. The short-lived copy of the existing App Store Connect
+  key was removed after final readback. The temporary build source and IPA
+  unpack directories were removed after retaining the source archive, signed
+  IPA, symbols, logs and Xcode archive for recovery; no working-tree source or
+  installed app was deleted.
 
-See [the scoped deployment record](AI-BACKEND-DEPLOYMENT-2026-10-13.md) for the current target, live GitHub protection/variable readback, migration prerequisite, exact tests and release acceptance. The owner requested no repeat retention or spending-cap checks; those checks and approval flags are unchanged. This backend deployment keeps AI disabled and is separate from AI activation or TestFlight.
+## Local TestFlight build 49 — 29 September 2026 Melbourne
 
-Run `38380435550` deployed `7a79d5ebccd2ba0205fae5624b59e508de304c72`
-successfully: all CI passed, migration `0009` applied, final catalog check showed
-zero pending scripts, and temporary firewall access was removed. Live anonymous
-health and protected-route checks passed after startup propagation. Signed-in
-SQL/API and physical-device acceptance remain outstanding; see the release record.
+- **Frozen source:** branch `feature/family-invitations`, base HEAD
+  `43e7885257cd18c9d97ad2766c6124a6aec4aadf` plus the in-progress
+  tracked source changes, including the WatchConnectivity startup fix, and
+  `src/family/familyPushFeature.ts` and
+  `src/locales/sharedReminderOverrides.ts`. The frozen tracked diff SHA-256
+  was `9f6fbd6d643cf9a4e79de5b41acde5c8558ccde6dd064f5e0d7f6600bc4070fe`;
+  new-file SHA-256 values were respectively
+  `cf304eb875e58cfa25a914c6a5ac918ead62e33ae2f2eaef7299c7554f692d18`
+  and `b975a94b057a6cf367695d7b4307c589326ae4700a1864259952ed2b00972f97`.
+  The binary is **not** attributable to a single committed SHA. Unrelated
+  local agent configuration and secrets were excluded. EAS auto-incremented
+  the staged build number **48 → 49**; repository `app.json` was then advanced
+  to 49 to prevent reuse.
+- **Verification and build:** `npm ci`, `npm run verify`, Watch Swift **24**
+  tests and two-pass iOS Watch prebuild checks passed in the frozen source.
+  The preceding device-targeted Xcode compile passed, but build 49 was not
+  installed on a phone. Local EAS CLI **24.7.0** / Xcode Store build used
+  `--local --freeze-credentials --clear-cache`, the existing Phone/Watch/Widget
+  signing assets, verified production public API/identity values and demo `0`.
+  OTA remained disabled; no EAS cloud build or submission was started. Archive:
+  `~/Library/Developer/Xcode/Archives/2026-09-29/MyLittleDays 2026-09-29 17.09.04.xcarchive`.
+- **Artifacts:** retained ignored
+  `artifacts/MyLittleDays-0.2.1-49.ipa` (**17,009,211 bytes**, SHA-256
+  `6a65dce235f73e3ce37e94dbb222b2242093de7057adcd177af0a8d28ea45f27`),
+  `.dSYM.zip`, `.build.log`, `.validation.log`, `.upload.log`, and a frozen
+  dependency-free `.source.tar.gz` (**1,960,550 bytes**, SHA-256
+  `792aa95e2353687170e9e49dd919b7d041519c026786ae75b2c24c13df3d5b03`).
+  Phone, Watch and Widget are each **0.2.1 (49)** with expected bundle IDs,
+  matching dSYM UUIDs and valid deep/strict code signatures. Phone retained
+  production push; Phone/Widget retained the App Group; all targets had
+  `get-task-allow=false` and no Apple Pay entitlement. Twelve locale bundles,
+  embedded production URL/identity values and disabled OTA were verified.
+  The embedded JavaScript bundle does not need a development packager.
+- **Apple delivery:** local `xcrun altool` validation and direct upload returned
+  **VERIFY SUCCEEDED** and **UPLOAD SUCCEEDED**, each with no errors. Apple
+  delivery/build ID is `d225124b-50c4-4228-9c8b-b0707ece120b`. App Store
+  Connect readback confirms build **49** `processingState=VALID`, Beta App
+  Review **APPROVED**, and both internal and external
+  `IN_BETA_TESTING`. It is in the unchanged internal `Team (Expo)` and
+  `Early Birds` groups and existing external `Outside birds` group. No new
+  testers, groups, credentials, signing profiles or public App Store release
+  were created. The owner-readable temporary copy of the existing App Store
+  Connect key was removed after final readback.
+- **Acceptance still open:** update the existing TestFlight installation on
+  the physical iPhone **without uninstalling** and check startup/crash
+  resolution, preserved family data, offline edits/re-authentication, paired
+  Watch and Widget, Chinese/English, light/dark, smaller screens and
+  accessibility text sizes. Upload and Apple approval do not prove those
+  device behaviors. Temporary build source and IPA unpack directories were
+  removed after retaining the source archive, signed IPA, symbols, logs and
+  Xcode archive; the working-tree source and installed app were not deleted.
+
+## Local TestFlight build 50 — 30 September 2026 Melbourne
+
+- **Frozen source and destination:** branch `feature/family-invitations`, base
+  HEAD `43e7885257cd18c9d97ad2766c6124a6aec4aadf` plus the then-current
+  tracked changes and four untracked source/test files:
+  `modules/watch-bridge/Tests/WatchReceiptPolicyTests.swift`,
+  `modules/watch-bridge/ios/WatchReceiptPolicy.swift`,
+  `src/family/familyPushFeature.ts` and
+  `src/locales/sharedReminderOverrides.ts`. Local agent configuration,
+  `.env.local`, generated native directories and binaries were excluded.
+  This release is **not attributable to one committed SHA**; the frozen
+  pre-auto-increment source archive is
+  `artifacts/MyLittleDays-0.2.1-50-source.tgz` (1,972,737 bytes, SHA-256
+  `5d7056e51b96d3e496af6f088f8ab8937ac2ff029742ff073af3482dff65c1c3`).
+  EAS staged `app.json` build number **49 → 50**; the repository baseline was
+  advanced to 50 after export to prevent build-number reuse.
+- **Local verification:** `npm run verify`, 28 Watch Swift tests, 10 Widget/Watch
+  bridge Swift tests, the EAS post-install Watch hook, and the Release Xcode
+  archive all passed. EAS CLI **24.8.0** built `production` locally with
+  `--freeze-credentials --clear-cache`; no EAS cloud build or cloud submit was
+  used. The existing Expo project, Apple Team `A9974KXQ4G`, one distribution
+  certificate and three existing Store profiles were reused. The five
+  production public URL/identity/demo settings matched the recorded values;
+  the bundle was built with a fresh Metro cache and no local dotenv file.
+  Archive: `~/Library/Developer/Xcode/Archives/2026-09-30/MyLittleDays 2026-09-30 07.36.42.xcarchive`.
+- **Artifact acceptance:** `artifacts/MyLittleDays-0.2.1-50.ipa` is 17,034,913
+  bytes, SHA-256
+  `1597e3dce8922797a8917e741a274197ff850c0545d4b842c48ff160c942a425`.
+  Phone, Watch and Widget are each **0.2.1 (50)** with expected bundle IDs,
+  `codesign --verify --deep --strict` success and matching dSYM UUIDs. The
+  retained `artifacts/MyLittleDays-0.2.1-50.dSYM.zip` passed ZIP integrity.
+  Phone has production push; Phone/Widget have the App Group; Watch does not.
+  All disable `get-task-allow` and none has an Apple Pay entitlement. All three
+  have 12 locale bundles. Actual embedded Hermes bytecode contains the
+  production API URL, tenant/client IDs and scope; Expo.plist has
+  `EXUpdatesEnabled=false`, runtime `0.2.1`. No Metro server is needed.
+- **Apple upload:** App Store Connect → Apps → My Little Days (`6809826484`,
+  `com.littledays.babylog`) → TestFlight → iOS → **0.2.1 (50)**. Local
+  `xcrun altool` validation returned **VERIFY SUCCEEDED** and direct upload
+  returned **UPLOAD SUCCEEDED**, both without errors at
+  `2026-09-29T21:47:56Z`; delivery UUID
+  `4b94f2d6-e925-436d-8e56-d971ac46764e`. The short-lived owner-readable
+  copy of the existing Expo-managed App Store Connect key was removed after
+  upload; no key or token was stored in this repository. Redacted local
+  validation/upload logs are retained in ignored `artifacts/`.
+- **Apple processing and acceptance:** The first readback showed build 49 while
+  Apple ingested the new upload. At `2026-09-29T21:51Z`, the same app's build
+  **50** was `processingState=VALID`, `internalState=IN_BETA_TESTING`,
+  `externalState=READY_FOR_BETA_SUBMISSION` and not expired. This establishes
+  availability to existing internal testers, **not** external Beta approval;
+  no external group/review submission or tester change was made in this task.
+  Check the external state separately before offering build 50 to external
+  testers. Update the existing TestFlight install on a connected physical
+  iPhone **without uninstalling or clearing family data**. Startup,
+  family/offline sync, Watch, Widget and changed Care/Records UI remain device
+  acceptance tasks until checked.
+
+## Local TestFlight build 51 — 30 September 2026 Melbourne
+
+- **Frozen source:** branch `feature/family-invitations`, base HEAD
+  `43e7885257cd18c9d97ad2766c6124a6aec4aadf` plus the current tracked
+  changes and four untracked source/test files (Watch receipt policy Swift
+  source/test, family push feature gate, shared reminder locale overrides).
+  The Watch Digital Crown milk control is included. This binary is **not
+  attributable to one committed SHA**. Agent configuration, `.env.local`,
+  generated `ios/`, dependencies and artifacts were excluded. The
+  dependency-free pre-auto-increment source archive is ignored
+  `artifacts/MyLittleDays-0.2.1-51-source.tgz` (1,975,628 bytes, SHA-256
+  `05c74e23e85d6dd77342320c674bc3d038755f31001d96131f77e8ba527200f5`).
+  EAS staged build number **50 → 51**; repository `app.json` was advanced to
+  51 after export so the next build does not reuse it.
+- **Local verification and build:** `npm ci`, `npm run verify`, Watch Swift
+  **28** tests, Widget/Watch bridge Swift **10** tests, the two-pass clean iOS
+  Watch prebuild and the EAS post-install hook passed. EAS CLI **24.8.0**
+  built the `production` profile locally using `--freeze-credentials
+  --clear-cache` and the existing Phone/Watch/Widget Store profiles and
+  distribution certificate. The production public API URL, tenant/client
+  IDs, scope and demo `0` matched read-only EAS environment checks; dotenv
+  was disabled. No EAS cloud build or submit was used. Xcode archive:
+  `~/Library/Developer/Xcode/Archives/2026-09-30/MyLittleDays 2026-09-30 08.43.45.xcarchive`.
+  Expo Doctor repeated the known legacy splash schema and SDK patch-version
+  advisories; these did not block the signed archive.
+- **Artifact acceptance:** ignored `artifacts/MyLittleDays-0.2.1-51.ipa`
+  (17,054,610 bytes, SHA-256
+  `098aa3ada28a3302f86952bccaa9bce46a1349e63b74d29a4ba5c530d4ca7524`).
+  Phone, Watch and Widget are each **0.2.1 (51)** with the expected bundle
+  IDs, 12 locale bundles, valid deep/strict signatures and matching dSYM
+  UUIDs. The retained `artifacts/MyLittleDays-0.2.1-51.dSYM.zip` passed ZIP
+  integrity. Phone has production push; Phone/Widget share the App Group;
+  Watch does not. All targets disable `get-task-allow`; none has Apple Pay
+  entitlement. Embedded Hermes contains the production API URL and identity
+  configuration; Expo.plist has `EXUpdatesEnabled=false`, runtime `0.2.1`.
+- **Apple delivery:** App Store Connect → Apps → My Little Days (`6809826484`,
+  `com.littledays.babylog`) → TestFlight → iOS → **0.2.1 (51)**. The existing
+  Expo-managed App Store Connect key for team `A9974KXQ4G` was used only via
+  a temporary owner-readable local file, which was removed after upload.
+  Local `xcrun altool` returned **VERIFY SUCCEEDED** at
+  `2026-09-29T22:52:40Z` and **UPLOAD SUCCEEDED** at
+  `2026-09-29T22:54:43Z`; delivery UUID
+  `7d5cc05a-9801-445d-bee4-bc56d7eff265`. Redacted validation/upload
+  logs are retained in ignored `artifacts/`. No Apple project, signing
+  profile, tester or group was created or replaced.
+- **Processing and device acceptance:** Apple's initial readback still listed
+  build 50 while build 51 was being ingested. A subsequent live readback at
+  `2026-09-29T22:58Z` showed build **51** `processingState=VALID`,
+  `internalState=IN_BETA_TESTING`, `externalState=READY_FOR_BETA_SUBMISSION`,
+  and not expired. Existing internal testers can receive the build; external
+  Beta App Review has **not** been submitted for 51. Update the existing
+  TestFlight install on a physical iPhone **without uninstalling or clearing
+  family data**; check startup, offline/family reconciliation, paired Watch,
+  Digital Crown input and Widget. Those device behaviors are not proven by
+  signing, validation or upload.
+
+## Local TestFlight build 52 — 2 October 2026 Melbourne
+
+- **Release input:** `feature/family-invitations`, base HEAD
+  `43e7885257cd18c9d97ad2766c6124a6aec4aadf` plus current application work,
+  frozen as Git tree `0495f955ecb15876cdf79b2d622768e75522d490` using an
+  alternate index. This is a source snapshot, **not a new commit or Git push**.
+  All 453 files matched the frozen input; 375 packaged files matched inside
+  the actual local builder, permitting only the expected build-number and
+  prebuild script changes. Agent configuration, local environment files,
+  generated native directories and artifacts were excluded. Retained source:
+  `artifacts/MyLittleDays-0.2.1-52-source.tgz`, 1,920,585 bytes, SHA-256
+  `4d11adf7d09331c211938789128e148595863bbfcee5e89d0f8a9764a128a1c0`.
+- **Delta from 51:** collapsible Daily rhythm below Overview, seven equal-width
+  narrow date columns, true sleep intervals and centered feed dots, complete
+  day details/paging/localization; Watch milk Save/Start buttons now have
+  consistent full-width prominent styling. Server, infrastructure, family
+  protocol, native bridge, widget and dependency lockfile are unchanged from
+  build 51. No API/SQL deployment is required by this delta.
+- **Preflight and checks:** live Apple latest was 51 and recent EAS builds were
+  at most 45. Production Store profile, existing Expo project/owner, five
+  public API/identity/demo fields, team and extension identifiers matched.
+  `npm ci`, frozen `npm run verify` (741 tests), Watch Swift 28 tests and
+  Widget/bridge Swift 10 tests passed. The matching UI source passed the full
+  browser suite and 12 Daily rhythm scenarios (320/390/768 px, Chinese/English,
+  Light/Dark). These do not replace physical iOS acceptance.
+- **Local build:** EAS CLI 24.8.0 `production --local --non-interactive
+  --freeze-credentials --clear-cache`, dotenv disabled and `CI` unset;
+  Xcode 26.5 completed the Release archive using the existing certificate and
+  three Store profiles. No EAS cloud build, cloud submit or paid workflow.
+  EAS auto-incremented the staged input 51 → 52, and repository `app.json`
+  now records 52 to prevent reuse. Archive:
+  `/Users/chao/Library/Developer/Xcode/Archives/2026-10-02/MyLittleDays 2026-10-02 11.22.52.xcarchive`.
+- **Artifact acceptance:** `artifacts/MyLittleDays-0.2.1-52.ipa`, 17,076,484
+  bytes, SHA-256
+  `f3c9142e2ec0aad06095b9c319e1781b35b84fae90260c9c6c90550a756b84ec`.
+  Phone/Watch/Widget are all 0.2.1 (52), deep/strict signed with the same
+  profile UUIDs, 12 locale bundles each and matching archive/export/dSYM
+  UUIDs; the retained dSYM ZIP passed integrity checks. Phone has production
+  push; Phone/Widget have the existing App Group. No debug or Apple Pay
+  entitlement. Embedded Hermes contains the verified production connection
+  values, runtime remains 0.2.1, OTA and coffee purchases remain disabled.
+- **Apple delivery:** Apps → My Little Days (`6809826484`,
+  `com.littledays.babylog`) → TestFlight → iOS → 0.2.1 (52).
+  Local `altool` returned **VERIFY SUCCEEDED** at
+  `2026-10-02T01:30:18Z`, then **UPLOAD SUCCEEDED** at
+  `2026-10-02T01:32:41Z`, with no errors; delivery UUID
+  `fad162c6-d9db-47b9-96fa-8f66bdf136c9`. The temporary owner-only copy of
+  the existing submission key was removed; EAS removed its temporary signing
+  keychain/profiles. Original signing resources were not replaced.
+- **Processing confirmed:** early readbacks did not list 52; no duplicate
+  upload was attempted. At `2026-10-02T01:38:47Z`, the same delivery/build ID
+  was `processingState=VALID`, `internalBuildState=IN_BETA_TESTING`, with
+  existing internal groups **Team (Expo)** and **Early Birds** attached.
+  Internal testers can update to 52. External state is
+  `READY_FOR_BETA_SUBMISSION`; no external Beta App Review or group changes
+  were made. Physical iPhone/Watch/Widget acceptance remains separate: update
+  the existing TestFlight install without uninstalling or clearing data.
+- **Maintenance carry-forward:** Expo Doctor still reports the legacy splash
+  schema and SDK patch-version advisories. `npm audit` reports 9 findings
+  (7 high, 2 moderate; omit-dev: 7 high): bounded source/advisory review
+  located node-forge and brace-expansion in Expo/build tooling and the
+  moderate findings in dev-only tooling, not a demonstrated iOS runtime path.
+  No audit-derived TestFlight blocker was identified; this is not a clean
+  dependency-security certificate. Keep dependency maintenance separate from
+  this frozen release rather than accepting audit's breaking legacy downgrades.
+
+## Coffee rollout preflight — 2 October 2026
+
+The owner reports that Apple approved the Paid Apps Agreement and requested
+coffee rollout. This is not evidence that the product catalog is configured.
+Using the existing submission identity, a **read-only** App Store Connect API
+check at `2026-10-02T01:55:21Z` verified app `6809826484`, bundle
+`com.littledays.babylog`, primary locale `zh-Hans`, and
+`isOrEverWasMadeForKids=false`. The complete `inAppPurchasesV2` collection was
+empty (no next page). No products, prices, agreements or availability were changed.
+The browser could not independently check Business because Chrome reported an
+open extension UI blocking automation; do not infer Active banking/tax status
+from the API inventory or from the user's agreement update alone.
+
+Next gates, in order:
+
+1. **Commercial choice — owner confirmation.** Confirm the proposed Australian
+   base prices A$2.99 / A$4.99 / A$9.99 for Small thanks / A coffee / Big thanks,
+   and whether availability follows the app's current territories with Apple's
+   automatic currency equivalents. These remain proposals, not saved prices.
+2. **Business → Agreements, existing team `A9974KXQ4G`.** Once browser access is
+   available, verify Paid Apps is Active and required banking/tax setup is
+   complete. Account Holder handles private fields and legal submissions;
+   record statuses only. Do not accept agreements or expose financial details.
+3. **Apps → My Little Days → Monetization → In-App Purchases.** Recheck the
+   inventory before creating the three exact Consumable IDs in the existing
+   setup checklist. Use only approved prices/territories, localized names and
+   descriptions, accurate tax classification, review notes and a real support
+   screen screenshot without family data. Read each product back and allow
+   sandbox propagation before interpreting a missing StoreKit result as a bug.
+4. **Client readiness before source gate enablement.** Read-only review exposed
+   an unhandled deferred-payment path: a request marked pending without a
+   transaction key cannot adopt the later approved transaction, so it may be
+   finished without releasing the request lock or updating pending UI. Repair
+   correlation without letting an older same-SKU event satisfy a newer request;
+   cover approval, unrelated/historical callbacks, duplicates and finish retry.
+   Complete support-page translations beyond English/Simplified Chinese for
+   the app's current locales, and update disabled-release assertions intentionally.
+   Existing `node --import tsx --test src/supportPurchases.test.ts
+   src/supportRelease.test.ts` passed 16 tests, but does not prove that deferred
+   enabled-provider path or native StoreKit acceptance.
+5. **Local candidate → TestFlight → physical sandbox tests.** Only after those
+   gates, enable the source-controlled coffee switch and build locally with
+   verified production public configuration, OTA disabled, unchanged signing
+   identities and all Phone/Watch/Widget targets. Requery Apple for the next
+   build number; 52 is the latest recorded completed release. Verify the actual
+   IPA, upload and processing separately. Have the tester exercise success,
+   cancellation, repeated tips, pending approval and interruption/recovery.
+   Do not uninstall the existing data-bearing app. No EAS cloud build, Apple Pay
+   entitlement, Azure deployment or SQL migration is needed.
+6. **Public App Store is a later gate.** First consumables must accompany a new
+   app version in App Review; TestFlight availability is not public product
+   approval. Keep public release and any real-money purchase separately authorized.
+
+Source gate remains false. No coffee-enabled build was produced or uploaded by
+this preflight. Official guidance rechecked: [IAP configuration](https://developer.apple.com/help/app-store-connect/configure-in-app-purchase-settings/overview-for-configuring-in-app-purchases/)
+and [first-IAP submission](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase).
+
+## Coffee commercial configuration and client enablement — 2 October 2026
+
+This checkpoint supersedes the earlier same-day preflight, without rewriting its
+historical observations. The owner confirmed **Paid Apps Active, banking and tax
+complete**; this was not independently observed in Business. The owner explicitly
+approved all Apple-supported regions after live app availability returned
+`404 NOT_FOUND` (the app is still preparing its first public release). No app-level
+availability, price, agreement, bank/tax field or tax category was changed.
+
+Location: App Store Connect → Apps → **My Little Days**, app `6809826484`,
+team `A9974KXQ4G`, bundle `com.littledays.babylog` → Monetization → In-App Purchases.
+Using the existing submission identity, created and read back these initial
+prices (superseded by the AUD correction checkpoint below):
+
+| Product ID | Apple ID | Type | Australian base price |
+| --- | --- | --- | --- |
+| `com.littledays.babylog.tip.small` | `6818377808` | Consumable | A$2.99 |
+| `com.littledays.babylog.tip.coffee` | `6818377849` | Consumable | A$4.99 |
+| `com.littledays.babylog.tip.generous` | `6818377690` | Consumable | A$9.99 |
+
+Expected/readback fields: base territory **AUS**; one matching manual base price
+per product; Apple-generated other-territory prices (USA checked); availability
+matches all **175** returned territories and `availableInNewTerritories=true`.
+Review notes identify voluntary, repeatable one-time support without subscription,
+physical goods, charity, entitlement or feature unlock; app login is not needed.
+Created one draft metadata version per product using Apple's current version-based
+API, then 12 names/descriptions each (`en-US`, `zh-Hans`, `zh-Hant`, `fr-FR`,
+`de-DE`, `es-ES`, `it`, `ja`, `ko`, `hi`, `th`, `vi`). All 36 readbacks match
+the intended copy; names ≤30 and descriptions ≤45 characters. No review was
+submitted and no synthetic screenshot was uploaded. Products still report
+**MISSING_METADATA**. Real in-app review screenshots, tax-category review and
+public-review readiness remain separate operator gates.
+
+For testing, install the coffee-enabled TestFlight build without uninstalling the
+data-bearing app; open More → Buy me a coffee. Expected: three localized options
+with live storefront prices, none preselected, and Apple confirmation only after
+an explicit Support action. Verify cancellation, success, repeated same-SKU tips,
+deferred approval and interruption/finish recovery. TestFlight uses sandbox billing
+but the family API remains production. Apple says submission for review is not
+required for sandbox testing, and product metadata propagation can take up to one
+hour; see [TN3186](https://developer.apple.com/documentation/technotes/tn3186-troubleshooting-in-app-purchases-availability-in-the-sandbox).
+Do not interpret the public metadata state as native purchase acceptance.
+
+Source gate is enabled for this candidate. Recovery now uses a fresh random UUID
+per attempt via StoreKit's `appAccountToken`: not derived from app/family/device
+identity, held only in app memory, never logged/persisted/exported/sent to Azure.
+Apple's echoed value identifies delayed approval without accepting an older
+same-SKU event. The wrapper's original promise owns request errors; unrelated
+global error callbacks cannot cancel a newer or already approved request.
+Five enabled-provider regression cases cover delayed approval, stale errors,
+finish retry/deduplication, repeat taps/cancellation and invalid/unrelated products.
+All 12 app-language catalogs and More/privacy overrides are now present; fallback
+still exists for unsupported locales. Android/web remain hidden and inert.
+
+`npm run verify` passed. Supplemental actual-component RN-web checks used mock
+prices, EN/zh-Hans/DE, light/dark, 320/390/768 widths and enlarged text. One German
+loading overflow was shortened; one confirmation batch passed all 32 cases. These
+are not native Dynamic Type, VoiceOver, real purchase or App Review screenshots.
+Local build, exact IPA inspection, upload, processing and physical purchase
+acceptance must be recorded independently below. No Azure/API/SQL/Entra change,
+Apple Pay entitlement, signing-profile replacement or EAS cloud build is needed.
+
+## Coffee local TestFlight build 53 — 2 October 2026
+
+- **Frozen source:** base commit `43e7885257cd18c9d97ad2766c6124a6aec4aadf`,
+  immutable source tree `63489c736e2987eb98a26d2023cd90882610c727`; 457 source
+  files, including all 13 reviewed previously untracked runtime/test additions.
+  This is an exact working-source snapshot, not a new commit or push. The original
+  index/branch and unrelated agent configuration were left unchanged.
+- **Build:** isolated `npm ci`, Xcode 26.5 and EAS CLI 24.8.0 `production --local
+  --non-interactive --freeze-credentials --clear-cache`, with dotenv disabled,
+  production environment resolved and retained builder source for inspection.
+  Local auto-increment produced `0.2.1 (53)` and the checkout build number is now
+  53. No EAS cloud build or cloud submission was started. Existing Expo Doctor
+  splash-schema/11 SDK patch-version warnings remain maintenance items, not a
+  warning-free build claim. Complete archive and export succeeded.
+- **Artifact:** `artifacts/MyLittleDays-0.2.1-53.ipa`, 17,087,522 bytes,
+  SHA-256 `24b0a5987bd65142a7ff860d745cb2342e888306514dbc0499a9071a699bff36`.
+  The source archive SHA-256 is
+  `56a2615f7bdf61b97187088be75e63526c45e20a87f68f90d84d19369a3dc6ae`.
+  Source manifest, inspection, dSYM ZIP/UUID report, validation and upload records
+  remain in ignored `work/coffee-rollout-20261002/` and `artifacts/`.
+- **Actual IPA inspection:** all 379 packaged source files match the frozen
+  source (known build-number/package-script transformations only); Phone, Watch
+  and Widget deep signatures and unchanged Store profile UUIDs verified. All
+  targets have version/build 0.2.1/53 and 12 language resources, with expected
+  App Groups/companion identifiers, production push and no Apple Pay entitlement.
+  ExpoIap is autolinked and present in the executable; expo-iap 5.6.3 / OpenIAP
+  Apple 3.4.0 retained. All expected public URL/tenant/client/scope strings are in
+  the actual Hermes bundle, and bytecode inspection confirms **coffee=true,
+  familyDemo=false**. OTA remains disabled and runtime is 0.2.1. Phone/Watch/Widget
+  archive/export/dSYM UUIDs match.
+- **Apple upload:** local `altool` returned `VERIFY SUCCEEDED with no errors`
+  at `2026-10-02T02:43:52Z`, then `UPLOAD SUCCEEDED with no errors` at
+  `2026-10-02T02:47:17Z`; delivery UUID
+  `10679c82-afed-4a8f-942d-6e624f946b91`. Readback at `02:47:27Z` had not yet
+  listed build 53; no duplicate upload was attempted. At `02:56:28Z`, the
+  delivery's `buildUploads` resource reported `COMPLETE`, without errors/warnings.
+  At **`02:57:05Z`**, the same build ID was **`VALID`**, internal
+  **`IN_BETA_TESTING`**, associated with existing **Team (Expo)** and **Early Birds**
+  internal groups. External state is `READY_FOR_BETA_SUBMISSION`; no external
+  review or tester-group mutation was made. Final evidence:
+  `artifacts/MyLittleDays-0.2.1-53.apple-status.json`. Upload completion, indexed
+  build availability and device acceptance are distinct; initial empty lists were
+  propagation, not grounds for another upload.
+- **Cleanup:** EAS removed its temporary signing keychain and three installed
+  profiles. Removed only the three operation-owned temporary P12 copies left
+  after retaining the builder; existing managed certificates/profiles are unchanged.
+  Upload/validation P8 directories were removed by the operator helper. No secrets
+  are recorded in source or this runbook. Archive and crash symbols are retained.
+- **Acceptance still outstanding:** real product loading, Apple payment sheet,
+  cancellation/success/repeated tips/deferred approval and restart recovery on
+  physical TestFlight devices, plus native VoiceOver/Dynamic Type and Watch/Widget
+  smoke checks. No app was uninstalled, no real payment was made, no public review
+  submitted, and no real family data was altered. Review screenshots and public
+  IAP approval are later gates, not implied by upload success.
+
+## Coffee AUD price correction — 2 October 2026, 03:08 UTC
+
+The owner requested 1.99 / 3.99 / 5.99 and explicitly confirmed **Australian
+dollars (AUD)**. This supersedes the original same-day base prices; it does not
+mean those numbers should be forced into every storefront currency.
+
+Location: App Store Connect → Apps → My Little Days (`6809826484`) → Monetization
+→ In-App Purchases → each existing Consumable → Price Schedule. The existing team,
+product IDs and base territory **AUS** were preserved. Preflight required exactly
+one undated AUS manual price per product, with no custom/future overrides. Posted
+the approved new AUS price point to `POST /v1/inAppPurchasePriceSchedules`, retaining
+AUS and using null start/end dates for the current indefinite schedule. No products
+were recreated and no availability/localization/review fields were mutated.
+
+Readback at **`2026-10-02T03:08:25Z`**:
+
+| Product | Confirmed AUD base | Current Apple automatic USD equivalent |
+| --- | --- | --- |
+| Small thanks (`6818377808`) | A$1.99 | US$0.99 |
+| A coffee (`6818377849`) | A$3.99 | US$2.99 |
+| Big thanks (`6818377690`) | A$5.99 | US$3.99 |
+
+For all three, readback matched the exact intended price-point ID and indefinite
+dates. All **175 territories**, `availableInNewTerritories=true`, and all 12
+localized records per product were unchanged. Non-AUS prices retain Apple's
+automatic management, not fixed manual USD overrides. Before/after and final
+evidence are ignored `work/coffee-rollout-20261002/aud-price-correction-*.json`.
+The API's direct single-price-point lookup returned 403 during read-only preflight;
+the schedule's supported `include=inAppPurchasePricePoint,territory` response supplied
+the authoritative comparison instead. No credentials/permissions were changed and
+no write preceded successful preflight.
+
+The owner's build 53 screenshot displays three loaded products, positive evidence
+of native catalog rendering, not payment success. Its original 1.99 / 2.99 / 5.99
+matched the then-current US equivalents; the screenshot alone cannot prove the
+account's region/currency. To see the exact approved AUD numbers, the testing
+storefront must be Australia. Do not change the app language or hardcode currency
+as a workaround. After Apple propagation, return to More and reopen the support
+page to fetch products again. Source `store.ios.ts` passes through StoreKit
+`displayPrice`, and route entry calls `reloadProducts`, so **no new build/OTA is
+needed**. Build 53 remains the current binary. No app code, signing, family backend,
+test groups, purchase transaction, public review, commit or push changed.
+
+Official references: [price-schedule API](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-inapppurchasepriceschedules),
+[price-change semantics](https://developer.apple.com/help/app-store-connect/manage-in-app-purchases/schedule-price-changes-for-in-app-purchases/)
+and [localized StoreKit price](https://developer.apple.com/documentation/storekit/product/displayprice).
+
+## Coffee checkout quote safeguard — 2 October 2026 (build 54 preparation)
+
+The owner reported build 53 showing `$2.99` for coffee while Apple's sandbox
+sheet showed `$3.99`, and authorized implementing a quote safeguard and a new
+local TestFlight release. Read-only Apple confirmation at `03:16:47Z` found
+coffee AUS **AUD 3.99** and automatic USA **USD 2.99**. The screenshots alone do
+not prove currency or whether Apple's recent-price propagation caused the gap.
+No commercial prices, storefront availability, accounts or production services
+are changed by this corrective release.
+
+Implementation: retain StoreKit's display price, raw amount, currency and the
+storefront read before/after fetching; reject a storefront change during a read.
+Show the actual currency code beside the StoreKit-formatted price. Refresh on
+page entry, visible-page foreground and before each purchase request. If the
+quote changes, stop before checkout, update the screen and require another tap.
+Read failures/missing metadata/timeouts block checkout with localized recovery.
+An interrupted check cannot open payment later; returning schedules a fresh read
+without purchasing. Native reads are serialized. Deferred/recovered transaction
+truth remains authoritative and is never hidden by a price notice.
+
+Build 54 preflight at `03:22Z`: Apple build 53 is `VALID` / `IN_BETA_TESTING`;
+54 is unused. The five live EAS production public values match the existing
+API/Entra configuration and demo `0`. Existing Phone/Watch/Widget App Store
+profiles and distribution certificate remain active through 6 September 2027;
+no replacement is needed. Use cached EAS **24.8.0**, Xcode **26.5**, Node
+**24.21.0**, CocoaPods **1.16.2**, with local compute and direct Apple upload.
+Freeze the reviewed source into a distinct build-54 manifest/archive; never
+overwrite build-53 evidence. Validate all three signatures, production config,
+coffee=true/demo=false Hermes flags, OTA disabled and matching dSYM UUIDs before
+upload. Build, upload, Apple processing and tester availability will be recorded
+separately below; this preparation is not evidence of any of those completions.
+
+Device acceptance: the connected iPhone 11 currently holds build 50. Preserve its
+data-bearing install. Update through TestFlight after processing, then open
+More → Buy me a coffee, confirm the currency, cancel an Apple sheet, retry offline
+(no sheet), and return from background (fresh prices, no automatic sheet).
+A changing-price scenario requires a controlled StoreKit fixture or separately
+approved temporary commercial change; do not change live prices just to test it.
+Purchases, Watch/Widget acceptance and native VoiceOver remain unverified here.
+
+Apple's sandbox may take up to one hour to propagate product metadata. Neither
+`Product.products(for:)` nor this safeguard guarantees an uncached/atomic price
+matching the later system sheet; Apple remains the final payment confirmation.
+References: [Apple In-App Purchase HIG](https://developer.apple.com/design/human-interface-guidelines/apple-in-app-purchase),
+[storefront updates](https://developer.apple.com/documentation/storekit/storefront/updates),
+[sandbox availability](https://developer.apple.com/documentation/technotes/tn3186-troubleshooting-in-app-purchases-availability-in-the-sandbox).
+
+Build 54 frozen inputs: base commit `43e7885257cd18c9d97ad2766c6124a6aec4aadf`,
+source tree `854f73d593ad5c7b2106956654d7c1774808e9c2`, **458 files**. Source
+archive `artifacts/MyLittleDays-0.2.1-54-source.tgz`, SHA-256
+`32838abb3a36492203935e9f7affb6a3d1de3a36e80c730139247be40d9fa98c`.
+Compared with build 53, runtime changes are confined to the support price flow,
+its 12-locale messages and related tests; existing Phone/Watch/Widget features
+are retained. Full TypeScript/776 project tests, 38 Swift tests and 109
+supplemental browser checks passed. Build uses frozen source, `CI` unset,
+`EXPO_NO_DOTENV=1`, production profile, explicit verified public configuration,
+`--local --freeze-credentials --clear-cache`, and two Metro workers. No EAS cloud
+build, public App Store submission, API/SQL deployment or Git publishing was
+requested or performed in this safeguard task.
+
+Local build 54 archive/export completed. Xcode archive:
+`/Users/chao/Library/Developer/Xcode/Archives/2026-10-02/MyLittleDays 2026-10-02 13.36.13.xcarchive`.
+IPA `artifacts/MyLittleDays-0.2.1-54.ipa` is **17,093,852 bytes**, SHA-256
+`3ae567024d2ea19f23c9d67e2a89180efde9abf3c78fb5b28bebb29ee7d5b518`.
+Inspection at `03:41:34Z` verified all **458 frozen files**, **380 packaged files**,
+all three original App Store profiles/entitlements and 12 locale resources each.
+The signed Hermes bundle contains price-safeguard markers and coffee=true/demo=false;
+the production API/Entra values and runtime 0.2.1 match, OTA remains disabled,
+ExpoIAP 5.6.3/OpenIAP Apple 3.4.0 is linked, and no Apple Pay entitlement exists.
+Archive/export/dSYM UUIDs matched for Phone/Watch/Widget at `03:41:58Z`; retained
+`artifacts/MyLittleDays-0.2.1-54.dSYM.zip` has SHA-256
+`bfd84bde126570597c08ab6829b4e1004b43135d9212f0064382366afa8ebcc6`.
+Checkout `app.json` now records build 54. Existing Expo Doctor findings persist:
+legacy splash property and 11 SDK patch-version mismatches (19/21 checks); they
+did not block Xcode archive/export. No dependency upgrade was bundled into this fix.
+
+Credential cleanup: EAS destroyed this operation's temporary keychain and removed
+its three temporary profiles. The three `.p12` copies identified in this build's
+log were explicitly removed afterward; original managed credentials were not
+changed. Frozen source, builder logs, IPA, archive and symbols remain available.
+Apple validation/upload/processing evidence follows only after actual completion.
+
+Apple validation succeeded without errors at **`03:43:36Z`**. Direct local
+`altool` upload succeeded without errors at **`03:45:44Z`**, delivery UUID
+`81b0c399-9159-4cbe-93a6-e3ff290e5509`, for the exact inspected IPA/hash above.
+The linked existing App Store Connect key was used only in temporary files and
+removed by the uploader's cleanup. At **`03:46:46Z`**, build 54 was not indexed in
+the builds list yet; querying that exact delivery under `buildUploads` confirmed
+**PROCESSING**, with empty errors/warnings/infos. No duplicate upload or signing
+change was attempted. Reports: `artifacts/MyLittleDays-0.2.1-54.validation.json`,
+`.upload.json`, `.apple-status.json`. This confirms delivery, not yet tester
+availability, physical-device acceptance or public review. No external beta/public
+review submission or change to tester groups was made.
+
+Final readback at **`03:51:09Z`** still had no indexed build 54; the exact upload
+resource again reported **PROCESSING** with no errors, warnings or information
+items. The upload is complete, but TestFlight availability is not yet verified.
+
+### App icon and final build 54 processing check — 2 October 2026
+
+The owner reported a placeholder icon on App Store Connect's iPhone app. At
+**`03:54:30Z`**, read-only checks of the existing Apple app `6809826484` confirmed
+build `81b0c399-9159-4cbe-93a6-e3ff290e5509`, **0.2.1 (54)**, is now **VALID** and
+internally **IN_BETA_TESTING**, with **Team (Expo)** and **Early Birds** already
+associated. External state is **READY_FOR_BETA_SUBMISSION**; no new group or
+review action was performed.
+
+Icon audit: `app.json` points to `assets/icon.png`, the existing baby-face artwork.
+The exact local archive/IPA contains opaque 1024×1024 AppIcon renditions for
+phone/iPad, and the Watch marketing icon is present too. The generated phone icon
+has SHA-256 `dc00ed7e1d02816a4e67044ad9b4f82d55ab374987ff19c04a44541eb5957231`;
+archive and IPA `Assets.car` hashes match. Apple's `/v1/builds/{id}/icons` returns
+1024×1024 unmasked APP_STORE and WATCH_APP_STORE assets; masked rendition URLs
+still use `Placeholder.mill`. Receipt of the icon is confirmed, not the timing
+of Apple's masked/listing preview refresh. No new artwork, build or upload was
+needed or performed.
+
+The only iOS store-version record (`2ca90608-1295-4fb4-8f64-2d2404a2a0e6`) is
+**1.0 / PREPARE_FOR_SUBMISSION**, with **build=null**. This is separate from the
+0.2.1 TestFlight release. Before changing that record, obtain the owner's choice
+of first public version; do not silently rename it or submit review to force an
+icon refresh. After that choice, in **App Store Connect > Apps > My Little Days >
+Distribution > iOS version > Build**, select the intended compatible build and
+save. If keeping 1.0 requires a new 1.0 binary, use the existing local-only release
+procedure. Verify the version's build relationship by API readback and inspect the
+Build section's icon; a successful association does not guarantee immediate app-
+list cache refresh or public approval. Leave review submission/release untouched
+unless separately requested.
+
+Apple guidance: [Add an app icon](https://developer.apple.com/help/app-store-connect/manage-app-information/add-an-app-icon)
+describes adding the icon to the Xcode asset catalog and uploading the build, not
+a separate iOS listing PNG upload; [Choose a build](https://developer.apple.com/help/app-store-connect/manage-builds/choose-a-build-to-submit)
+describes the Build selector and Save steps. If the correct selected build's icon
+remains a placeholder after Apple processing/refresh, investigate Apple's preview
+pipeline or contact Apple rather than rotating signing or duplicating uploads.
+
+### Store draft linked to 0.2.1 (54) — 2 October 2026
+
+The owner chose the existing **0.2.1** option (typed `0.21`; the matching build
+version was stated before applying). At **`04:00:44Z` / 14:00 Melbourne**, one
+successful HTTP 200 `PATCH /v1/appStoreVersions/2ca90608-1295-4fb4-8f64-2d2404a2a0e6`
+changed only `attributes.versionString` from `1.0` to `0.2.1` and attached build
+`81b0c399-9159-4cbe-93a6-e3ff290e5509` (**54**) using `relationships.build.data`.
+Preflight confirmed the exact app/bundle, unchanged empty-build iOS draft, matching
+0.2.1 prerelease version, VALID/non-expired build and APP_STORE_ELIGIBLE audience.
+
+Independent readback of both the version and its `/build` endpoint confirmed
+**0.2.1 (54)**. State remains **PREPARE_FOR_SUBMISSION** and release type **MANUAL**;
+all other version attributes and the complete returned localization attributes
+matched the pre-change snapshot. No review submission, release request, rebuild,
+duplicate upload, IAP/pricing change or TestFlight group change was performed.
+No credentials were written to disk or printed. Scoped helper retained at
+`work/coffee-refresh-20261002/link-store-draft.cjs` (ignored operational work).
+
+The build's 1024×1024 unmasked iPhone/Watch icon assets remain present. Masked asset
+URLs still show `Placeholder.mill` immediately after association, so this confirms
+the draft/build link, not that the owner's App Store Connect app has refreshed its
+icon yet. Reopen/refresh the version page to check the UI; do not submit for review
+or re-upload merely to force preview propagation.
+
+### Store copyright year correction — 2 October 2026
+
+At the owner's explicit request, **`04:37:24Z` / 14:37 Melbourne**, updated only
+the existing 0.2.1 draft's `copyright` field from
+`2008 Reticle Information Technology Pty Ltd` to
+**`2018 Reticle Information Technology Pty Ltd`**. Location: **App Store Connect >
+Apps > My Little Days > Distribution > iOS 0.2.1 > Copyright**. The scoped
+`PATCH /v1/appStoreVersions/2ca90608-1295-4fb4-8f64-2d2404a2a0e6` returned HTTP 200;
+independent GET readback confirmed the exact new value, all other version
+attributes unchanged, and build 54 still selected. State remains
+**PREPARE_FOR_SUBMISSION**; no review submission, release or new build occurred.
+
+### English (Australia) iPhone screenshots — 4 October 2026
+
+The owner authorized uploading five original iPhone PNGs and explicitly chose
+**Create an English (Australia) listing** when live inspection found only the
+Simplified Chinese version localization. Location: **App Store Connect > Apps >
+My Little Days > Distribution > iOS 0.2.1 > English (Australia) > iPhone screenshots**.
+The existing app remains `6809826484`, bundle `com.littledays.babylog`, on Apple
+team `A9974KXQ4G`; no Azure, Expo environment or signing configuration changed.
+
+Created version localization `9d7af756-0bb8-473f-9f66-b926613b9258` with only
+`attributes.locale=en-AU`, linked to draft `2ca90608-1295-4fb4-8f64-2d2404a2a0e6`.
+Created its screenshot set `83dc9fea-b1a1-4e26-83f7-db7b5b1b0a8b` with
+`screenshotDisplayType=APP_IPHONE_67` (the retained API enum for the 1290×2796
+class, accepted by the current 6.9-inch screenshot specification). Uploaded,
+in supplied order: **IMG_1983.PNG, IMG_1984.PNG, IMG_1986.PNG, IMG_1985.PNG,
+IMG_1987.PNG**. Each original is **1290×2796**, with no alpha channel or PNG
+transparency chunk. The earlier Mac-export image with alpha and the reduced
+JPEG attachments were excluded. No screenshot was edited or deleted.
+
+Each asset was reserved with its exact filename/byte count, uploaded using only
+Apple's returned upload operations, then committed with the whole-file MD5.
+At **`2026-10-04T04:27:52Z` / 15:27 Melbourne (UTC+11)**, independent API readback
+confirmed all **five assets COMPLETE**, matching dimensions, byte counts and
+checksums, and the order above. Existing app/version attributes, build **54**,
+Simplified Chinese localization metadata and its three Watch screenshot IDs,
+order and checksums matched the pre-change snapshot. Draft remains
+**PREPARE_FOR_SUBMISSION**, release type **MANUAL**, copyright
+**2018 Reticle Information Technology Pty Ltd**. No App Review submission,
+public release, new binary upload, IAP change or TestFlight group change occurred.
+
+The new English version localization has no description, keywords or support URL
+yet; complete and review those fields before requesting submission. Asset
+processing is verified, not App Review acceptance. The existing submission key
+was used in memory only; no JWT, private key or signed upload URL was logged or
+saved. Ignored operational helper/evidence:
+`work/app-store-screenshots-20261004/{upload.cjs,before.json,result.json}`.
+Apple references: [screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications)
+and [asset upload protocol](https://developer.apple.com/documentation/appstoreconnectapi/uploading-assets-to-app-store-connect).
+
+### Consolidated store metadata into English (Australia) — 4 October 2026
+
+The owner requested **English only**, copying all fields from the Chinese-labelled
+listing. Live inspection showed its description, promotional text and keywords
+were already English. On the same app/team/draft as above, copied and verified
+every version-localized field (`description`, `keywords`, `marketingUrl`,
+`promotionalText`, `supportUrl`, `whatsNew`) and every App Information-localized
+field (`name`, `subtitle`, `privacyPolicyUrl`, `privacyChoicesUrl`,
+`privacyPolicyText`) against the saved source. English App Information localization
+`c3227bf7-5788-40ca-b089-0a6bd78c2e70` already existed. No translation, marketing
+rewrite or invented URL was introduced. The initial all-fields PATCH was rejected
+with HTTP 409 because even an unchanged null `whatsNew` is locked for this first
+release; patching only differing fields succeeded, and all-field equality was
+still required afterward.
+
+Preserved the five English iPhone assets unchanged. Copied the three existing
+Watch screenshots, in source order `image1.png`, `image3.png`, `image2.png`, into
+English set `43ce07af-06ca-45f3-ad94-9cd57654c43c` (`APP_WATCH_ULTRA`). Apple's
+full-resolution PNG renditions were re-encoded, so their MD5s differ from the
+original uploads. Before removing the source locale, all three new assets were
+**COMPLETE**, and comparison of decoded full-resolution original/target Apple
+renditions proved identical dimensions and **pixel-for-pixel RGBA equality**.
+This is pixel preservation, not an original-upload-byte identity claim.
+
+Location: **App Store Connect > Apps > My Little Days > App Information > Primary
+Language**. Requested only `primaryLocale=en-AU` through `PATCH /v1/apps/6809826484`.
+The accepted update was not visible on the first immediate read; fresh readback
+at **`04:40:01Z`** confirmed English before any deletion. Then deleted only version
+localization `d879129e-627d-4e0e-a134-191710642db9` (`zh-Hans`). Subsequent readback
+also showed its App Information localization absent, so no second DELETE was
+needed. At **`2026-10-04T04:40:37Z` / 15:40 Melbourne**, both localization lists
+contained **only en-AU**, which was also the app's primary locale. All eight
+English screenshots were COMPLETE; version **0.2.1**, build **54**, manual release,
+copyright and all unrelated app/version attributes remained unchanged.
+
+The removed Chinese metadata and full-size Watch renditions are retained in the
+ignored `work/app-store-screenshots-20261004/english-only-before.json` and
+`preserved-watch-image*.png` files for reconstruction; original Apple IDs need not
+be reusable. Scoped helper and final evidence are `english-only.cjs`,
+`english-only-after.json` and `english-only-result.json` in the same directory.
+Do not rerun the earlier screenshot-upload helper against its now-obsolete
+Chinese-preservation baseline. Source support/privacy-policy URLs were blank and
+remain blank; they still require completion before review. No app-language code,
+IAP locale, TestFlight build/group, review submission or public release changed.
+Apple guidance: [localize app information](https://developer.apple.com/help/app-store-connect/manage-app-information/localize-app-information).
+
+### Read-only App Review readiness audit — 4 October 2026
+
+Live API checks starting **`04:44:34Z` / 15:44 Melbourne** confirmed app
+`6809826484`, English-only draft **0.2.1**, selected build **54**, **VALID** /
+**APP_STORE_ELIGIBLE**, not expired, and `usesNonExemptEncryption=false`. English
+description, keywords, promotional text and copyright are populated; all five
+iPhone and three Watch screenshots are COMPLETE. This audit changed no Apple
+settings and did not create or submit a review submission.
+
+Outstanding manual work in **App Store Connect > Apps > My Little Days**:
+
+| Location | Observed gap and completion check |
+| --- | --- |
+| Distribution > iOS 0.2.1 > English (Australia) | `supportUrl=null`. Supply a working public support page with real contact information and verify its saved URL. |
+| App Privacy > Privacy Policy | English `privacyPolicyUrl=null`. Supply a public policy matching the actual optional family backend and app behavior; verify the saved URL. |
+| Distribution > iOS 0.2.1 > iPad screenshots | No iPad set exists. The actual signed build 54 IPA declares `UIDeviceFamily=[1,2]`, not merely the checkout configuration. Upload an accepted 13-inch iPad set (2064×2752 or 2048×2732 portrait) and require COMPLETE processing. |
+| App Information > Age Ratings / Content Rights | Questionnaire content/feature answers and computed rating are null; content-rights declaration is also null. Complete accurate current answers, including the social-media questions, and verify the resulting rating/declaration. |
+| Distribution > iOS 0.2.1 > App Review Information | Contact first/last name, email and phone are empty. Sign-in-required is false, demo credentials absent, and the 22-character notes do not explain family, OTP, Watch or IAP testing. Add the review contact and workable access/instructions for optional signed-in family features, without weakening production authentication. |
+| Pricing and Availability | App availability and its relationship return NOT_FOUND. A price-schedule resource/base territory USA exists, but no manual price was readable (NOT_FOUND); do not mistake the resource ID for a verified Free price. Configure intended app countries and verify explicit Free pricing. IAP territory availability does not configure app availability. |
+| Monetization > In-App Purchases | All three existing coffee products remain MISSING_METADATA. Each has 12 populated name/description localizations, but `appStoreReviewScreenshot=null`. Upload genuine product-review screenshots, verify readiness, and include the intended initial consumables in the same submission as the iOS version. |
+
+Not independently verified: published App Privacy questionnaire, tax category,
+Business/DSA trader declaration and the regulated-medical-device declaration.
+The app's primary category is **Health & Fitness**, secondary **Utilities**;
+the medical-device declaration applies when distributing in EU/EEA, UK or US,
+without implying that this app legally qualifies as a medical device. Chrome
+blocked browser inspection because an extension UI was open; no private browser
+session/token workaround was attempted. The owner's earlier Paid Apps Active /
+banking / tax confirmation remains owner-provided, not a fresh Business audit.
+
+Before submission, record real-device acceptance of build 54's price-refresh and
+purchase/cancel flow, and reviewer-accessible family sign-in/sync. Existing
+project tests and TestFlight processing do not establish those results. A new
+binary is not inherently required for the missing store fields/screenshots.
+Review instructions: [version metadata](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/),
+[screenshots](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/),
+[App Privacy](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/),
+[initial IAP submission](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/),
+[medical-device declaration](https://developer.apple.com/help/app-store-connect/manage-app-information/declare-regulated-medical-device-status/).
+
+### 2026-10-05 — Four original iPad screenshots uploaded to the English draft
+
+Owner authorized uploading the four attached iPad screenshots. At **10:21 AEDT
+on 5 October** (**23:21 UTC on 4 October**), App Store Connect API verification
+confirmed all four assets **COMPLETE** in **Apps > My Little Days > Distribution
+> iOS 0.2.1 > English (Australia) > Media Manager > iPad 11-inch Display**.
+
+- Target app `6809826484` / `com.littledays.babylog`, Apple team `A9974KXQ4G`;
+  existing localization `9d7af756-0bb8-473f-9f66-b926613b9258` (`en-AU`).
+- New screenshot set `939ed4a8-fb8a-4f25-8588-a0ed08978e06`, API
+  `screenshotDisplayType=APP_IPAD_PRO_3GEN_11`.
+- Original attachment order retained: `IMG_0024.PNG`, `IMG_0021.PNG`,
+  `IMG_0022.PNG`, `IMG_0023.PNG`. All are **1488×2266**, opaque PNGs, uploaded
+  without cropping, resizing or other changes.
+- Asset IDs in that order: `d0c00019-5e5b-84b4-802e-f430c1c12541`,
+  `74000019-5e5b-84b4-8015-d8f6af2fa24d`,
+  `a5c00019-5e5b-84b4-803d-3961277f9bc5`,
+  `d2400019-5e5b-84b4-801e-cf670cf82f9d`.
+- Fresh pre/post snapshots verified each original's byte count and MD5 against
+  Apple's `sourceFileChecksum`, the returned dimensions, COMPLETE state and
+  screenshot order. The five iPhone and three Watch images (IDs, order,
+  checksums and dimensions), all existing app/version/localization attributes,
+  and selected build **54** were unchanged. Version remains
+  `PREPARE_FOR_SUBMISSION`, release type `MANUAL`; no review was submitted.
+- The scoped local helper and non-secret evidence are under ignored
+  `work/app-store-ipad-screenshots-20261005/`; its `verify` mode is read-only.
+  Upload uses Apple's reserve/PUT/MD5-commit flow, with credentials held in
+  memory and no credentials sent to asset-upload endpoints or included in
+  reports. Existing screenshots are never deleted or replaced.
+
+**Still outstanding:** these iPad mini-sized originals belong to Apple's
+11-inch group and do **not** fulfill the required **13-inch iPad** screenshot
+set. No 13-inch set exists at this check. For build 54's iPad support, upload
+genuine screenshots at **2064×2752** or **2048×2732** portrait (or corresponding
+landscape sizes) and verify COMPLETE processing. Other submission gaps in the
+preceding audit were not changed or re-audited by this screenshot-only task.
+Official references: [screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
+and [API screenshot display types](https://developer.apple.com/documentation/appstoreconnectapi/screenshotdisplaytype).
+
+### 2026-10-05 — Required 13-inch iPad screenshots captured and uploaded
+
+The owner authorized native Simulator capture with fictional data because no
+physical 13-inch iPad was available. At **11:00 AEDT on 5 October 2026**
+(`2026-10-05T00:00:33.863Z`), a fresh App Store Connect API read confirmed all
+four new screenshots **COMPLETE** in **Apps > My Little Days > Distribution >
+iOS 0.2.1 > English (Australia) > Media Manager > iPad 13-inch Display**.
+
+- App `6809826484`, team `A9974KXQ4G`, existing English localization
+  `9d7af756-0bb8-473f-9f66-b926613b9258`; new screenshot set
+  `3e104d52-6c78-4e53-98b9-71d223661525`, API display type
+  `APP_IPAD_PRO_3GEN_129`.
+- Order: `01-Play.jpg`, `02-More.jpg`, `03-Growth.jpg`, `04-Records.jpg`.
+  Every image is **2064×2752**, opaque JPEG, captured directly from the native
+  app without resizing, cropping or generated UI. The calendar was scrolled
+  through the actual UI to daytime entries; its existing dense-event label
+  ellipses remain unmodified.
+- Apple asset IDs in that order: `ec000019-5e5b-84b4-801b-c61e2ebe5f81`,
+  `bd400019-5e5b-84b4-801d-2d0eca33091e`,
+  `e3c00019-5e5b-84b4-8039-3aa83e2f943b`,
+  `eac00019-5e5b-84b4-802d-c67c1f0d0a48`.
+- Captured from a local Release simulator build of build **54**'s frozen
+  source tree `854f73d593ad5c7b2106956654d7c1774808e9c2`, with the existing
+  production public configuration, demo flag `0` and OTA disabled. The
+  task-owned iPad Pro 13-inch (M5), iOS 26.5 simulator was
+  `3BB45610-050F-4A06-9370-8D2089DF9A39`. It contained only 133 fictional local
+  records and remained signed out; no real family payload or production
+  account was used. No app source, TestFlight binary or cloud build changed.
+- Local capture setup lesson: `CODE_SIGNING_ALLOWED=NO` omitted simulated
+  entitlements, causing keychain access errors and the expected fail-closed
+  account recovery screen. Rebuild with normal Xcode simulator ad-hoc signing:
+  `CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Automatic`,
+  empty `PROVISIONING_PROFILE_SPECIFIER` / `PROVISIONING_PROFILE`, and the exact
+  simulator destination / `ARCHS=x86_64`. These were command-line overrides
+  for this simulator only, not changes to release signing or authentication.
+  Restarting this temporary simulator also resolved a stale XCTest runner.
+- Final native capture automation passed (`capture-run9.xcresult`); all four
+  uploaded images were visually inspected and dimension-checked. The upload
+  helper verified original file sizes, MD5s, returned dimensions and COMPLETE
+  processing, plus exact preservation of all existing five iPhone, three
+  Watch and four 11-inch iPad screenshots, including IDs/order/checksums.
+  App/version/localization fields and selected build **54** were unchanged.
+  The draft remains `PREPARE_FOR_SUBMISSION`, release type `MANUAL`.
+- Reproducible helpers, screenshots, build/capture logs and non-secret
+  `before.json`, `after.json`, `result.json` evidence are under ignored
+  `work/app-store-ipad13-20261005/`. `node
+  work/app-store-ipad13-20261005/upload.cjs verify` performs a read-only
+  verification; the scoped upload helper never deletes prior images or
+  submits review. Credentials remain in memory and are not sent to asset PUT
+  endpoints or written into reports.
+
+The **required 13-inch iPad screenshot gap is now resolved**, superseding the
+preceding smaller-iPad checkpoint. No App Review submission was made; the other
+submission gaps from the 4 October audit were not changed or re-audited here.
+References: [Apple screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
+and [native device/Simulator capture](https://developer.apple.com/documentation/xcode/capturing-screenshots-and-videos-from-devices).
+
+### 5 October 2026 — App Store submission material prepared; not published
+
+Prepared the [submission pack](app-store/README.md), public-facing support and
+privacy drafts, App Review/IAP notes and an App Privacy worksheet. No website,
+Apple metadata, app binary, Azure setting or review submission was changed by
+this preparation. Existing dirty application changes are unrelated and retained.
+
+The user selected **reticle.com.au** for the public pages. The existing app and
+website both publish `contact@reticle.com.au`. Proposed paths are
+`/my-little-days/support/` and `/my-little-days/privacy/`; they are **not yet live
+URLs**. No website editor/repository is attached to this app project. Do not
+replace the site's homepage or change DNS to publish these two pages.
+
+Manual completion locations and checks:
+
+1. **Existing reticle.com.au publishing environment:** confirm the app operator's
+   legal name before publishing. The site's footer currently names Reticle Pty
+   Ltd, whereas the saved Apple copyright is `2018 Reticle Information Technology
+   Pty Ltd`; do not infer that they are the same entity or copy the site's ABN.
+   Resolve the draft's retention, provider/location and privacy-request facts.
+   Publish only approved public copy, remove draft markers, convert cross-links
+   to the final routes, and verify unauthenticated HTTPS access on phone/desktop.
+2. **App Store Connect → Apps → My Little Days (6809826484) → iOS 0.2.1 →
+   English (Australia) → Support URL:** save the verified support URL. **App
+   Privacy → Privacy Policy URL:** save the verified policy URL for en-AU.
+   Read both values back and test them without the operator's login.
+3. **App source/final binary → More → Privacy & support:** add and physically
+   verify an accessible link to the published policy. The inspected screen
+   contains explanations and email support, but no public-policy link; its
+   SHA-256 matches the frozen build-54 source. Saving
+   an Apple URL alone does not close this gap. Build locally, upload through
+   Apple tooling and select a newly verified build if the binary changes.
+4. **App Privacy:** reconcile the worksheet against actual final-build/provider
+   collection, complete data types/purposes/linkage/tracking, inspect the preview
+   and explicitly Publish only after accuracy is confirmed. **App Information:**
+   complete age rating, content rights, applicable medical-device and trader
+   declarations. No legal/regulatory attestation was made during preparation.
+5. **0.2.1 → App Review Information:** enter owner-supplied private contact
+   first/last name, email and phone, then a tested disposable account/access
+   method for family features. Replace the incomplete “No sign in is required”
+   note with the final walkthrough; personal offline use and account-based
+   family features must be distinguished. Never commit review credentials or
+   private contact details. Unresolved placeholders are not ready to paste.
+6. **Monetisation → In-App Purchases → each of the three tips → App Review
+   Information:** upload a genuine final-build review screenshot and the
+   prepared product-specific note. Verify each leaves `MISSING_METADATA` and
+   becomes Ready to Submit; attach all three first-time IAPs to the app-version
+   submission. Preserve the approved AUD 1.99/3.99/5.99 base prices and do not
+   use the old $2.99 image. **Pricing and Availability:** separately confirm the
+   app's Free price and territories; IAP territories do not establish these.
+7. Recheck the selected build, compliance, all screenshots, physical acceptance
+   and manual release setting. Obtain explicit approval before Submit for
+   Review. Preparation, upload, review submission, approval and public release
+   remain distinct states.
+
+The privacy draft deliberately does not promise current seven-day backup
+retention, immediate erasure, a deletion SLA, no diagnostic collection or
+Australia-only processing. Those require current operational evidence. See
+[Apple privacy requirements](https://developer.apple.com/app-store/review/guidelines/#privacy),
+[App Privacy publication](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/)
+and [first-IAP submission](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/).
+
+### 5 October 2026 — Public-documentation repository selected and initialised
+
+The user changed the hosting choice from reticle.com.au to
+**`github4me/my-little-days-privacy`**. This supersedes the proposed reticle.com.au
+paths in the preceding checkpoint; no custom-domain/DNS change is required.
+
+- GitHub plugin inspection confirmed repository ID `1404944287`, public
+  visibility, default branch `main`, operator write/admin access and an empty
+  repository. Git readback initially found no refs.
+- Initialised **README.md only**, through the GitHub plugin, at commit
+  `74cca4d7c4c8b81897ebedd91a8f2a4066931cbd`. A subsequent plugin read and
+  `refs/heads/main` readback confirmed the exact commit and instructions.
+  No unfinished policy, internal checklist, private contact, credential or family
+  payload was uploaded. The repository is public even before Pages is enabled.
+- The expected site root returned HTTP 404 at **00:30 UTC / 11:30 AEDT**.
+  Pages settings were not changed; no published page was claimed or entered in
+  Apple metadata. A Git commit is not a deployed policy.
+- After the policy's legal-operator and operational verification gates are
+  resolved, use the GitHub plugin to add approved public static content in this
+  repository: `docs/index.html` (support), `docs/privacy/index.html` (policy), and
+  `docs/.nojekyll`. Do not publish the app repository's internal `docs/` tree.
+- **GitHub → github4me/my-little-days-privacy → Settings → Pages → Build and
+  deployment:** choose **Deploy from a branch**, branch **main**, folder
+  **/docs**, then Save. Do this only after the approved page files exist. Verify
+  GitHub's actual resulting site URL and successful deployment. Expected support
+  URL: `https://github4me.github.io/my-little-days-privacy/`; expected policy URL:
+  `https://github4me.github.io/my-little-days-privacy/privacy/`. These remain
+  proposed until both load correct content publicly over HTTPS.
+- Then update **App Store Connect → My Little Days → iOS 0.2.1 → en-AU →
+  Support URL** and **App Privacy → Privacy Policy URL** with verified URLs.
+  Add/test the policy link in the app and build locally as previously documented.
+  No App Store submission or binary change occurred in this setup step.
+- The local privacy draft/worksheet now include GitHub Pages' documented
+  visitor-IP security logging. This is website hosting, not the Azure family-data
+  location, and does not resolve the remaining backend/provider retention audit.
+
+References: [GitHub Pages publishing source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+and [Pages visitor data collection](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection).
+
+### 5 October 2026 — Privacy facts confirmed; scoped live Azure metadata check
+
+The user confirmed **Reticle Information Technology Pty Ltd** as the app's
+operator, and **Outlook / seven years** for support correspondence. This is an
+owner-reported retention policy, not evidence that automatic expiry is enforced.
+Public MX lookup returned `mail.reticle.com.au`; that does not identify the
+underlying hosting provider conclusively. The draft says correspondence is
+handled using Outlook, without assuming Outlook is the hosting service or
+claiming a mail-data country. No mailbox contents or credentials were accessed.
+
+The following authenticated portal checks were read-only on 5 October, starting
+at approximately **00:34 UTC / 11:34 AEDT**. No Azure configuration, subscription,
+database contents, firewall rule, log export, permission or retention setting was
+changed. No SQL data queries, backup restore or account-deletion test occurred.
+
+**Hosting tenant — Default Directory / reticle.com.au**, subscription
+`4768a858-f23f-4a39-bb64-eabc9c142627`, resource group
+`my-little-days-pilot-rg`:
+
+- **App Service → little-days-api-522fpstfbtds2 → Overview:** Running, Linux,
+  Australia Southeast, Dotnetcore 10.0, existing `reticelASP` Basic B1 plan,
+  one instance. **Identity → System assigned:** On. This does not prove
+  signed-in SQL-backed readiness or the deployed source SHA.
+- **Monitoring → App Service logs:** Application logging Off.
+  **Monitoring → Diagnostic settings:** explicitly “No diagnostic settings
+  defined”. **Application Insights:** offered “Turn on Application Insights”;
+  the portal integration was not enabled. Do not generalise these fields into
+  “no service logs”, “no IP collection” or a complete instrumentation audit.
+- **SQL database → little-days-family → Overview:** Online, Basic, Australia
+  Southeast, server `little-days-sql-522fpstfbtds2.database.windows.net`, max
+  storage 2 GB. The server overview reported Auditing NOT CONFIGURED; separate
+  database-level auditing and provider-managed logs were not fully audited.
+- **SQL server → Data management → Backups → Retention policies**, specifically
+  the `little-days-family` row: PITR **7 Days**, differential backups **12 Hours**,
+  weekly/monthly/yearly LTR all **--**, time-based immutability Disabled, Basic.
+  **Available backups:** no available LTR backups and no last LTR backup time;
+  earliest PITR restore point shown as **28 September 2026, 00:42 UTC** when read.
+  No policy was selected for modification. Unrelated databases were not opened.
+  This re-verifies the seven-day restore window; backup redundancy was not
+  re-verified. Microsoft's backup-chain expiry can extend beyond the restore
+  window, so do not promise erasure of every backup at seven days.
+
+**Customer tenant — My Little Days Customers**, ID
+`deab2578-7cd3-4152-b5db-f430d6b638f8`:
+
+- Opened the existing `mylittledayscustomers.onmicrosoft.com` External
+  Configuration Tenant resource, then **Open External Configuration Tenant →
+  Overview → Properties**. Tenant Country/Region: **Australia**. Once the
+  properties finished loading, **Data location (Primary Copy): Australia
+  datacenters**. The preceding ARM resource Location **Global** is not the
+  identity primary-copy location, and the initial loading value Unknown was
+  superseded by the loaded field.
+- **Monitoring → Diagnostic settings → General** displayed the “Get started”
+  Azure Lighthouse setup flow, not an existing destination list. No setup or
+  permissions were changed. This alone does not certify that no external/manual
+  log copies exist. Microsoft's current documentation specifies seven-day
+  External ID activity-log retention; export retention must be considered
+  separately. No customer user records or sign-in events were opened.
+
+The local policy/checklist now separate these live observations from unresolved
+facts. Source inspection of `DeletionWorker.cs` and `PilotDatabase.cs` confirms
+that deletion-status rows retain opaque identifiers, status, hashes and
+timestamps after the temporary email is cleared; no automatic expiry of those
+rows was found in the reviewed worker. Closed-family tombstones also remain.
+These identifiers are not automatically anonymous. Active-family operation
+receipts must not be truncated as a privacy-copy shortcut: they preserve retry
+and replay safety. No cleanup code or retention policy was changed.
+
+Before public policy publication, settle the actual retained-status policy,
+delayed-deletion escalation and remaining provider/mail processing facts. Do
+not invent a deletion deadline from the default two-hour worker polling period.
+The public repository still contains only its initial README; no Pages content,
+Apple metadata, new binary or review submission was published by this check.
+
+References: [SQL backup chains and expiry](https://learn.microsoft.com/en-us/azure/azure-sql/database/automated-backups-overview?view=azuresql#backup-storage-consumption)
+and [External ID log retention](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-reports-data-retention#microsoft-entra-external-id-logs).
+
+### 5 October 2026 — Owner-approved deletion/status receipt retention
+
+In response to the outstanding deletion-record retention question, the user
+specified **seven years**. Recorded this as the intended retention period for
+the deletion/status receipts under discussion, not a delay to deleting baby
+records or accounts. Support-email retention is independently seven years; the
+SQL point-in-time restore window remains seven days.
+
+Updated the local privacy draft, submission checklist and privacy worksheet.
+This confirmation did not change backend code, SQL data, Azure settings or
+scheduled cleanup, and did not publish a policy or submit anything to Apple.
+The reviewed worker still lacks automatic expiry of completed deletion/status
+records. Before representing the seven-year period as enforced, define its
+retention clock and eligible rows/fields, implement safe expiry and verify the
+deployed result. Preserve pending deletion jobs, active-family operation
+receipts, old-token denial and restore/revocation/retry safeguards. Do not delete
+production data to test retention. The duration is now decided; do not ask the
+user to choose it again.
+
+### 5 October 2026 — Public page files uploaded; Pages activation pending
+
+The user explicitly said not to implement backend retention changes and to
+publish the pages. No backend code, Azure/SQL settings or account/family data
+was changed. The published-source policy describes seven years as a target and
+explicitly states that deletion/status records have no automatic expiry and may
+remain longer; it does not promise automatic deletion at seven years. The
+support-email period remains seven years. Remaining provider uncertainties are
+not replaced with Australia-only or no-logging claims. This publication is not
+a legal-compliance or App Review readiness certification.
+
+Generated plain, script-free HTML from the local publication text using
+`docs/app-store/build-site.cjs`. The two pages use system typography, a responsive
+reading column, light/dark CSS, keyboard focus, skip links and a collapsed
+section index. Only the following five files were uploaded to the **public
+privacy repository**, not the app repository's internal documentation tree:
+
+- `README.md`
+- `docs/index.html`
+- `docs/privacy/index.html`
+- `docs/styles.css`
+- `docs/.nojekyll`
+
+GitHub plugin tree `945a03fe5ba9395b2861f365a2cefd5951691537`, commit
+`db730f005a195054a882713008607595c3509a74`, fast-forwarded `main` from
+`74cca4d7c4c8b81897ebedd91a8f2a4066931cbd`. Every file was subsequently fetched
+through the plugin and matched its intended contents byte-for-byte. No PR,
+credentials, private data or internal review notes were published.
+
+**GitHub → github4me/my-little-days-privacy → Settings → Pages** showed Source
+**Deploy from a branch**, branch **None**, Pages disabled. A Chrome extension
+popup blocked further browser automation. The user was asked to dismiss it.
+No Pages setting was saved, and a subsequent unauthenticated request to
+`https://github4me.github.io/my-little-days-privacy/` returned **404**.
+
+Resume by selecting **main → /docs → Save** on that settings page. Verify the
+deployment and both public URLs before describing the website as live or using
+the URLs in App Store Connect. Local desktop rendering and content checks
+passed; the blocked narrow-viewport attempt returned a desktop-sized capture,
+so it is not evidence of mobile layout acceptance. Finish responsive/link
+verification after the browser blocker is removed. App metadata, in-app links,
+binary builds and App Review submission remain unchanged.
+
+### 5 October 2026 — App Store support and privacy URL fields saved
+
+The user instructed that the public links be used for Apple and that website
+publication be assumed. This supersedes the preceding instruction to wait for
+Pages verification before entering the URLs; it does not establish that the
+website is live. No hosting check or Pages setting change was made in this step.
+
+In **App Store Connect → My Little Days** (app `6809826484`, team
+`A9974KXQ4G`), saved only these **English (Australia)** fields through the
+authenticated App Store Connect API:
+
+- **iOS App 0.2.1 → English (Australia) → Support URL**:
+  `https://github4me.github.io/my-little-days-privacy/`, version localization
+  `9d7af756-0bb8-473f-9f66-b926613b9258`.
+- **App Privacy → Privacy Policy URL → English (Australia)**:
+  `https://github4me.github.io/my-little-days-privacy/privacy/`, app information
+  localization `c3227bf7-5788-40ca-b089-0a6bd78c2e70`.
+
+Both fields were previously null. Fresh API reads at **01:37 UTC** confirmed
+the exact saved URLs. Before/after comparisons preserved all other retrieved
+app/version/localization attributes and screenshot sets. English (Australia)
+remains the only locale; build **54** remains selected, version **0.2.1** is
+still **PREPARE_FOR_SUBMISSION**, and release remains **MANUAL**. Local scoped
+evidence: `work/app-store-links-20261005/result.json`.
+
+Saving the privacy-policy URL is not publishing the App Privacy questionnaire.
+No review submission, release, backend change, in-app link change or new binary
+was performed. Website availability is assumed at the owner's direction, not
+verified by this metadata update; verify public availability before submission.
+
+### 5 October 2026 — In-app public privacy and support links implemented locally
+
+The user asked to add the in-app privacy link and continue review preparation.
+Added **More → Privacy & support → Privacy policy / Support website** above the
+existing offline explanations. Destinations match the previously saved en-AU
+App Store Connect URLs exactly. Each row has a link role, at least a 44-point
+target, wrapping text, a localized browser/English-language hint and recoverable
+failure feedback with a selectable URL. Labels, hints and errors cover all 12
+supported locales. Opening the screen itself does not open a public site; taps
+never append account, family, record or sign-in information.
+
+Visual verification found that this route inherited the More screen's scroll
+position. Entry and Back now reset the main scroll position, matching the
+existing support/family routes, so the privacy link is immediately visible.
+Existing privacy explanations, email support, account permissions, sync,
+retention behavior and backend configuration remain unchanged. Updated local
+review notes with the new walkthrough and the previously confirmed presence of
+private review-contact fields; no private values were copied into documentation.
+
+Verification:
+
+- Focused component tests cover exact destinations/no automatic opening,
+  independent failure and retry, selectable fallback URLs, all 12 localized
+  names and flexible large-text targets. Navigation checks cover entry/Back
+  scroll resets.
+- `npm run verify` passed again after the final scroll correction (exit 0),
+  including strict TypeScript and the repository's unit/native-contract suites.
+  No .NET, live-SQL or physical-device tests are implied.
+- iOS Hermes and web JavaScript exports succeeded after the scroll correction,
+  with dotenv loading disabled and family API/auth variables unset. This is an
+  isolated validation export, **not release configuration or a signed binary**.
+- The full existing browser suite passed after the correction. The focused
+  `tests/privacy-links-browser.mjs` also passed in English/Chinese, light/dark,
+  at 320/390/768/1024 CSS-pixel widths, with screenshots inspected. Public-page
+  responses were mocked to test the exact browser destination; website hosting
+  availability was not re-verified and remains assumed per the user.
+- The connected **iPhone 11** still has **0.2.1 (54)** installed. No app was
+  uninstalled, overwritten, launched into a data-changing flow or reset. These
+  new links have **not** been physically verified with Safari, VoiceOver or
+  native accessibility text sizes. Web viewport screenshots are not iOS captures.
+
+Next release step: freeze the intended source and production configuration,
+build/sign locally, verify Phone/Watch/Widget artifacts, then install/test the
+updated build on the physical phone and upload through Apple tooling when
+authorized. In App Store Connect, select that processed build for **iOS 0.2.1**;
+preserve **en-AU** and **Manual release**. Check both links from the installed
+app, failure/retry and Back behavior before treating this review gap as closed.
+Build 54 remains unchanged. No App Privacy declaration, legal/age/content-rights
+attestation, commercial setting, purchase or App Review submission was made.
+
+Evidence: `work/privacy-links-export-20261005/` (validation-only bundles),
+`work/privacy-links-review-20261005/` (browser captures and verification log).
+
+### 5 October 2026 — Privacy links: local device build 55 installed
+
+The user approved the recommended local build and connected-phone installation.
+No Git publishing, App Store upload, App Review submission, commerce/declaration
+change, backend deployment or EAS cloud build was performed in this step.
+
+- **Preflight, 02:07 UTC:** the existing read-only Expo/Apple helper verified
+  project `@expo4chao/little-days`, team `A9974KXQ4G` and all five production
+  public settings. API URL is
+  `https://little-days-api-522fpstfbtds2.azurewebsites.net`; customer tenant,
+  client and API scope match the approved inventory, demo is `0`. Apple had no
+  build 55 at this check. The connected iPhone 11 initially reported 0.2.1 (54).
+- **Frozen source:** base commit `43e7885257cd18c9d97ad2766c6124a6aec4aadf`,
+  source tree `ac31cc953534bb7709781e8ad4032179e20dbf02`, 460 files. Retained
+  `artifacts/MyLittleDays-0.2.1-55-source.tgz`, SHA-256
+  `3dbad28b4159c0d1644df4ec59ea10d16e7a00573fa50cb7b3992171fc5f1dd1`.
+  The single approved configuration overlay is `app.json` build number 54 → 55;
+  all remaining frozen files matched before and after compilation. Compared
+  with build 54, runtime changes are the privacy/support links and route-scroll
+  correction, not a Watch, Widget, authentication or sync redesign.
+- **Local build:** Xcode 26.5, Release configuration, existing automatic Apple
+  Development signing and connected-device destination. Ran Expo iOS prebuild
+  and CocoaPods install, then `xcodebuild ... -configuration Release ... build`
+  with `CI` unset, `EXPO_NO_DOTENV=1`, `NODE_ENV=production`, explicit approved
+  public API/Entra/demo values and `EXTRA_PACKAGER_ARGS='--max-workers 2'`.
+  The app embeds JavaScript and does not require Metro. This is a development
+  device build, **not an App Store archive/IPA**. No certificates were rotated.
+- **Verification:** `npm run verify` passed: strict TypeScript and 780 tests,
+  zero failures. At 02:16:37 UTC, signature inspection passed for Phone, Watch
+  and Widget; all retain their original IDs, team, app-group placement, 12
+  localizations and valid existing device profiles. All report 0.2.1 (55).
+  Generated Watch/Widget sources match the canonical source. The signed Hermes
+  bundle contains both public URLs, link IDs, production API/Entra values and
+  checkout safeguard markers. Compiled coffee=true/demo=false; OTA=false,
+  runtime=0.2.1; ExpoIAP 5.6.3/OpenIAP Apple 3.4.0 is linked.
+  Bytecode: 4,641,996 bytes, SHA-256
+  `e424f3dd5edab5c75e459142099391dbded1e3dab7939e707e4b430423710b01`.
+- **Install:** `xcrun devicectl device install app --device <connected device>
+  <verified MyLittleDays.app>` succeeded in place at approximately 02:17 UTC.
+  No uninstall, database reset, family export or destructive account action.
+  Exact bundle-ID inventory at 02:18:26 UTC confirms **0.2.1 (55)** installed.
+- **Startup blocked:** iOS rejected the launch at 02:17:38 UTC with
+  `FBSOpenApplicationErrorDomain/7`, reason **Locked**. This is not an observed
+  app crash or successful launch. The user was asked to unlock the phone and
+  keep it awake; launch, visible data preservation, Safari handoff, Back,
+  VoiceOver and Dynamic Type acceptance remain pending. Watch/Widget signing
+  does not prove physical Watch/Widget behavior.
+
+Evidence is retained in `work/privacy-device-20261005/`: source manifest,
+read-only Apple preflight, prebuild/Pods/build logs, test log, signed-artifact
+inspection, installation, failed-launch and before/after app inventory JSON.
+After unlock, launch this exact bundle without reinstalling, then check
+**More → Privacy & support → Privacy policy / Support website** on the phone.
+For a later authorized TestFlight release, use a frozen source and fresh live
+build-number check, create an App Store-signed local archive and inspect it
+separately; this installed device binary must not be uploaded to Apple.
+
+### 5 October 2026 — Privacy links: App Store build 55
+
+The user asked to continue to the next step. Scope: create the App Store-signed
+local build and upload it to TestFlight, not submit for public App Review.
+The startup retry at 02:22:50 UTC was again rejected because the phone was locked;
+physical startup/data/browser-handoff acceptance remains pending, not passed.
+
+- At **02:23:11 UTC**, a fresh read-only Expo/Apple preflight verified the five
+  production public settings and that Apple had no build 55. Reused the previous
+  460-file frozen source tree `ac31cc953534bb7709781e8ad4032179e20dbf02` and its
+  source archive. No runtime changes were added between the device and Store
+  candidates; only the staged build-number overlay differs from frozen input.
+- First local EAS 24.8.0 attempt failed before compilation: its source root used
+  macOS's `/var` alias while Node resolved `/private/var`, producing a wrong
+  relative project path. It created no IPA/upload. The stage had already advanced
+  to 55; restored only its build-number overlay to 54, then retried the same
+  unused 55 with canonical `EAS_PROJECT_ROOT` and a distinct retained builder
+  directory. No signing certificate/profile was rotated or workaround applied.
+- The corrected build used `production --local --non-interactive
+  --freeze-credentials --clear-cache`, `CI` unset, dotenv disabled, explicit
+  approved public values and two Metro workers. Xcode **26.5** archived/exported
+  successfully. Existing Expo Doctor 19/21 findings (legacy splash property and
+  SDK patch-version mismatches) remain separate maintenance work. Full 780-test
+  verification passed before the freeze/install; 28 Watch plus 10 Widget model
+  Swift tests also passed, including the build's post-install hook.
+- **Store artifact:** `artifacts/MyLittleDays-0.2.1-55.ipa`, **17,096,520 bytes**,
+  SHA-256 `360b87aaa477ad93cf5a53c259092d71d9428ea7022d85666b2ebd960f84589b`.
+  Archive: `~/Library/Developer/Xcode/Archives/2026-10-05/MyLittleDays 2026-10-05
+  13.29.53.xcarchive`. This IPA is distinct from the development-signed build 55
+  already installed on the phone.
+- **Inspection, 02:35:00 UTC:** all 460 frozen source entries and 382 packaged
+  files verified, with only the expected build-number/package-script changes.
+  Phone/Watch/Widget retain the exact existing Store profile UUIDs, original
+  bundle IDs, team, App Groups, 12 locales, 0.2.1 (55), production push and no
+  Apple Pay entitlement. Actual signed Hermes includes both public link URLs,
+  link IDs, all production API/Entra values and price-safeguard markers;
+  coffee=true, demo=false, OTA=false, runtime 0.2.1. Native ExpoIAP/OpenIAP retained.
+  Hermes: 4,642,083 bytes, SHA-256
+  `8198f62952742bf0ecdfa59bf2990f4e01fb3dc06bcf90fa9e036a5691ac3f56`.
+- **Symbols, 02:35:17 UTC:** Phone/Watch/Widget archive, IPA and dSYM UUIDs match.
+  Retained `artifacts/MyLittleDays-0.2.1-55.dSYM.zip`, SHA-256
+  `728d098280d10ace1c07f48ced32a0f47cfacb9ef5160846a866877163e4ad60`.
+- **Temporary credentials:** EAS destroyed its temporary keychain and removed
+  three profiles; the three exact `.p12` files named in this operation's build
+  log were deleted afterward. Original managed credentials were preserved.
+
+Apple validation passed without errors at **02:37:24 UTC**. Direct local `altool`
+upload of the exact inspected IPA/hash succeeded without errors at
+**02:39:47 UTC**, delivery UUID `477792a6-7a0a-46f9-80f7-1a1d831b0de7`.
+At 02:40:19 UTC the build was not yet indexed; at **02:40:33 UTC** the exact
+`buildUploads` resource reported **PROCESSING**, with no errors, warnings or
+information messages. No duplicate upload was attempted. Upload success is not
+yet evidence of tester availability or device acceptance. Apple API signing-key
+files were temporary and cleaned by the uploader.
+
+Final checks at **02:42:11 UTC** still had no indexed build 55; at
+**02:42:45 UTC**, the same delivery remained **PROCESSING** with empty error,
+warning and information arrays. Do not duplicate-upload while processing.
+At **02:41:47 UTC**, the iOS 0.2.1 draft still selected build **54**, state
+`PREPARE_FOR_SUBMISSION`, release type **MANUAL**. It has not been changed to 55
+or submitted for review. Once 55 becomes VALID, separately confirm tester
+availability and phone acceptance before selecting it for the final review draft.
+
+No Git push, API/SQL deployment, public review submission,
+purchase, App Privacy publication, commercial change or draft release-setting
+change is implied. Evidence: `work/privacy-device-20261005/release-*`,
+`symbols.log`, Apple logs and the build-55 JSON reports in `artifacts/`.
+
+### 5 October 2026 — Privacy questionnaire and reviewer-access preparation
+
+The user authorised proceeding with App Privacy and reviewer-access preparation.
+This step has not changed Apple declarations, production authentication, account
+data, commercial settings or the selected App Review build.
+
+- **Build recheck, 02:56:27 UTC:** official App Store Connect reads show build
+  **0.2.1 (55)**, ID `477792a6-7a0a-46f9-80f7-1a1d831b0de7`, **VALID**,
+  internal state **IN_BETA_TESTING**, assigned to the existing internal
+  **Team (Expo)** and **Early Birds** groups. External state is
+  **READY_FOR_BETA_SUBMISSION**, not submitted. The exact upload is **COMPLETE**,
+  with empty error/warning/information arrays. No duplicate upload or group change.
+  Physical startup, data preservation and browser handoff remain unverified.
+- **Apple browser handoff:** Chrome → App Store Connect → Apps → My Little Days
+  → App Privacy redirected to Apple sign-in. The owner was asked to sign in
+  privately; no password or verification code was requested in chat. After login,
+  inspect existing answers, reconcile the worksheet and obtain approval of the
+  actual declaration before Publish. Verify the saved questionnaire and its
+  publication state; a populated policy URL alone is insufficient.
+- **Access contract:** section 8 and `PublicIdentityAdmission.cs` require the
+  customer tenant's email-OTP-only flow. No existing tested review account was
+  found. The owner was asked about a dedicated review-only inbox, containing no
+  real family or personal mail. No inbox, customer account or family was created.
+  Keep the customer tenant/user flow, production API and demo=false unchanged.
+- **Proposed manual review setup:** use the normal app flow to create a disposable
+  account and fictional family after the owner supplies/approves independent
+  inbox access. Verify code retrieval and family access from a fresh device.
+  In **iOS 0.2.1 → App Review Information**, provide accurate sign-in requirements
+  and privately enter only the verified access details, clearly separating
+  mailbox credentials from the app's email code. Replace the stale no-sign-in
+  statement and local placeholder only after testing. Do not publish credentials
+  in GitHub, public pages or this runbook. If reliable access cannot be provided,
+  resolve an alternative with Apple instead of enabling a bypass.
+- **Local preparation:** updated `docs/app-store/app-privacy-worksheet.md`,
+  `app-review-notes.md` and `README.md` with source evidence, the access plan and
+  build processing completion. Privacy answers remain proposals; review access
+  remains untested. No app code or backend configuration changed in this step.
+
+No App Privacy Publish, App Review submission, account-deletion test or Git push
+was performed. Existing seven-year retention decisions and the owner's deferral
+of backend expiry implementation remain unchanged.
+
+### 5 October 2026 — App Privacy draft entry; publication not verified
+
+The owner explicitly requested App Privacy publication. After the Chrome
+extension/sign-in blockers were cleared, **Apps → My Little Days → App Privacy**
+was accessible. A draft reading **Data Not Collected** appeared during the session;
+it was not an accurate description of optional server-side family sharing.
+
+- Before **09:27 UTC**, changed collection to Yes and saved nine verified draft
+  categories: Name, Email Address, Health, Photos or Videos, Customer Support,
+  Other User Content, User ID, Device ID and Other Data Types. Apple displayed
+  **Additional Setup Required** and disabled Publish. The policy URL stayed
+  unchanged. No Publish action was performed.
+- The owner first selected an answer indicating additional services, then
+  clarified **“nothing”** when asked to identify them. The later clarification
+  supersedes the earlier choice: no additional advertising/data-broker uses,
+  analytics services or identifiable purchase-report exports were reported.
+- Per-type setup progressed while the owner also edited the form. Name was saved
+  by the agent as App Functionality, linked, not tracking. Subsequent visible
+  summaries showed the same purpose/linkage for Email Address, Health, Customer
+  Support, Other User Content, User ID, Device ID and Other Data Types. The last
+  fully observed main page still listed **Set Up Photos or Videos**. A later
+  photo-wizard interaction was interrupted; its save outcome is not assumed.
+- Remaining accuracy checks include the two provider-derived categories in the
+  worksheet: Coarse Location (IP-derived, not GPS) and Other Diagnostic Data for
+  Microsoft sign-in/security records. Also verify Product Personalization for
+  age-based suggestions and saved play preferences. Do not add advertising,
+  payment-card collection or a crash SDK without evidence.
+- The owner then reported **“i have selected all”**. At **09:35 UTC**, read-back
+  was blocked by the restarted browser connection: Chrome had moved from browser
+  ID 2 to ID 1, and the previously observed tab could be listed but not inspected
+  because the browser debugger was detached. A fresh-tab recovery also detached.
+  This is not evidence that selections were lost, completed or published.
+
+**Resume:** reconnect the Codex Chrome extension and leave the App Privacy page
+open. Read back the actual saved categories and each purpose/linkage/tracking
+answer, preserving the owner's completed work. Reconcile with the worksheet,
+review Apple's final confirmation and obtain any required action-time accuracy
+attestation approval before Publish. Verify the resulting publication state and
+record it here. No App Review submission, authentication/backend change, Git push
+or verified App Privacy publication occurred in these steps.
+
+### 5 October 2026 — Public privacy/support link repair
+
+The owner requested repair of the privacy and support document links. Fresh
+unauthenticated checks initially returned HTTP 404 for both intended URLs.
+GitHub repository metadata reported `has_pages=false`, and the Pages settings
+showed publishing disabled. The approved files already existed in the public
+`github4me/my-little-days-privacy` repository; no replacement content was needed.
+
+- **GitHub location/settings:** repository **Settings → Pages → Build and
+  deployment**; Source **Deploy from a branch**, Branch **main**, folder
+  **/docs**, then Save. Read-back confirmed the site was being built from `/docs`
+  on `main`, with HTTPS required for the default GitHub Pages domain. No custom
+  domain, DNS, credentials or repository visibility changed.
+- **Deployment:** GitHub-managed **pages build and deployment** run
+  [37292195290](https://github.com/github4me/my-little-days-privacy/actions/runs/37292195290)
+  completed **successfully** at existing commit
+  `db730f005a195054a882713008607595c3509a74`. No new Git commit or push was needed.
+- **Public verification, approximately 09:49 UTC:**
+  `https://github4me.github.io/my-little-days-privacy/`,
+  `https://github4me.github.io/my-little-days-privacy/privacy/` and
+  `https://github4me.github.io/my-little-days-privacy/styles.css` each returned
+  **HTTP 200** without authentication and matched the approved local publication
+  files byte-for-byte. Chrome displayed the Support page; clicking Privacy
+  reached the correct policy URL/heading, and clicking Support returned to the
+  site root. The email links target `mailto:contact@reticle.com.au`; email delivery
+  and physical-phone browser handoff were not tested.
+- **Apple correction/read-back, 09:49:27 UTC:** app **6809826484**, English
+  (Australia), **App Privacy → Privacy Policy URL** contained an incorrect
+  `https://github4me.github.io/my-little-days-privacy/privacy/docs/` value.
+  Corrected it to `https://github4me.github.io/my-little-days-privacy/privacy/`
+  through the App Store Connect API and verified the saved value.
+  **iOS 0.2.1 → English (Australia) → Support URL** was already the correct root
+  URL and was preserved. Before/after guards verified other metadata, screenshot
+  assets, selected build **54**, **PREPARE_FOR_SUBMISSION** and **MANUAL** release
+  were unchanged. Scoped reports are under
+  `work/app-store-links-20261005/link-repair-*.json`; prior reports were preserved.
+- **App code:** `src/privacyLinks.ts` already uses these correct public URLs.
+  Hosting repair requires no new binary or TestFlight upload. Native acceptance
+  of the build-55 links remains outstanding.
+
+This step publishes the approved public website and repairs its Apple metadata
+link only. It does not publish Apple's App Privacy answers, submit App Review,
+change policy/retention commitments, modify backend services, or certify the
+remaining submission checklist. Use the two public URLs above, not a GitHub
+repository `/blob/main/docs/...` URL appended to the Pages hostname.
+
+### 5 October 2026 — Build 55 submitted for App Review with three coffee purchases
+
+The owner authorised App Review after finishing the links/privacy setup and
+explicitly required **version 0.2.1, build 55**, not build 54. This is an App Review
+submission, not an external TestFlight review or public release. No Azure backend,
+database, authentication configuration, signing credentials or Git remotes changed.
+
+**Scope and final result:** Apple app `6809826484`, bundle
+`com.littledays.babylog`, team `A9974KXQ4G`, version resource
+`2ca90608-1295-4fb4-8f64-2d2404a2a0e6`, English (Australia) listing.
+
+- Submitted at approximately **10:35 UTC / 21:35 Melbourne**, 5 October 2026.
+- [Submission `2a048c2c-10d0-4f53-849f-4eae27258faf`](https://appstoreconnect.apple.com/apps/6809826484/distribution/reviewsubmissions/details/2a048c2c-10d0-4f53-849f-4eae27258faf)
+  shows **Waiting for Review**. Its four rows are **iOS App 0.2.1 — 0.2.1 (55)**,
+  **Small thanks**, **A coffee** and **Big thanks**, all Waiting for Review.
+  The success modal showed **4 Items Submitted**, and the draft count became zero.
+- Build ID `477792a6-7a0a-46f9-80f7-1a1d831b0de7`; Apple had verified it
+  **VALID**, **APP_STORE_ELIGIBLE**, not expired, belonging to this app and
+  prerelease version 0.2.1. Selection read-back at **10:29:53 UTC** confirmed 55.
+- **Manually release this version** remained checked before and after submission.
+  No automatic release, pre-order, new upload or new build was started. Approval
+  remains pending; do not cancel submission or replace the build without direction.
+
+**Manual setup performed and verified:**
+
+1. **App Store Connect → Pricing and Availability:** owner explicitly approved
+   Free and all Apple-supported regions for the app itself. Added base Australia
+   (AUD), price **0.00**, and confirmed all **175** current territories at zero
+   before saving. Set availability to **All Countries or Regions**; read-back
+   showed **Available on App Release** in 175 regions. Existing public distribution,
+   Mac/Vision availability and tax settings were preserved. No compatibility or
+   new legal declaration was silently accepted.
+2. **Version 0.2.1 → App Review Information → Notes:** replaced the misleading
+   “No sign in is required” with `docs/app-store/review-notes.txt` (2,905 UTF-8
+   bytes). Read-back at **09:58 UTC** matched. Notes distinguish account-free
+   personal recording/tips from optional authenticated family sharing, and explain
+   reviewer-owned-email one-time codes as explicitly chosen by the owner. Private
+   review contacts and other fields were unchanged; the existing demo-account flag
+   remains false and no fixed username/password is supplied. Apple may request a
+   demo account or further access information; successful submission is not
+   acceptance of the review-access method.
+3. **App Privacy:** completed all **11** categories: Name, Email Address, Health,
+   Photos or Videos, Customer Support, Other User Content, User ID, Device ID,
+   Other Data Types, Coarse Location and Other Diagnostic Data. All are linked to
+   identity, App Functionality, not tracking. The last two cover Microsoft's
+   documented IP-derived sign-in location/security diagnostics, not GPS access.
+   Other User Content and Other Data Types also have Product Personalization for
+   saved play choices and profile/age-based suggestions. Adding this purpose
+   initially left its linkage unset despite a prior visible Yes selection; both
+   wizards were corrected and preview reread as Data Linked to You only. The owner
+   confirmed the complete mapping and separately authorised Apple's final accuracy,
+   guidelines/law and future-update declaration at action time. **Publish**
+   succeeded; UI said **Published a few seconds ago by Chao Wang**. No private
+   customer rows, sign-in events or identifiable purchase exports were inspected.
+4. **In-App Purchases → each product → Review Information → Screenshot:** required
+   screenshots were absent. Uploaded the owner's genuine 1290 × 2796 build-55
+   captures only to these review fields, not the public screenshot gallery or
+   optional 1024-square marketing images. A Chrome file-permission blocker was
+   reported; the supported Apple API reserve/upload/commit path completed instead,
+   without changing browser permissions. All three assets reached **COMPLETE**,
+   with exact size/checksum/dimension read-back and no errors/warnings:
+
+   | Product / Apple ID | Owner file | Review screenshot ID | MD5 |
+   | --- | --- | --- | --- |
+   | Small thanks / 6818377808 | IMG_1999.PNG | 2c9b7c13-1a1b-492a-a66c-72a19b566ba3 | 921181c8a530f13f89d0d0bbe9b15265 |
+   | A coffee / 6818377849 | IMG_2001.PNG | f206fe4a-1a74-43db-af27-86841f40eacc | 340dfae3748d7d85ca4d48f264b339a7 |
+   | Big thanks / 6818377690 | IMG_2002.PNG | 14bc56b5-5327-45bc-9675-446936aeb012 | e94be79bd2c112c2ba817d2195fa116e |
+
+   Live catalogue read-back confirmed displayed **USD 0.99 / 2.99 / 3.99** and
+   preserved **AUD 1.99 / 3.99 / 5.99** base prices. All products remain consumable,
+   with 12 localisations and all 175 IAP territories; metadata, notes, prices and
+   availability were guarded against unrelated changes. No purchase was performed.
+5. **Version → Build:** changed the relationship from 54 to the explicitly
+   requested 55 through Apple's API. The first post-write guard falsely failed
+   because Apple enumerated screenshot sets in a different order. Corrected the
+   guard to sort locale/set IDs while preserving each set's meaningful screenshot
+   order; did not suppress asset checks or re-upload. A rerun verified build 55,
+   unchanged review/version fields, and exact listing/ordered-asset parity with
+   the saved pre-selection link-repair baseline. Report:
+   `work/app-store-links-20261005/build-55-selected.json`.
+6. **Add for Review:** added Small thanks, A coffee, Big thanks and version 0.2.1
+   to the **same** iOS draft. Current Apple workflow uses the shared draft selector,
+   not an old version-page IAP attachment section. The draft showed **Items Ready
+   to Submit (4)** and **0.2.1 (55)** with Submit for Review enabled and no validation
+   errors. Clicked **Submit for Review** once under the owner's authorisation;
+   verified the final receipt and all four Waiting for Review rows above.
+
+**Evidence limits:** the owner confirmed public links worked on the phone and
+supplied build-55 screenshots, superseding the earlier locked-phone link-check gap.
+Mail delivery, full native accessibility, family lifecycle/revocation/deletion,
+two-device sync, Watch/widget and sandbox payment acceptance were not newly
+demonstrated here. The live App Information page showed age 9+ in most regions
+(12+ Vietnam/Brazil, ALL Korea), non-trader DSA, not-regulated-medical-device and
+no-third-party-content declarations; these existing answers were preserved, not
+independently legally certified. Seven-year automatic deletion/status-receipt
+expiry remains deferred by the owner. Submission success is not evidence that
+Apple approved the app, every declaration is independently certified, or the app
+is available publicly. No monitoring automation was requested or created.
+
+### 8 October 2026 — Records defaults and Chinese branding: build 56
+
+The owner requested uploading the latest code to Apple. Scope is an App Store-
+signed local build and App Store Connect/TestFlight upload, not withdrawal or
+replacement of the public App Review submission, store release, a Git push or
+an API/SQL deployment.
+
+- **Preflight, 08:41–08:43 UTC:** official Expo/Apple reads verified the existing
+  project `@expo4chao/little-days`, team `A9974KXQ4G`, app `6809826484`, original
+  three bundle IDs, and all five approved production public settings. Latest
+  indexed build was **0.2.1 (55)**, VALID and BETA_APPROVED; no build 56 existed.
+  The public iOS version `2ca90608-1295-4fb4-8f64-2d2404a2a0e6` was **IN_REVIEW**,
+  still selecting build 55 with **MANUAL** release. Preserve that relationship.
+- **Source freeze:** base commit
+  `43e7885257cd18c9d97ad2766c6124a6aec4aadf`, immutable source tree
+  `f485b89749d8e7dd4258992177972e97e0ae9dc5`, **469 files**. The reviewed dirty
+  worktree and explicitly allowlisted new runtime/test files are included;
+  `git archive HEAD` alone would omit these changes. Retained
+  `artifacts/MyLittleDays-0.2.1-56-source.tgz`, SHA-256
+  `4af39fb700ded78b62512a715d3a45ebee7a54770e2f1540e0bba3d4af670630`.
+  Credentials, dotenv, local agent files, generated iOS, work and artifacts are
+  excluded. Production auto-increment changes only the isolated build overlay
+  from 55 to 56; package/app version stays 0.2.1.
+- **Changes included:** selected rhythm-day entries newest first, anatomically
+  corrected breast-side icons, device-local default expansion switches for
+  Overview / Daily rhythm / past-day charts (all initially off, Today open),
+  and Chinese branding **成长小记 / 成長小記**. English naming and original
+  identifiers are preserved. Existing coffee checkout safeguards, privacy links,
+  production sync configuration, demo=false and OTA=false remain required.
+- **Local procedure:** canonical isolated macOS source path, locked `npm ci`,
+  EAS CLI 24.8.0 `build --platform ios --profile production --local
+  --non-interactive --freeze-credentials --clear-cache`, Xcode 26.5. `CI` unset,
+  dotenv disabled, approved public configuration explicit, two Metro workers.
+  Existing three Store profiles/certificate passed import; no keychain-tool
+  workaround, certificate rotation or paid EAS cloud build was needed.
+- **Regression evidence:** `npm run verify` passed strict TypeScript and **811
+  tests**, with no failures/skips. The local build's post-install Swift suites
+  passed **28 Watch + 10 Widget** model tests. Physical iPhone/Watch acceptance
+  is a separate checkpoint, not established by these tests.
+
+Evidence is retained under `work/testflight-20261008/`. Verify the signed IPA,
+all three targets and dSYM UUIDs, actual Hermes configuration and exact Chinese
+resources before Apple validation/upload. Preserve the delivery UUID and query
+that upload if Apple indexing is delayed; never duplicate-upload merely because
+the build list is initially empty. Record the completed artifact and Apple
+processing checkpoints below before calling the upload tester-accessible.
+
+**Signed artifact checks, 08:52–08:53 UTC:** local archive/export succeeded.
+Retained `artifacts/MyLittleDays-0.2.1-56.ipa`, **17,102,617 bytes**, SHA-256
+`14a8e49bc2eebe02a9a0c7702d4e3888769159fa5d15b6116e8822b7bcea9fea`.
+Archive: `~/Library/Developer/Xcode/Archives/2026-10-08/MyLittleDays 2026-10-08
+19.46.57.xcarchive`. All 469 source entries and 391 packaged files matched the
+frozen tree, except the expected build-number/generated package-script overlays.
+Phone, Watch and Widget retained the original Store profiles, identifiers, team,
+App Group placement and 12 locales; all report 0.2.1 (56). Deep signatures passed,
+production push is retained, and no Apple Pay entitlement was added.
+
+The actual signed Hermes bundle contains the approved API/Entra configuration,
+coffee products, checkout safeguards, privacy/support URLs and new Records
+preference marker. Its compiled flags are coffee=true, demo=false; OTA=false and
+runtime=0.2.1. Bundle size **4,658,162 bytes**, SHA-256
+`f3f150abe3d44344b3cbb7ba8961529c80ec3932a46843f33721a6e72c3d82f6`.
+ExpoIAP 5.6.3 / OpenIAP Apple 3.4.0 remain linked. Exact compiled Phone/Watch
+Chinese names and Watch/Widget localized resources match source, with English
+preserved. Marker/resource inspection is not physical UI acceptance.
+
+All Phone/Watch/Widget archive, exported executable and dSYM UUIDs match.
+Retained `artifacts/MyLittleDays-0.2.1-56.dSYM.zip`, SHA-256
+`9d5855f8e082f2e1d7a9bded76513b23ac20da2b6679ddc9b3007728d3c6c489`.
+EAS destroyed its temporary keychain and removed all three temporary profiles;
+the three exact operation-owned `.p12` files recorded in this build log were
+deleted after completion. Existing managed credentials were not changed.
+
+**Apple upload:** `altool` validation succeeded without errors at **08:54:52 UTC**.
+Direct local upload of the exact inspected IPA/hash succeeded without errors at
+**08:57:00 UTC**, delivery UUID **f9c9fe43-8703-4337-ac33-df3051d17734**.
+The uploader cleaned its temporary API-key files. The checkout's `app.json`
+build number was advanced to 56 only after this successful upload, so a later
+local production increment will not accidentally request 56 again; the frozen
+tree plus documented build overlay still identify the exact uploaded source.
+Upload success alone does not establish Apple processing, tester access or
+physical device acceptance. Apple listing/review settings were not mutated.
+
+At **08:57:15 UTC** and the final **08:58:29 UTC** readback, the exact delivery
+reported **PROCESSING**, with empty error/warning/information arrays; build 56
+was not yet indexed. No duplicate upload or beta-group change was attempted.
+The public version still selected **55**, **IN_REVIEW**, **MANUAL**. Processing,
+tester availability and physical acceptance of 56 remain outstanding at this
+checkpoint. Recheck the same delivery/build after Apple finishes processing;
+do not imply 56 was submitted to replace the public review candidate.
+
+### 8 October 2026 — Feed discard and Overview refinements: build 57
+
+The owner requested the completed changes be uploaded to TestFlight and asked
+about the public App Store review process. This authorizes the local Store build
+and TestFlight upload, not withdrawing/replacing the approved public submission,
+publishing the app, changing testers, a Git push or an API/database deployment.
+
+- **Live preflight, 10:08–10:09 UTC:** the existing Expo project, Apple team,
+  app and five production public configuration values matched the approved
+  configuration. Build **56** was **VALID / IN_BETA_TESTING** for the existing
+  internal groups **Team (Expo)** and **Early Birds**, with external state
+  **READY_FOR_BETA_SUBMISSION**. Build 57 was absent. Public iOS **0.2.1** still
+  selected **build 55**, now **PENDING_DEVELOPER_RELEASE**, release type **MANUAL**.
+  This supersedes the build-56 upload checkpoint's earlier IN_REVIEW observation;
+  no public release action was taken.
+- **Source freeze:** base `43e7885257cd18c9d97ad2766c6124a6aec4aadf`, immutable
+  tree `8b9c0a31880383c93e533b7db24ec4f935376a06`, **473 files**. The previous
+  469-file release allowlist was retained and four new discard/Overview runtime
+  or regression-test files added. Alternate-index freezing preserved the user's
+  main index/worktree. Archive `artifacts/MyLittleDays-0.2.1-57-source.tgz`,
+  SHA-256 `1545ea5a6ef3dc360c599d452a0c2933880211e571d300345a57f2540680bab2`.
+  Local hooks, credentials, dotenv, generated iOS, work and artifacts are excluded.
+- **Included changes:** explicit confirmed feed discard, including durable
+  same-family/captured-version handling and in-flight start receipt ordering;
+  Chinese Today heading `{name}的每天`; Calendar inside Overview; its view selector
+  inline with the expanded Overview heading, hidden when collapsed and wrapping
+  left on narrow layouts; grouped Records display defaults in Settings. Prior
+  branding, rhythm order, breast-side correction and coffee safeguards remain.
+- **Frozen-source regression:** locked `npm ci`, strict TypeScript and all
+  **845 tests** in `npm run verify` passed, with zero failures/skips. Browser
+  regressions for this change are recorded in `docs/VALIDATION.md`. Physical
+  iPhone Alert/SQLite/VoiceOver/Dynamic Type and Watch acceptance remain separate,
+  unverified checkpoints; no real-user data or device install was modified here.
+- **Local build procedure:** EAS CLI 24.8.0 and Xcode 26.5; canonical isolated
+  source; production profile/environment; `--local --non-interactive
+  --freeze-credentials --clear-cache`; CI unset, dotenv disabled, explicit
+  approved public settings and two Metro workers. Expected isolated increment
+  is 56 → 57, marketing/runtime version remains 0.2.1, demo=false, OTA=false,
+  coffee=true. No paid cloud build or signing-credential rotation is authorized.
+
+Operation evidence is retained under `work/testflight-20261008-57/`. Before
+upload, verify exact frozen source, generated native sources, all three signed
+Store targets/profiles/locales, compiled Hermes configuration and dSYM UUIDs.
+Record the Apple delivery UUID and separate processing/tester availability
+below; never duplicate an accepted upload because indexing is delayed.
+
+**Public-release decision remains with the owner:** build 55 can be manually
+released under its existing approval. To launch with the newer build instead,
+Apple's documented process removes the approved version from review/release,
+changes it to Developer Rejected, selects the replacement build and submits it
+for a fresh App Review. TestFlight beta testing/approval is separate. Alternatively
+release 55 first, then create a new marketing version after Ready for Distribution
+and submit the changes as an update. Do not perform either path merely because
+TestFlight upload was requested. Official references: [remove and resubmit](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/remove-a-submission-from-review/),
+[submit an app](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-app/).
+
+**Build and artifact acceptance, 10:19 UTC:** local archive/export completed.
+All **473 frozen entries / 395 packaged files** matched the immutable source,
+apart from the expected isolated build-number and generated package-script
+overlays. The post-install native model suites passed **28 Watch + 10 Widget**
+tests. All three Store signatures, original profiles/identifiers, App Groups and
+12 locales passed inspection and report **0.2.1 (57)**. English naming is
+unchanged; exact Phone/Watch Chinese names and Watch/Widget resources match source.
+
+- IPA: `artifacts/MyLittleDays-0.2.1-57.ipa`, SHA-256
+  `fc03a53834abe046589b3fbb8e5efd66be7939fcf2ed7f389486e9db4f30fa63`.
+- Actual signed Hermes: **4,677,226 bytes**, SHA-256
+  `6960fad6f36ee117719bf14ca11b07819fb10d0659e8239bd9e179d3eb9969bf`;
+  compiled coffee=true and demo=false, expected API/Entra configuration,
+  purchase price safeguards, public privacy/support URLs and new discard,
+  inline Overview header, Settings-group and `{name}的每天` markers present.
+  OTA remains disabled, runtime 0.2.1, ExpoIAP 5.6.3 / OpenIAP Apple 3.4.0.
+- Archive: `~/Library/Developer/Xcode/Archives/2026-10-08/MyLittleDays 2026-10-08
+  21.14.18.xcarchive`. All Phone/Watch/Widget archive, exported executable and
+  dSYM UUIDs match. `artifacts/MyLittleDays-0.2.1-57.dSYM.zip`, SHA-256
+  `7e76a2bd3ad662282f0ed4c11377903fae1851977b54e022cdb2e620b5f3aff5`.
+- EAS destroyed its temporary keychain and removed three temporary profiles.
+  The three exact operation-owned `.p12` copies identified from the build log
+  were then deleted, with absence verified. Existing managed originals remain
+  unchanged. No signing-tool workaround or cloud build was used.
+
+These checks establish artifact integrity, not physical-device acceptance or
+Apple processing/tester availability. The final Apple receipt/readbacks follow.
+
+**Apple validation/upload:** direct `altool` validation succeeded without errors
+at **10:21:37 UTC**. Upload of the same inspected **17,110,489-byte** IPA/hash
+succeeded without errors at **10:23:37 UTC**, delivery UUID
+**24a56b15-9d55-4291-b4d3-eb3bb6a4d89e**. Both operations cleaned their temporary
+API-key files. The source checkout's `app.json` build number was advanced to 57
+only after upload succeeded; the next local production increment will be 58.
+No runtime source changes occurred between freezing and upload. This post-upload
+number bookkeeping and runbook evidence do not alter the uploaded immutable tree.
+No App Store listing/build selection, public release, external beta submission,
+tester group, Git remote, API or database mutation was performed.
+
+**Apple readbacks, 10:23:46, 10:24:57 and final 10:26:31 UTC:** the exact delivery remained
+**PROCESSING**, with empty error/warning/information arrays. Build 57 was not yet
+indexed, so internal tester availability and physical installation cannot be
+claimed. No retry/duplicate upload was made. The public version still selected
+**55 / PENDING_DEVELOPER_RELEASE / MANUAL**. Recheck this delivery/build after
+processing; uploading 57 did not submit it to public App Review or release it.
+
+### 8 October 2026 — authorised public update, 0.2.2 (58)
+
+The owner requested the screenshot/privacy/review-note corrections and submission
+of the latest app for Apple review and release. Unlike the previous TestFlight-only
+step, this authorises a new public update with automatic release after approval.
+No Azure, SQL, identity-provider, real-family, pricing, territory or tester changes
+are part of this operation. Local builds only; no paid EAS cloud build was started.
+
+**Live state changed during preparation:** at **10:41:47 UTC**, iOS 0.2.1/build 55
+was already **READY_FOR_SALE / READY_FOR_DISTRIBUTION**. Its earlier submission
+was COMPLETE and the three coffee products APPROVED. This task did not trigger
+that release. A released marketing version cannot simply select build 57 as an
+update, so the latest reviewed runtime is being built as **0.2.2 (58)**. The user
+was informed; published 0.2.1 is preserved.
+
+**Apple location and fields:** App Store Connect → Apps → My Little Days
+(`6809826484`, `com.littledays.babylog`) → iOS App → new version **0.2.2**.
+Official API `POST /v1/appStoreVersions` created version
+`106b401f-6cb4-4234-b56f-d5d4b0a3e2c1`; `releaseType=AFTER_APPROVAL`, copyright
+`2018 Reticle Information Technology Pty Ltd`, platform IOS. The en-AU locale
+is `5bcf5b67-2a3f-45ac-be0e-a3bed8b9709b`. Description now explicitly describes
+optional one-time tips without a subscription or feature unlock; What's New
+summarises the new Records/feeding/Chinese-branding changes. Existing support/
+marketing URLs, promotional text and keywords were preserved. Review notes were
+saved from `docs/app-store/review-notes.txt` (**3,816 UTF-8 bytes**, excluding the
+file's trailing newline) and read back.
+All four private review contact fields were copied in memory and verified present;
+no contact values or credentials were written to evidence. The owner's existing
+reviewer-owned-email/one-time-code instructions remain; no demo account invented.
+
+**Public pages, via the GitHub plugin:** repository
+`github4me/my-little-days-privacy`, branch `main`, existing GitHub Pages `docs/`
+source. Update `docs/privacy/index.html` with the existing Microsoft sign-in
+diagnostics explanation (not a new collection practice), commit
+`4d71c2e59d54f38d243adb2b947dab0f7d5b8c96`; update `docs/index.html` with explicitly
+versioned 0.2.2 Records/defaults/feed-discard instructions, commit
+`c8ff21629ed815194de94fe5bedac0ffaa237373`. The local canonical Markdown and
+`docs/app-store/build-site.cjs` generated pages match those updates. On
+**10:46:46 UTC**, both public HTTPS URLs returned 200 and the complete bodies
+matched reviewed generated HTML, with no scripts/forms. Existing seven-year
+support/receipt policy and absence of automatic expiry were not changed.
+
+**Published App Privacy:** the now-public Australian App Store page exposes the
+11 confirmed data types under Data Linked to You / App Functionality, with Product
+Personalization only for Other User Content and Other Data Types; no tracking
+category. The public policy URL is correct. This is direct verification of the
+published label, not an authenticated check of an unpublished wizard draft.
+No App Privacy Publish/declaration was required or performed. The earlier Chrome
+login prompt ceased to block this check once the public listing was available.
+
+**Source/build:** immutable tree `6811b780d283cb9b0a9ea1513d65546cd5b6743d`,
+473 files; source archive SHA-256
+`6f79bba57f0f7378b5b8eec0d3905f036c5ff91e165dc81935367b995bfbb71a`.
+Compared with frozen 57, only `app.json`, `package.json` and the lockfile's root
+version metadata change; application runtime source is byte-identical. Isolated
+local production EAS increment is 57 → 58, version/runtime **0.2.2**, OTA=false,
+demo=false, coffee=true. Locked install, strict TypeScript and **845/845 tests**
+passed. Expo Doctor's same pre-existing splash/available-patch advisories as 57
+remain documented; no dependency upgrade or diagnostic suppression was made.
+
+**Screenshots and device boundary:** `xcrun devicectl list devices` showed the
+physical iPhone unavailable. Dedicated operation-owned iPhone/iPad simulators
+are therefore used for actual native UI captures with fictional local profiles,
+not copied private family records. No real app uninstall/reset or destructive
+account/family test is authorised. Copied screenshot IDs in the new draft were
+verified distinct from the published version. Replacement images must all finish
+processing before removing only the new draft's outdated copied images. Public
+0.2.1 screenshots and approved private coffee-review assets remain untouched.
+
+Operation evidence: `work/testflight-20261008-58/` and
+`work/app-store-submit58-20261008/`; guarded operations separately handle artifact
+inspection, Apple upload/processing, screenshot replacement, build selection,
+review-draft creation and final submission. These preparation steps do not yet
+claim Apple upload/acceptance, review submission or physical-device verification;
+final receipt/readbacks are recorded below after completion.
+
+**Artifact acceptance, 11:08 UTC:** local Store archive/export and final
+inspection passed; all 473 frozen entries / 395 packaged source files matched
+apart from the documented local build-number/generated-script overlays. Native
+model suites passed **28 Watch + 10 Widget** tests. Strict signatures, unchanged
+Store profiles, App Groups, 12 locales per target and actual 0.2.2 (58) versions
+were verified on Phone, Watch and Widget. English name is unchanged; exact
+Simplified/Traditional Chinese names and Watch/Widget resources match source.
+
+- IPA `artifacts/MyLittleDays-0.2.2-58.ipa`, SHA-256
+  `ec830b462745784cbfc4d12550c03a1a6fbd3175da30509d35971a60cea6111b`.
+- Actual signed Hermes: **4,677,226 bytes**, SHA-256
+  `655d87e508db09a127db9c0b6e99cc920317480ea79cad9f56549b6b0b6f9de1`.
+  Compiled coffee=true/demo=false initializers, approved production API/Entra
+  values, purchase price safeguards, public URLs and new feature markers pass;
+  OTA=false and runtime 0.2.2. ExpoIAP 5.6.3 / OpenIAP Apple 3.4.0 unchanged.
+- Archive/export/dSYM executable UUIDs match for all three targets.
+  `artifacts/MyLittleDays-0.2.2-58.dSYM.zip`, SHA-256
+  `65a14cd3cf39188cc2292290b4b98d761a48b2a159e14e9de0cc4102025b9505`.
+- EAS removed its temporary keychain/profiles. Only the three exact
+  operation-created `.p12` copies from the successful build log were removed;
+  absence verified, managed signing credentials unchanged. Details are in
+  `work/testflight-20261008-58/credential-cleanup.json`.
+- A separate root check rehashed the IPA and symbol archive and repeated strict
+  deep signature verification before Apple validation. The current checkout has
+  no changed runtime source relative to the freeze; only version bookkeeping and
+  earlier/new release-evidence documentation differ.
+
+**Screenshot acceptance and replacement, 11:13:39 UTC:** the coordinator viewed
+all 12 actual native candidates and selected 11 new images: five iPhone
+1290 × 2796 (Today, Overview, Daily rhythm, Growth, Settings) and six iPad
+2064 × 2752 (Today, Overview, Daily rhythm, Calendar, Growth, Settings).
+The isolated Release simulator app reports 0.2.2 (58); 395 retained source files
+match the frozen runtime, with no runtime changes. Its build deliberately omits
+production family authentication configuration; it is not byte-identical to the
+signed device IPA. Only fictional profile Willow and 134 fictional personal-mode
+records were used. No resizing/cropping/repainting/AI processing was applied.
+Both final native XCTest capture runs passed, including the expanded Overview
+header alignment assertion. The first iPhone harness timing race was fixed with
+a bounded wait and clean rerun, not an app change or removed assertion. See
+`work/app-store-submit57-20261008/capture-evidence.json` and `.md` (the operation
+folder retains its original 57 name; all delivered native images identify 58).
+Both task-created simulators were shut down; their data/outputs remain retained.
+
+In App Store Connect → 0.2.2 → en-AU → screenshots, all replacement files were
+uploaded and required to become **COMPLETE**, with exact source checksums and
+native dimensions, before deleting any copied old asset. The new version retains
+one unchanged, valid Watch Today image (422 × 514); the copied launcher/cropped
+milk images were removed. The obsolete copied iPad 11-inch set was removed after
+the 13-inch replacement completed, allowing the supported fallback. Fifteen
+outdated copied images were removed from the new draft only, and screenshot order
+was explicitly set/read back. Original local files and all published 0.2.1 assets
+remain available for recovery; the old version's metadata/assets were verified
+unchanged. Existing approved coffee-review images were not changed. Final evidence:
+`work/app-store-submit58-20261008/screenshots-finish-1791458019269.json`.
+
+**Links and metadata, 11:13:32 UTC:** both published App Info and the new editable
+App Info `d66c8e35-ccf0-4b1f-b649-a12a4e204ae6` contain only en-AU, name
+My Little Days and the correct public privacy URL. The new version's support URL,
+description, What's New, review notes and copied contact-field completeness were
+read back. No additional language, privacy category, declaration, price or
+availability change was made.
+
+**Apple validation:** direct `altool` validation of the exact inspected IPA/hash
+succeeded at **11:13:00 UTC**, with **no errors**. The temporary API-key file was
+cleaned by the uploader. Formal upload/processing/selection/submission are still
+separate steps; their receipts and states follow below.
+
+**Apple upload, 11:15:52 UTC:** direct `altool` upload of the exact inspected
+**17,110,646-byte** IPA/hash succeeded with **no errors**, delivery UUID
+**5f4fadbe-4e4f-48f7-9ed8-3e631e1db58f**. The temporary API-key file was cleaned.
+Only after success were the main checkout's marketing/package/lockfile versions
+advanced to **0.2.2** and iOS build baseline to **58**; structural comparison
+confirms no dependency or unrelated configuration changes. These bookkeeping
+edits do not change the already uploaded immutable artifact.
+
+At **11:17:00 UTC**, that exact delivery was **PROCESSING**, with empty errors,
+warnings and information arrays; build 58 was not yet indexed. The 0.2.2 draft
+remained PREPARE_FOR_SUBMISSION / AFTER_APPROVAL with no build selected, while
+published 0.2.1 still selected build 55 / READY_FOR_SALE. No duplicate upload,
+external beta submission or tester-group changes were attempted. Processing and
+public review submission are not inferred from the upload receipt.
+
+**Processing acceptance, 11:27:36 UTC:** the exact delivery became **COMPLETE**,
+with no errors/warnings/information entries, and indexed build
+`5f4fadbe-4e4f-48f7-9ed8-3e631e1db58f` is **0.2.2 (58) / VALID**. Its existing
+internal groups Team (Expo) and Early Birds report **IN_BETA_TESTING**; external
+state is READY_FOR_BETA_SUBMISSION, not externally approved. No group change or
+external-beta submission was made. Production public configuration was checked
+again; all five expected values match. The build-selection gate additionally
+verified **APP_STORE_ELIGIBLE**, not expired and usesNonExemptEncryption=false,
+the same app/team, matching prerelease version, exact artifact hash/upload receipt,
+new-feature/localization inspection and symbol evidence.
+
+**Build selection, 11:28:01 UTC:** App Store Connect → iOS 0.2.2 → Build now
+selects that exact **58**. The guarded version PATCH was reread, with both new
+listing/review metadata and published 0.2.1 unchanged. Selection evidence is
+`work/app-store-submit58-20261008/review-select-1791458881991.json`.
+
+**Formal App Review submission, 11:28:58 UTC:** official
+`POST /v1/reviewSubmissions` created IOS submission
+**2d5378c0-b7b3-4194-b5f6-3c382ed9890a**; `POST /v1/reviewSubmissionItems` attached
+only version **106b401f-6cb4-4234-b56f-d5d4b0a3e2c1**. All approved IAPs were left
+alone. The intermediate READY_FOR_REVIEW state was not treated as submitted.
+After fresh build, 12-image checksum/order/COMPLETE, en-AU metadata/contact,
+privacy/support-link, public-label and AFTER_APPROVAL checks, official
+`PATCH /v1/reviewSubmissions/{id}` with `submitted=true` succeeded. No new Apple
+declaration, account credential or altered privacy answer was requested.
+
+At **11:29:03 UTC**, fresh readback verified:
+
+| Field | Verified value |
+| --- | --- |
+| iOS version / selected build | **0.2.2 / 58**, build ID `5f4fadbe-4e4f-48f7-9ed8-3e631e1db58f` |
+| Version state | **WAITING_FOR_REVIEW** |
+| Submission state / submittedDate | **WAITING_FOR_REVIEW** / `2026-10-08T11:28:58.941Z` |
+| Release option | **AFTER_APPROVAL** — release automatically after approval |
+| Submission contents | Exactly one item, the intended 0.2.2 app version; its item state remains READY_FOR_REVIEW while queued |
+| Existing published version | 0.2.1 (55), READY_FOR_SALE, unchanged |
+
+Final submission receipt/readback:
+`work/app-store-submit58-20261008/submit-response-1791458940607.json` and
+`review-submit-1791458943640.json`. This completes preparation and submission,
+not Apple's review or distribution of the new version. Physical-device acceptance
+remains unverified; simulator capture coverage and its boundaries are recorded
+above. Existing production 0.2.1 stays available while Apple reviews the update;
+the owner-authorised automatic release needs no additional manual release step
+after approval unless Apple reports a new issue.
+
+An independent final status read at **11:30:22 UTC** confirmed the same
+0.2.2/58 WAITING_FOR_REVIEW / AFTER_APPROVAL selection, VALID internal TestFlight
+availability, COMPLETE error-free delivery and untouched published 0.2.1/55.
+
+### 9 October 2026 — approved 0.2.2 (58) already automatically released
+
+The owner requested “release approved version.” Read-only checks of App Store
+Connect → My Little Days (`6809826484`) → iOS 0.2.2 at **03:08:27 UTC**
+(**14:08 Melbourne**) found the exact submitted version
+`106b401f-6cb4-4234-b56f-d5d4b0a3e2c1` already **READY_FOR_SALE**, still configured
+as **AFTER_APPROVAL**, selecting build `5f4fadbe-4e4f-48f7-9ed8-3e631e1db58f`.
+Submission `2d5378c0-b7b3-4194-b5f6-3c382ed9890a` was **COMPLETE** and its sole
+0.2.2 item **APPROVED**. Evidence:
+`work/app-store-submit58-20261008/review-status-1791515307463.json`.
+
+An independent build/version/delivery check at **03:08:43 UTC** confirmed the
+selected build is **58 / 0.2.2 / VALID**, with the existing error-free COMPLETE
+delivery. At **03:08:58 UTC**, direct HTTPS retrieval of the
+[public Australian App Store listing](https://apps.apple.com/au/app/my-little-days/id6809826484)
+returned HTTP 200 and both rendered and structured version history showed
+**Version 0.2.2**, with publication timestamp **2026-10-09 01:06:45 UTC**
+(**12:06:45 Melbourne**). This confirms the new public Australian listing, not
+availability in every individual storefront or installation on a physical device.
+
+No manual release request was sent: the previously authorised automatic release
+had already completed. No version, build, review submission, release option,
+metadata, screenshots, privacy answer, price, region or backend setting was
+changed during this check. No new build, upload or GitHub push was needed.
+
+### 11 October 2026 — left-drag milk selector, TestFlight-only candidate 59
+
+The owner requested implementation of the approved left-side bottle drag
+selector and upload to TestFlight for testing. Scope is **0.2.3 (59)**, not an
+App Store review submission or public release. The existing public 0.2.2 (58)
+and all metadata, privacy responses, pricing, regions and backend resources
+must remain unchanged. No EAS cloud build or paid workflow is authorised.
+
+Read-only preflight at **05:20 UTC** verified App Store Connect → My Little
+Days (`6809826484`): highest indexed build **58 / 0.2.2 / VALID**, internal
+**IN_BETA_TESTING**, public version **READY_FOR_SALE / AFTER_APPROVAL**. No
+indexed 59 was found. The build-upload list returned 403, so this is not proof
+that an unindexed upload cannot exist; exact-build lookup and Apple validation
+remain gates before upload. Known successful delivery IDs must be reused for
+status checking rather than submitting a duplicate upload.
+
+EAS owner/project/team and all five approved production public configuration
+values matched the established account and customer-tenant settings. Production
+resolves to `distribution=store`, `environment=production`, remote managed
+credentials, `autoIncrement=true`, app-version runtime and **OTA disabled**.
+Checkout marketing/package version is 0.2.3; the source iOS build baseline stays
+58 until local production auto-increment makes the actual binary 59. Build only
+the reviewed isolated source, with CI unset, dotenv disabled, explicit approved
+production values and a fresh Metro bundle. Do not change Azure/Entra/SQL.
+
+Prepared guarded helpers and exact execution order are retained in
+`work/testflight-20261011-59/RELEASE-PLAN.md`. After source verification, freeze
+the reviewed paths with an alternate Git index (normal worktree/index unchanged),
+locally archive, inspect all Phone/Watch/Widget targets and the actual signed
+Hermes bundle, check dSYM UUIDs, validate then upload directly through Apple.
+Record build completion, delivery processing, internal-group availability and
+device acceptance as distinct outcomes. This preflight entry does not claim
+that a build or upload has completed.
+
+Physical iPhone 11 is connected, but replacing its data-bearing store installation
+with a development-signature test could change its local receipt/distribution
+context and activate WatchConnectivity. Preserve the real installation and data.
+For deterministic gesture/keyboard checks use a copied compatible simulator
+shell, newly bundled JS with blank family configuration, and the operation-owned
+fictional personal-data simulator. Do not overwrite prior screenshot evidence
+or point its seeding scripts at a real device. This limited native test is not
+acceptance of the signed 59 IPA; the owner will update through TestFlight.
+
+Final pre-archive checks passed on the measured-geometry selector: 12 responsive
+browser scenarios, full isolated browser regression, and native light plus dark
+accessibility-XXXL gesture/decimal/keyboard/draft-only tests. The native checks
+caught a `maxWidth`/`aspectRatio` layout mismatch; measured width now determines
+SVG and gesture height. Both native reruns passed and the fictional SQLite state
+hash was unchanged. An initial frozen attempt was stopped during `npm ci`, before
+signing/archive or upload; its evidence is retained under `attempt1`. The corrected
+candidate uses `attempt: 2`, a distinct source archive, and another full frozen
+verification before local signing. No wrong candidate was uploaded.
+
+**Attempt 2 build and inspection, 05:55 UTC:** frozen tree
+`d0b73dfa56b6637451486b3d6b925cc0f66e9c2c`, based on checkout commit
+`43e7885257cd18c9d97ad2766c6124a6aec4aadf` plus the reviewed changes; this tree
+is not a new GitHub commit. Exactly 17 paths differ from the previous release,
+including five additions; 478 frozen files and 400 packaged files were checked.
+`artifacts/MyLittleDays-0.2.3-59-source-attempt2.tgz` SHA-256:
+`1916ae5954f9bebe3876d178117b07886b9dc59f0a4ec4f77b61c735bc472c7b`.
+Frozen TypeScript and all **853** tests passed. The actual build post-install
+hook also passed **28 Watch** and **10 Widget/receipt** Swift tests.
+
+Local EAS 24.8.0 / Xcode 26.5 archive and export succeeded. Phone, Watch and
+Widget are all Store-signed **0.2.3 (59)** with the existing profiles and twelve
+locales; production API/Entra configuration, coffee enabled, demo disabled,
+runtime 0.2.3, OTA disabled, public support/privacy links and price safeguard
+were checked in the actual Hermes payload. The new picker source hashes and
+bytecode markers match the tested measured-geometry implementation. All three
+targets' archive/export/dSYM UUIDs match. IPA and dSYM independently rehashed:
+
+- `artifacts/MyLittleDays-0.2.3-59.ipa`:
+  `4ca72682d541a330ebf36435938b57f71d332e4855867758c49063d86a8c9998`.
+- `artifacts/MyLittleDays-0.2.3-59.dSYM.zip`:
+  `35dd4e3f3d0f5309dce9d3e275b14c9451894b423f9ed48ad35f6b395c893799`.
+
+Keep the inspection/symbol JSON beside these artifacts and the guarded build
+logs in `work/testflight-20261011-59`. The operation's three temporary p12 copies
+were removed, after EAS removed its temporary keychain and imported profiles;
+managed credentials and original development identity remain unchanged. The
+owned simulator was shut down without erasing its fictional fixture or evidence.
+This paragraph records local verification only; Apple validation, delivery and
+internal tester availability are separate checkpoints below.
+
+**Apple delivery and tester availability, 11 October 2026:** direct local Apple
+validation returned `VERIFY SUCCEEDED with no errors` at **05:57:04 UTC**.
+The single upload returned `UPLOAD SUCCEEDED with no errors` at **05:59:06 UTC**
+for the exact inspected 17,118,740-byte IPA. Delivery UUID and final build ID:
+`12a15df4-31f2-4875-80c8-58d51e033e25`. Retain
+`work/testflight-20261011-59/validate.json` and `upload.json`; both bind the result
+to the IPA SHA-256 above. Initial PROCESSING status was followed using this known
+delivery, with no duplicate upload.
+
+Readback at **06:01:36 UTC / 17:01 Melbourne** confirmed the same delivery is
+**COMPLETE**, with no errors, warnings or informational issues. App Store
+Connect → My Little Days → TestFlight lists **0.2.3 (59)** as **VALID** and
+**IN_BETA_TESTING**. Existing internal groups **Team (Expo)**
+(`9c537271-fd52-413a-887d-fe95079a0086`) and **Early Birds**
+(`5110f712-26d2-4151-b516-797adc018528`) were automatically assigned; their
+membership and policies were not changed. External state is
+`READY_FOR_BETA_SUBMISSION`, not an external-review submission. Evidence:
+`work/testflight-20261011-59/apple-status-1791698496366.json`.
+
+The same readback shows the public **0.2.2 (58)** remains
+**READY_FOR_SALE / AFTER_APPROVAL**, with its previous build ID. No App Store
+version, review, release, screenshot, privacy, price, territory or backend change
+was made. After successful upload, only the checkout's iOS build baseline changed
+from 58 to 59; the immutable source archive retains its documented auto-increment
+input. Original managed credentials are unchanged and operation temporary keys
+were cleaned. No GitHub commit/push, cloud build or physical installation was
+performed. The owner should update through TestFlight; signed-build59 on-device
+gesture, keyboard, VoiceOver and retained-data acceptance remain outstanding.
+
+### 11 October 2026 — dual-side milk picker and Watch feed actions, candidate 60
+
+The owner requested upload of the latest changes to **TestFlight only**. Target
+is **0.2.3 (60)**: both bottle rails adjust the same milk amount; Watch can finish
+and save directly, adjust the amount separately, or discard a running feed with
+a destructive confirmation. No App Store review/public release, metadata,
+privacy, price, region, beta-group policy, backend or database change is included.
+
+Read-only live preflight at **07:07:47 UTC / 18:07 Melbourne** confirmed App Store
+Connect → My Little Days (`6809826484`) highest indexed build **59 / 0.2.3 /
+VALID / IN_BETA_TESTING**, assigned to the unchanged internal Team (Expo) and
+Early Birds groups. Next indexed build number is 60. All five expected EAS
+production public API/Entra/demo values and the existing project/team matched.
+This does not prove absence of an unindexed upload; exact-build lookup, Apple
+validation and preserving any delivery UUID remain duplicate-upload safeguards.
+
+Use the guarded operation helpers in `work/testflight-20261011-60`: freeze the
+reviewed full working source with an alternate index, install locked dependencies,
+rerun verification and archive locally using the existing Store credentials.
+Source baseline 59 auto-increments to 60 only in the isolated build. Inspect
+all three signed targets, actual Hermes production flags and new feature markers,
+native generated-source equality, localization resources and matching dSYM UUIDs
+before direct Apple validation/upload. Check processing and existing internal
+groups separately, then update the checkout baseline only after upload succeeds.
+Do not use paid EAS compute or overwrite the physical phone's data-bearing app.
+
+The two feature tasks retain separate simulator/browser/model evidence in
+`docs/VALIDATION.md`. Real WatchConnectivity, paired physical Watch, VoiceOver and
+signed-build on-device acceptance remain outstanding. This entry is preflight,
+not a claim of a completed archive, upload or tester availability.
+
+**Local build/inspection completed, 07:20 UTC:** candidate source tree
+`f7c3fe58d0bb7010b044663d4d46da5428281640`, based on unchanged checkout commit
+`43e7885257cd18c9d97ad2766c6124a6aec4aadf`; this is not a new GitHub commit.
+Independent audit confirmed 482 frozen files, exactly 34 modifications and four
+additions versus build59, no deletions or missing paths. Source archive
+`artifacts/MyLittleDays-0.2.3-60-source.tgz` SHA-256:
+`ca2fbe7ac164b506e16a1d3fb4c7a84a4b166a6598e5db38fed7a5b6391f3f0f`.
+
+Both the working-source preflight and isolated frozen-source TypeScript/full
+verification passed **875/875**, zero failures/skips. Actual build hooks passed
+**35 Watch + 10 Widget/bridge Swift tests**. EAS 24.8.0/Xcode 26.5 completed the
+local archive/export with original Store profiles. Expo Doctor still reports
+19/21: inherited `splash` schema and SDK patch-version maintenance findings; no
+dependency upgrades, validation suppression or configuration weakening was used.
+
+Inspection matched all 404 packaged source files to the immutable manifest,
+generated Watch/Widget source to its inputs, three signatures/entitlements and
+all three **0.2.3 (60)** versions. Actual Hermes has the expected production
+API/Entra values, coffee enabled, demo disabled, runtime 0.2.3, OTA disabled,
+privacy/support links and price safeguard. Dual-rail source/compiled markers,
+all 12 milk-help locales, Watch direct-save/discard binary markers and 120
+packaged Watch string values match the reviewed source. Archive/export/dSYM
+UUIDs match for all targets and both Watch architectures. Independently rehashed:
+
+- IPA `artifacts/MyLittleDays-0.2.3-60.ipa`:
+  `45e3b6cdee30704f14649a79fd3274890bad1542906320990790a864da3dda26`.
+- dSYM `artifacts/MyLittleDays-0.2.3-60.dSYM.zip`:
+  `0e14309ab606f1e5ae82846c93b34be95fee65b92183b0cda35cdc2a2346ff7a`.
+
+Retain inspection/symbol reports beside the artifacts and guarded logs in
+`work/testflight-20261011-60`. At 07:20:24 UTC, cleanup verified EAS had removed
+its temporary keychain/three imported profiles, then removed only this operation's
+three identified temporary p12 copies. Original managed credentials are unchanged;
+no physical app/data was modified. These are local build/package results, not
+Apple upload or device acceptance; delivery outcomes follow separately.
+
+**Apple delivery, 07:25 UTC:** official local validation returned
+`VERIFY SUCCEEDED with no errors` at **07:22:29 UTC**. The single direct upload
+returned `UPLOAD SUCCEEDED with no errors` at **07:25:02 UTC / 18:25 Melbourne**,
+transferring the exact inspected **17,221,241-byte** IPA. Delivery UUID:
+`0496786c-f911-44b4-afa8-cd1667371243`. Retain `validate.json` and `upload.json`
+in this operation's evidence directory; both bind the result to the IPA hash.
+Temporary API upload keys were removed by the guarded operator. After success,
+only the checkout iOS build baseline changed from 59 to 60; immutable source
+retains its documented auto-increment input. Processing/internal availability
+remain separate checks; do not duplicate this successful upload.
+
+**Final readback, 07:28:39 UTC / 18:28 Melbourne:** delivery/build
+`0496786c-f911-44b4-afa8-cd1667371243` is **COMPLETE**, with no errors, warnings
+or informational issues. Exact **0.2.3 (60)** is **VALID / IN_BETA_TESTING**;
+existing internal **Team (Expo)** (`9c537271-fd52-413a-887d-fe95079a0086`) and
+**Early Birds** (`5110f712-26d2-4151-b516-797adc018528`) groups were automatically
+assigned. Membership and policies were not changed. Evidence:
+`work/testflight-20261011-60/apple-status-1791703719812.json`.
+
+External status remains **READY_FOR_BETA_SUBMISSION**, with no external-review
+submission. Public **0.2.2 (58)** remains **READY_FOR_SALE / AFTER_APPROVAL**,
+still selecting its original build ID. No public release or App Store metadata,
+privacy, commerce, region, GitHub, API or database change was made. Only one IPA
+was uploaded. Source/archive/IPA/dSYM evidence is retained; temporary signing and
+upload key copies are cleaned. The owner can now update through TestFlight,
+without uninstalling. Physical phone/Watch installation, retained-data and real
+cross-device/sync/accessibility acceptance remain unverified.
+
+## Sleep guidance and ring — local TestFlight 61, 12 October 2026
+
+### Approved scope and read-only preflight
+
+The owner authorized the complete local sleep-guidance feature and its ring UI,
+then upload to TestFlight. This is not authorization for public App Store review,
+release, metadata, privacy-label, pricing, territory or tester-policy changes.
+No API, SQL, Entra, schema, analytics/AI service or dependency change is needed.
+
+- Location: App Store Connect app `6809826484`, `com.littledays.babylog`, team
+  `A9974KXQ4G`; Expo project `a5210f78-8729-46d4-82a4-7d1d40d30ac6`, owner
+  `expo4chao`, production environment/channel/store distribution.
+- Read-only checks at 04:25–04:26 UTC confirmed TestFlight 0.2.3 (60) VALID /
+  IN_BETA_TESTING in existing Team (Expo) and Early Birds internal groups.
+  Exact candidate 61 remained absent at 04:35:54 UTC. Public 0.2.2 (58) remained
+  READY_FOR_SALE / AFTER_APPROVAL with its original selected build.
+- All five production public API/Entra/demo fields matched the existing approved
+  values through live Expo reads. Runtime policy remains appVersion, version
+  0.2.3, OTA disabled, local build-number baseline 60 and production autoIncrement.
+  EAS 24.8.0 and Xcode 26.5 are retained; no cloud build or paid workflow.
+- Existing managed Store signing/submission credentials are reused in memory;
+  no login prompt, key creation, credential rotation or managed profile change.
+  Guarded operation files: `work/testflight-20261012-61/`. Exact source approvals,
+  alternate-index tree/archive, local install/verification/archive logs and all
+  later artifact/delivery/cleanup receipts are retained there or `artifacts/`.
+- Current feature-only tests and constraints are in `docs/SLEEP-GUIDANCE.md`.
+  Browser fixtures block external services. Native visual checks use a separate
+  synthetic QA shell, not the data-bearing installed Store app. The connected
+  physical iPhone's installed 0.2.2 (58) and data are preserved.
+
+### Execution and verification contract
+
+Freeze the explicitly reviewed new sleep files plus the predecessor 60 manifest
+into an immutable Git tree without altering the normal index. Record SHA-256 and
+compare every input byte. Install locked dependencies and run complete verify in
+the isolated source; use canonical EAS_PROJECT_ROOT and local production archive
+with explicit approved configuration, dotenv/CI disabled and cleared Metro cache.
+Before upload verify all Phone/Watch/Widget identities, Store profiles, signatures,
+entitlements, versions 0.2.3 (61), source equality, production Hermes flags, sleep
+ring markers, retained milk/Watch features, price/privacy safeguards and every
+archive/export/dSYM UUID. Validate with Apple, upload only once, then read the
+delivery and exact build/internal groups. Do not confuse upload with availability.
+Remove only logged operation-owned temporary signing/upload key copies.
+
+No new manual portal prerequisite was found. Remaining signed-device acceptance
+includes a non-destructive TestFlight update retaining history, real phone/Watch
+sync and VoiceOver gestures. The record below must distinguish each completed
+release stage; this preparation section alone does not assert a build or upload.
+
+### Frozen source and UI acceptance
+
+At 04:41:26 UTC the reviewed source was frozen into tree
+`6e3779eec08327725ad94b3adf876449120829d2`: 492 files, exactly 12 modified and
+10 added relative to predecessor 60, no deletions. Independent audit at 04:43:11
+UTC checked every archive, manifest, Git blob, staging and working-file hash;
+all matched, with no excluded environment/credential/work artifacts included.
+The normal Git index was not used for staging or committing this snapshot.
+
+- Source archive: `artifacts/MyLittleDays-0.2.3-61-source.tgz`, SHA-256
+  `f9941d4b327aeecdca163ef4cfd9e13981363717b12b9ecb888a23db0abec6b2`.
+- Approval/manifest/audit: `work/testflight-20261012-61/freeze-approval.json`,
+  `source-manifest.json`, `freeze-audit.json`. Frozen app.json has build baseline
+  60; local production auto-increment must resolve all targets to 61.
+- Locked install and complete frozen `npm run verify` passed: **916 tests,
+  916 passed, zero failures**. Retain `npm-ci.log` and `verify.log` in the same
+  operation directory. Existing dependency audit/Expo Doctor findings were not
+  hidden or addressed by an unreviewed release-time dependency upgrade.
+- Final isolated native component tests: **5 flows, 0 failures** across phone
+  Light English/Hans/Hant, iPad Light English, phone Night English at maximum
+  Dynamic Type. Final native report `work/sleep-ring-native-20261012/evidence.md`
+  records source/Hermes hashes, all 36 final capture hashes and state restoration.
+  This shell is not the production IPA or full native App integration.
+- Final browser feature suite: 25 scenarios; existing browser regression passed;
+  neighboring rhythm 12 configurations passed on an unchanged rerun after one
+  initial click timeout. Fresh independent finish review: **`ship`**, no material
+  fixes, `.impeccable/review/sleep-ring/finish-review.md`. Incumbent design files
+  are preserved; no raster/new global design system was introduced.
+- `ui-acceptance.json` binds the native/browser/review results to the frozen
+  Ring/Section SHA-256 values. The upload wrapper requires this evidence as well
+  as signed IPA, source, feature, symbol and Apple-validation checks. No public
+  submission is implied by this local gate.
+
+Subsequent acceptance documentation is written to the checkout only. It does not
+change the frozen source, source archive or retained builder inputs.
+
+### Local signed artifact — completed
+
+The local production build exited 0. Retained builder:
+`/private/var/folders/z6/_nc6_33931x18mtm95st3xgh0000gp/T/little-days-release61-eRfloX/builder-9YO7hc`;
+archive: `/Users/chao/Library/Developer/Xcode/Archives/2026-10-12/MyLittleDays 2026-10-12 15.46.42.xcarchive`.
+The actual build hook again passed **35 Watch + 10 Widget/bridge Swift tests**.
+Expo Doctor retained **19/21**: existing `splash` schema and SDK patch-version
+maintenance findings. They were neither suppressed nor resolved by changing
+dependencies during release. No EAS cloud compute was started.
+
+Signed package/source inspection passed at **04:51:34 UTC**, feature inspection
+at **04:51:42 UTC**, and symbol verification at **04:51:46 UTC**:
+
+- All **414 packaged source files** match frozen inputs (the remaining manifest
+  entries are documented .easignore exclusions). Generated Watch/Widget source
+  matches its inputs. Phone/Watch/Widget are exactly **0.2.3 (61)** with the same
+  managed Store profiles as 60, valid deep signatures, expected entitlements,
+  App Group, 12 locales per target and production push environment.
+- Actual Hermes configuration has approved production API/Entra values,
+  coffee=true, demo=false, OTA=false and runtime 0.2.3; native IAP, privacy/support
+  links and price protection remain present. New sleep-guidance/ring markers and
+  their immutable sources match. Prior dual-rail milk, Watch direct save/discard,
+  12 help translations and 120 Watch translation values are retained.
+- IPA `artifacts/MyLittleDays-0.2.3-61.ipa`, **17,270,264 bytes**, SHA-256
+  `50c2ae0075a9302ffa7c65053318c4cbdd19275bc25524c88375da5a27e25060`.
+- Embedded production Hermes SHA-256:
+  `8a07ff3ca2bdae594270b97d2b22782025b4284b60170540ab506395094efe3e`.
+- dSYM `artifacts/MyLittleDays-0.2.3-61.dSYM.zip`, SHA-256
+  `8601316e8fbc92ff4588a3c0c4fdd3660b4b259d91d72668dbe8e0f02780417e`.
+  Every archive/export/dSYM UUID matches, including both Watch architectures.
+- Reports: `.inspection.json` / `.symbols.json` beside the IPA and
+  `work/testflight-20261012-61/feature-inspection.json`. At **04:51:48 UTC** the
+  guarded cleanup verified the temporary keychain and three imported profiles
+  were already removed by EAS, then deleted only this operation's three logged
+  temporary p12 copies. Original managed credentials are unchanged.
+
+These are local artifact results, not Apple receipt or device acceptance. Apple
+validation, upload and processing are recorded separately below when confirmed.
+
+### Apple validation and upload — completed, processing separate
+
+Independent final artifact audit passed at **04:52:55 UTC**; it independently
+rehashed IPA/source/dSYM, inspected actual packaged identities/signatures,
+re-decoded production Hermes flags, matched UUIDs and symbol bytes, and checked
+feature/UI gates against the frozen source. Evidence:
+`work/testflight-20261012-61/final-artifact-audit.json`.
+
+Official Apple validation returned **VERIFY SUCCEEDED with no errors** at
+**04:53:55 UTC**. The guarded single upload returned **UPLOAD SUCCEEDED with no
+errors** at **04:56:15 UTC / 15:56 Melbourne**, for the exact inspected
+17,270,264-byte IPA. Delivery UUID: `430a9bf0-d347-4f1d-8cbe-c0d803761f83`.
+The hash-bound `validate.json`, `upload-attempt.json` and `upload.json` are retained
+under `work/testflight-20261012-61/`. Temporary API-key copies are removed by the
+guarded operator; no original key or credential is deleted. Do not repeat upload
+because processing is pending.
+
+After this successful receipt, checkout `app.json` iOS build baseline changed
+from 60 to 61. Version remains 0.2.3; the frozen source retains its documented
+auto-increment input. This checkpoint proves upload, not internal TestFlight
+availability. Exact delivery/build/internal-group readback follows separately.
+
+### Final Apple readback — internally available
+
+At **04:59:51 UTC / 15:59 Melbourne**, delivery
+`430a9bf0-d347-4f1d-8cbe-c0d803761f83` is **COMPLETE**, with no errors, warnings
+or informational issues. Exact **0.2.3 (61)** is **VALID / IN_BETA_TESTING**.
+Existing internal groups **Team (Expo)** (`9c537271-fd52-413a-887d-fe95079a0086`)
+and **Early Birds** (`5110f712-26d2-4151-b516-797adc018528`) are automatically
+associated; no tester membership or policy was changed. Evidence:
+`work/testflight-20261012-61/apple-status-1791781191887.json`.
+
+External status is **READY_FOR_BETA_SUBMISSION**; no external review was started.
+Public **0.2.2 (58)** remains **READY_FOR_SALE / AFTER_APPROVAL**, selecting
+the original build `5f4fadbe-4e4f-48f7-9ed8-3e631e1db58f`. No public App Store
+submission/release, metadata/privacy/commerce/region change, GitHub push, API or
+database deployment occurred. Exactly one inspected IPA was uploaded locally;
+all original credentials and existing physical phone/Watch data are preserved.
+
+The owner can update through TestFlight without uninstalling. Physical-device
+installation/retained-data acceptance, full native Records/family integration,
+real WatchConnectivity and actual VoiceOver behavior remain unverified. Browser,
+isolated native-component tests, artifact signatures and Apple processing do not
+close those acceptance gaps or establish clinical validation.
+
+## Age-independent sleep references — local TestFlight 62, 12 October 2026
+
+### Scope and execution contract
+
+After the “不管年龄” fix passed local verification, the owner explicitly requested
+“testflight push”. This authorizes a local Store-signed **0.2.3 (62)** candidate
+and internal TestFlight delivery only. Preserve public 0.2.2 (58), metadata,
+privacy/commerce/regions, existing test-group membership and all backend settings.
+No paid EAS/cloud compute, public review/release, external beta submission or
+GitHub push is part of this operation.
+
+- Location: App Store Connect app `6809826484`, bundle `com.littledays.babylog`,
+  team `A9974KXQ4G`; Expo project `a5210f78-8729-46d4-82a4-7d1d40d30ac6`, owner
+  `expo4chao`, production environment/channel and Store distribution.
+- Source baseline is checkout build 61; production local auto-increment must
+  produce 62 in isolated staging only. Version/runtime 0.2.3 and disabled OTA
+  remain unchanged. Live Apple build occupancy and resolved Expo environment are
+  rechecked before freeze/build; existing managed credentials are reused without
+  rotation or new portal settings. This contract alone is not a preflight result.
+- Exact code scope: age/DOB gates removed from historical sleep-reference windows,
+  existing confirmation shown at every age, and birthday recovery kept with the
+  separate age-reference disclosure. Record-quality/applicability, evidence,
+  ongoing/elapsed/irregular/today-mismatch safeguards remain intact. No record,
+  sync payload, database, native dependency, telemetry or medical-validation claim.
+- Completed source acceptance before release: full TypeScript/verify **917/917**,
+  browser **29/29**, isolated native component **3/3** and scoped independent
+  finish review **ship**. Evidence and gaps: `docs/SLEEP-GUIDANCE.md`,
+  `work/sleep-age-native-20261012/evidence.md`, and
+  `.impeccable/review/sleep-age-independent/finish-review.md`.
+
+Use operation-owned `work/testflight-20261012-62/` guards. Freeze predecessor61
+manifest plus the exact reviewed change list with an alternate Git index; preserve
+all unrelated working changes and prior artifacts. Run locked install and full
+verification in the frozen source, then local EAS 24.8.0/Xcode archive with canonical
+EAS_PROJECT_ROOT, CI/dotenv disabled, explicit approved public configuration and
+fresh Metro cache. Require frozen/packaged equality, all three target identities,
+Store profiles/signatures/entitlements/locales, actual production Hermes flags,
+age-independent source evidence, retained milk/Watch/privacy/price protections,
+and archive/export/dSYM UUID equality before Apple validation and a single upload.
+
+Expected result: Apple delivery COMPLETE, exact build VALID and actual existing
+internal groups associated before calling the update available. Preserve the
+delivery UUID and exclusive attempt marker; do not retry an ambiguous upload.
+Remove only this operation's logged temporary credentials, never original keys.
+No new manual portal prerequisite is assumed. Physical phone/Watch app and data
+remain untouched; signed-device installation, retained records, real sync and
+VoiceOver remain separate acceptance gaps. Actual freeze/build/upload/processing
+results are recorded below as they complete, not inferred from this plan.
+
+### Verified local build and Apple validation
+
+- Live preflight at **05:27:14 UTC** found 61 as the latest indexed build and no
+  indexed 62; approved production environment values, existing Store profiles and
+  certificate validity were confirmed. Fresh readback at **05:39:02 UTC** still
+  showed no 62 and public **0.2.2 (58) READY_FOR_SALE**, unchanged. Reports:
+  `work/testflight-20261012-62/preflight-report.json` and timestamped Apple status.
+- Freeze at **05:27:26 UTC**: base commit
+  `43e7885257cd18c9d97ad2766c6124a6aec4aadf`, immutable tree
+  `740e363f4145ba7e964cf0af31ef54ac34cd262d`, **492 files**; compared with 61,
+  exactly **10 modified, zero added/deleted**. Independent freeze and final
+  artifact audits matched all Git/staging files and **414 packaged files**;
+  only the intended build-number/prebuild overlays were permitted. Normal Git
+  index and unrelated working changes were preserved. This post-freeze log is
+  checkout evidence, not a change to the frozen archive.
+- Locked install and full frozen TypeScript/verify completed **917/917**, no
+  failures/skips. Actual build hooks passed **35 Watch + 10 Widget/bridge** Swift
+  tests. EAS **24.8.0** / Xcode **26.5** completed a local Store archive. No EAS
+  cloud compute ran. Existing Expo Doctor **19/21** maintenance findings
+  (`splash` schema and SDK patch versions) remain recorded, not suppressed or
+  resolved by an unreviewed dependency upgrade.
+- Actual Phone, Watch and Widget are **0.2.3 (62)**, same managed Store profiles
+  as 61, with strict/deep signatures, expected entitlements/App Group placement,
+  production push, and twelve locales. Production API/Entra, coffee=true,
+  demo=false, runtime 0.2.3, OTA=false, native IAP, privacy/support links and
+  purchase-price safeguards all matched the signed package.
+- Feature inspection verifies the age-independent domain/UI hashes and absence
+  of both obsolete age-forecast markers in signed Hermes. The independent audit
+  rechecked actual bytecode flags, retained sleep/milk/Watch features, **120**
+  Watch localized values, source-bound **29 browser / 3 native** acceptance and
+  all archive/export/zipped dSYM UUIDs. Result **PASS**, no blockers, at
+  **05:41:09 UTC**: `work/testflight-20261012-62/final-artifact-audit.json`.
+- Artifact paths in `artifacts/`: `MyLittleDays-0.2.3-62-source.tgz` SHA-256
+  `4ef6d1a2a2b83de101493fbd2c4f3f0da9d997971dca2b775150f2e954a73adf`;
+  `MyLittleDays-0.2.3-62.ipa` (**17,269,090 bytes**) SHA-256
+  `f6b736e6c716b31787ea9c9e3929dcb9b556aa9f46a332824edb3cb53a8840ef`;
+  `MyLittleDays-0.2.3-62.dSYM.zip` SHA-256
+  `ad0bf3a34b0265b3a92c494f26f8c81c5a8a2a2951e1542fa40c9e2f6e71cd2a`.
+  Embedded Hermes SHA-256:
+  `3d5f1f4bc2dcdf88538266e1d3f54f0b8107b13de2e57eadb4104984a4a04d63`.
+- Retained Xcode archive:
+  `/Users/chao/Library/Developer/Xcode/Archives/2026-10-12/MyLittleDays 2026-10-12 16.32.05.xcarchive`.
+  Exact canonical source/builder directories are in `build-paths.json`; inspection,
+  symbol, feature and UI reports remain operation-owned. No real-user payloads
+or credential values are recorded.
+- Owned credential cleanup at **05:37:08 UTC** removed exactly three logged
+  temporary p12 copies. EAS removed its temporary keychain and three imported
+  profiles; absence was independently verified. Original managed credentials
+  were not replaced or deleted. IPA/source/symbol evidence is retained.
+- Apple official `altool` validation at **05:38:52 UTC** returned **VERIFY
+  SUCCEEDED with no errors** for the exact IPA hash. `validate.json` is retained.
+  A single guarded upload has been started; upload receipt, processing and
+  actual TestFlight availability must be confirmed separately below.
+
+### Upload receipt and processing
+
+At **05:43:28 UTC / 16:43 Melbourne**, the single official Apple upload returned
+**UPLOAD SUCCEEDED with no errors** for the inspected 17,269,090-byte IPA.
+Delivery UUID: `dbdc0e45-02ac-4a5c-ac90-1c932a683716`. Preserve
+`work/testflight-20261012-62/upload-attempt.json` and `upload.json`; do not repeat
+the upload. The guarded uploader removed its operation-owned temporary API-key
+copy in its completion cleanup; the managed original was not changed.
+
+Checkout `app.json` iOS build baseline was then advanced **61 → 62**; this is a
+post-upload bookkeeping change, not a mutation of frozen source or signed IPA.
+First readback at **05:43:43 UTC** confirms this exact delivery **PROCESSING**,
+with no errors/warnings/infos and no indexed build yet. Public **0.2.2 (58)** is
+still **READY_FOR_SALE**, original build ID and AFTER_APPROVAL setting unchanged.
+This receipt does not yet establish TestFlight group availability. No public
+review/release, external beta review, commerce/privacy metadata, tester/group
+membership, GitHub push or backend operation was performed.
+
+### Final Apple acceptance and device boundary
+
+Readback at **05:46:33 UTC / 16:46 Melbourne** confirms the same delivery UUID
+`dbdc0e45-02ac-4a5c-ac90-1c932a683716` is **COMPLETE**, with zero errors,
+warnings or infos. Exact **0.2.3 (62)** is **VALID / IN_BETA_TESTING**, already
+associated with existing internal **Team (Expo)**
+(`9c537271-fd52-413a-887d-fe95079a0086`) and **Early Birds**
+(`5110f712-26d2-4151-b516-797adc018528`). No group membership change was needed.
+Final receipt: `work/testflight-20261012-62/apple-status-1791783993257.json`.
+
+External state remains **READY_FOR_BETA_SUBMISSION**; no external beta or public
+App Store review was submitted. Public **0.2.2 (58) READY_FOR_SALE**, selected
+build `5f4fadbe-4e4f-48f7-9ed8-3e631e1db58f`, and AFTER_APPROVAL release setting
+are unchanged. This fulfills the requested TestFlight push, not public release.
+
+Install by updating to **0.2.3 (62)** within TestFlight; do not uninstall or reset
+the data-bearing app. Signed-build physical-device update, retained records,
+full native Records/SQLite/family integration, real WatchConnectivity and
+VoiceOver acceptance remain unverified. Existing source/browser/isolated native
+evidence and Apple processing do not establish those outcomes or clinical
+validation. No backend, privacy collection or medical-claim change was made.
+
+## Automatic sleep windows and half-day dial — TestFlight 63, 12 October 2026
+
+### Scope and release contract
+
+The owner requested “push to testflight” after the milk-capacity, automatic
+personalized sleep-window and twelve-hour dial implementation and private preview.
+Target is **0.2.3 (63)**, local Store-signed build and internal TestFlight only.
+App Store Connect app `6809826484`, bundle `com.littledays.babylog`, team
+`A9974KXQ4G`, Expo project `a5210f78-8729-46d4-82a4-7d1d40d30ac6`, owner
+`expo4chao`, production environment/channel remain unchanged. No paid cloud
+build, public review/release, external beta submission, GitHub push, backend,
+privacy/commerce/region or tester-membership change is authorized by this step.
+
+At **06:59:21 UTC**, live Apple/Expo reads confirmed all five approved public
+configuration values and latest indexed **0.2.3 (62) VALID / IN_BETA_TESTING**.
+Build 63 is the next candidate; exact occupancy and public version are checked
+again before upload. Use operation-owned `work/testflight-20261012-63/` helpers,
+an alternate Git index, predecessor62 manifest and explicit reviewed additions.
+Freeze current reviewed bytes without altering the normal index or unrelated
+working files. Preserve version/runtime 0.2.3, OTA disabled and production demo0.
+
+Source acceptance: **983/983** full verification, **31 + 34** sleep browser
+scenarios, **3/3** isolated half-day native component flows and bounded visual
+review **ship**. Milk-capacity acceptance is recorded in `docs/VALIDATION.md`.
+Run full verification again inside frozen source before local EAS24.8.0/Xcode26.5
+archive. Inspect all three signed targets, actual Hermes configuration/features,
+source equality, Store profiles, entitlements, locales and dSYM UUIDs before
+Apple validation and one guarded upload. Keep delivery receipt and distinguish
+upload, Apple processing, internal availability and physical acceptance.
+
+The screenshot-derived `work/sleep-user-preview-20261012/` data and QA entrypoints
+are private, ignored and expressly excluded from the source snapshot and package.
+Normal `index.ts` → `App.tsx` is the only release entry. No screenshot-derived
+baby data, inferred birth date, credentials or QA shell may enter the release.
+Physical Store app and user data remain untouched. Remove only operation-owned
+temporary signing/upload key copies, retaining originals and release evidence.
+Results below are recorded after completion, not inferred from this contract.
+
+### Frozen build and signed-package verification
+
+- Live resolved EAS configuration at **07:00:44 UTC** confirmed Store
+  distribution, remote existing credentials, production environment/channel,
+  auto-increment62→63, version/runtime0.2.3, expected team/project/three targets
+  and OTA=false. Exact candidate63 was absent at **07:00:08 UTC**; public
+  **0.2.2 (58) READY_FOR_SALE / AFTER_APPROVAL** was unchanged.
+- Source frozen at **07:00:35 UTC**: base commit
+  `43e7885257cd18c9d97ad2766c6124a6aec4aadf`, tree
+  `613f1fa742fb0a2171178ee807e0e63de9f18d30`, **506 files**, exact
+  **27 modified +14 added, zero deleted** against predecessor62. Independent
+  audit matched Git blobs, current reviewed bytes, archive and staging; private
+  preview, QA entrypoints, credentials and work directories are excluded.
+  `freeze-audit.json` and `independent-source-audit.md` retain evidence.
+- Frozen `npm ci` and full TypeScript/verify passed **983/983**, zero failures
+  or skips. Actual build hooks passed **35 Watch +10 Widget/bridge** Swift tests.
+  Local EAS24.8.0 / Xcode26.5 archive succeeded without paid cloud compute.
+  Existing Expo Doctor **19/21** maintenance findings (`splash` schema and SDK
+  patch levels) remain recorded; no check suppression or dependency upgrade.
+- Inspection at **07:10:05–07:10:17 UTC** matched all **428 packaged files**
+  to the frozen snapshot, allowing only reviewed build-number/prebuild overlays.
+  Phone/Watch/Widget are **0.2.3 (63)**, strict/deep signatures valid, same Store
+  profiles as62, expected entitlements/App Groups and twelve locales. Actual
+  Hermes has approved API/Entra, demo=false, coffee=true, runtime0.2.3, OTA=false,
+  native IAP, privacy/support links and price protections.
+- Feature inspection passed: automatic personalized sleep/no confirmation
+  control, current-local-half dial, original dated endpoints and scalable range
+  fallback; configurable default250 capacity, full milk readout and enlarged
+  dual handles; prior Watch direct-save/discard and **120 localized values**.
+  UI evidence is bound to exact source hashes and preserves physical/full-native
+  acceptance limitations. Source/packaging checks are not clinical validation.
+- Retained `artifacts/MyLittleDays-0.2.3-63-source.tgz` SHA-256
+  `e220fdbe2e563d20f43dbceae503750b02a45b4dee9d4bcabb01ef31c1326544`;
+  **17,311,991-byte** IPA SHA-256
+  `2b644bb20779f935e2d9ce43e2374f954ef5180e795903d1d489f7d0759fed1c`;
+  `MyLittleDays-0.2.3-63.dSYM.zip` SHA-256
+  `75ba58d4be290dee28bd2813247f8e1335c29600272f8d47072e20f5eb4daa77`.
+  Signed Hermes SHA-256
+  `6fdd63def7f4e2c7065bedfcc2206183e1ec172ffe8db4fffc753da4ba51b4cd`.
+  All three archive/export/dSYM UUIDs agree. Archive:
+  `/Users/chao/Library/Developer/Xcode/Archives/2026-10-12/MyLittleDays 2026-10-12 18.05.00.xcarchive`.
+- At **07:10:16 UTC**, removed only three exact operation-owned temporary p12
+  copies; EAS temporary keychain/three imported profiles were also removed.
+  Originals were not changed. Source/archive/IPA/symbols remain recoverable;
+  `credential-cleanup.json` records the bounded cleanup. Apple validation,
+  upload and actual TestFlight availability are separate checkpoints below.
+
+### Apple validation and independent release gate
+
+Official `altool` validation of that exact IPA returned **VERIFY SUCCEEDED with
+no errors** at **07:12:05 UTC**. The fresh **07:13:14 UTC** Apple read still
+found no indexed63; public0.2.2/58 and its selected build/release policy remained
+unchanged. Independent final artifact audit at **07:13:13 UTC** returned **PASS**:
+all frozen/packaged source, 37 accepted UI source hashes and nine evidence hashes,
+three actual signatures/Store profiles, production Hermes flags and features,
+private-preview marker absence, archive/IPA UUIDs and ZIP DWARF byte equality
+were verified. `final-artifact-audit.json` preserves exact scope and outstanding
+physical/full-native/clinical boundaries. A single guarded upload may now proceed;
+no delivery or tester-availability result is inferred from validation.
+
+### Upload receipt
+
+At **07:15:49 UTC / 18:15 Melbourne**, the single official upload returned
+**UPLOAD SUCCEEDED with no errors** for the inspected **17,311,991-byte** IPA.
+Delivery UUID **`e4fe458b-73cd-4d18-bd50-9cdbf898afff`**; retain
+`work/testflight-20261012-63/upload-attempt.json` and `upload.json`. Do not repeat
+this upload. The uploader cleaned its operation-owned temporary API-key copy,
+leaving managed credentials unchanged. Checkout `app.json` baseline advanced
+62→63 only after this successful receipt, without changing the signed package.
+Apple delivery processing, indexed build state and actual existing internal
+group availability must still be read back before claiming it is ready to install.
+
+### Final Apple acceptance and device boundary
+
+At **07:19:18 UTC / 18:19 Melbourne**, exact delivery
+`e4fe458b-73cd-4d18-bd50-9cdbf898afff` is **COMPLETE**, with zero errors,
+warnings or infos. Exact **0.2.3 (63)** is **VALID / IN_BETA_TESTING**, already
+associated with existing internal **Team (Expo)**
+(`9c537271-fd52-413a-887d-fe95079a0086`) and **Early Birds**
+(`5110f712-26d2-4151-b516-797adc018528`). No group or tester changes were needed.
+Timestamped Apple readbacks in `work/testflight-20261012-63/` retain the receipt.
+
+External state remains **READY_FOR_BETA_SUBMISSION**; no external beta or public
+App Review was submitted. Public **0.2.2 (58) READY_FOR_SALE**, selected build
+`5f4fadbe-4e4f-48f7-9ed8-3e631e1db58f`, and AFTER_APPROVAL policy are unchanged.
+No Apple metadata/privacy/commerce/region, GitHub or backend operation occurred.
+This completes the requested internal TestFlight push, not public release.
+
+Update through TestFlight to **0.2.3 (63)** without uninstalling. Physical iPhone
+and Watch data were untouched by this release operation. Signed-device update
+and retained-record verification, complete native Settings/SQLite/family flows,
+real WatchConnectivity, gestures and VoiceOver remain acceptance work for the
+installed candidate. Existing offline browser/synthetic native checks and Apple
+processing are not substitutes for those checks or for clinical validation.
+
+## Android local setup checkpoint — 17 October 2026
+
+The user requested Android tooling and a test APK. Android-only Expo prebuild
+passed in `work/android-local-20261017-5Y27bB/`, a separate snapshot of the current
+app working tree. Original app/iOS source and public service configuration were
+not changed. Google SDK licence acceptance and a phone/emulator choice are still
+pending; no Android tools, APK or device installation is reported complete.
+
+See [Android local setup](ANDROID-LOCAL-SETUP.md) for exact host/tool requirements,
+remaining manual steps, live-service boundaries and artifact/device verification.
+Use the approved public settings in section 12.1; no new Azure, GitHub, Expo cloud
+or Apple configuration is required merely to produce this local test APK.
+
+## Android local tools and verified APK — 18 October 2026
+
+The user accepted the Android SDK licence, chose a physical Redmi Note 9 Pro
+(Android 12/API 31, ARM64), and authorized USB debugging. Installed signed
+Android Studio Rabbit 1 (2026.2.1) at `/Applications/Android Studio.app`, SDK tools
+at `/Users/chao/Library/Android/sdk`, and verified Temurin 17 at
+`/Users/chao/Library/Java/JavaVirtualMachines/temurin-17.jdk`. Source
+`scripts/android-env.sh` for CLI work; in Android Studio's Gradle JDK setting,
+select this Java 17 installation. Studio's first-run UI remains unconfigured.
+No global shell files, cloud environment or service credentials were changed.
+
+The Android-only working-tree snapshot `work/android-local-20261017-5Y27bB/`
+built successfully using Java 17 and in-process Kotlin compilation. Build time
+6m 33s; 1,159 automated tests and post-dependency TypeScript passed. Java 25
+Prefab failure and Kotlin daemon-discovery workaround are documented in
+[Android local setup](ANDROID-LOCAL-SETUP.md). Minimal source changes disable
+Android backup/overlay permission and add compatible `expo-system-ui ~57.0.4`.
+Existing SecureStore exclusions remain. iOS native/release state was not changed.
+
+Verified standalone test APK:
+`artifacts/android-test-20261018-aagnln/My-Little-Days-0.2.3-android-arm64-test.apk`,
+38,019,664 bytes, SHA-256
+`14588fafaa05910a93640360abaf3ba283203da5b5812eb0c755db78111c60cc`.
+Package `com.littledays.babylog`, 0.2.3 (1), ARM64, min API 24 / target API 36.
+Actual APK signature/alignment, non-debuggable manifest, backup exclusions,
+OTA-disabled state and callback scheme passed. Independent final Hermes audit
+confirmed demo=false and the four approved public API/Entra settings in section
+12.1. This connects to the existing live API; no new tenant or backend is needed.
+Signing uses the template's **test/debug certificate**, not Google Play signing.
+
+The package was absent on the selected phone before installation. A preserving
+`adb install -r` was started; Google Play Protect is awaiting user review.
+Do not disable Play Protect or bypass its prompt. Installation/launch acceptance
+is still pending; no sign-in, AI enablement, family write or data deletion was
+performed. No paid Expo build, Apple submission, Azure change or GitHub push
+occurred. Retain APK and inspection receipts for a later device readback.
+
+## Minute-precision AI client — TestFlight 76, 18 October 2026
+
+Owner requested the matching mobile update after the minute-validation backend
+deployment. Use App Store Connect → My Little Days (`6809826484`) → TestFlight,
+Apple team `A9974KXQ4G`, bundle `com.littledays.babylog`. Expo remains `expo4chao`,
+project `a5210f78-8729-46d4-82a4-7d1d40d30ac6`, production environment/channel,
+with the five approved public settings in section12.1. Build locally with
+EAS24.8.0/Xcode26.5 and upload through Apple tooling; no paid cloud build or new
+Azure/provider configuration is needed for this client release.
+
+Candidate **0.2.4 (76)** derives from frozen75, not the dirty checkout wholesale.
+Frozen tree `cf8c702655bf23f0477f236fdc1a2a6f23a6050c` has537 files, exactly
+two minute-validation source/test overlays and three version-bookkeeping changes.
+No Android/dependency changes are included. Signed IPA SHA-256:
+`896c7425ab0fe382b2b23e9b95d6451b2775e955b22c96ab480e9582415acd6e`.
+Phone/Watch/Widget all0.2.4(76), original Store profiles, production configuration,
+runtime0.2.4, OTAoff, code/signatures and dSYM UUIDs verified. Full1,166 / focused
+AI209 / browser58+4+5 and native model35+10 tests passed. Production Hermes was
+reproduced byte-for-byte to verify the optimized minute validator; private
+function names are not a valid compiled-code presence check.
+
+Apple validation passed08:59:37 UTC; one upload succeeded09:01:48 UTC, delivery
+`acc77345-a045-439c-8480-157dbcb92517`. Final readback09:05:16 UTC confirms delivery
+COMPLETE with no errors/warnings and build76 VALID/IN_BETA_TESTING. Existing
+internal groups Team (Expo) and Early Birds both have access, with no group/tester
+changes. Public0.2.3(75) remains READY_FOR_SALE on the same IDs. External beta
+state is READY_FOR_BETA_SUBMISSION, not submitted. Do not repeat the upload.
+This was not a public App Review submission or release.
+
+Operation-owned temporary signing copies/keychain/profiles were removed; managed
+credentials and retained release artifacts remain. MyPhone is still unavailable:
+no uninstall/data reset/live-family AI request or device acceptance was performed.
+Update through TestFlight without uninstalling, then check history and AI results.
+Inherited Expo Doctor/dependency warnings remain maintenance debt, not a clean
+security certificate. See [the release receipt](AI-MINUTE-TESTFLIGHT-2026-10-18.md)
+for exact source/artifact evidence, warning scope and separate acceptance gaps.
+
+## Remaining-day AI contract — local preparation, 18 October 2026
+
+Owner changed the prediction requirement to now → next local midnight, using
+the previous seven complete local days excluding today as the main pattern,
+today as adjustment context, and exact age. The later same-day prompt refinement
+is recorded in [Seven-day-first prompt](AI-SEVEN-DAY-PROMPT-2026-10-18.md). Implementation/verification is tracked
+in [Remaining-day AI predictions](AI-REMAINING-DAY-2026-10-18.md). This checkpoint
+does not deploy the API or replace TestFlight 76/public build 75.
+
+When publication is requested, preserve the existing reticle.com.au tenant,
+`my-little-days-pilot-rg`, API `little-days-api-522fpstfbtds2`, database
+`little-days-family`, credentials, history epoch and operational settings:
+
+1. GitHub `github4me/my-little-days` → existing protected backend release workflow:
+   publish only the reviewed remaining-day diff through the plugin, freeze the
+   release SHA, and deploy backend compatibility **before** the new mobile app.
+   No new migration or Azure setting is required. Verify ordinary catalog checks
+   report zero pending scripts and signed-in capability JSON has
+   `remainingDaySchemaVersion: 3` and `remainingDayConsentVersion: sleep-ai-v2`
+   (job envelope consent remains `sleep-ai-jobs-v1`). Old schema-2 behavior must
+   remain supported for installed clients; readiness alone is not that proof.
+2. Review the existing public privacy/support wording in the privacy repository
+   for seven complete prior local days plus today and remaining-day output. No new
+   recipients, stored data category or consent version is introduced. This task
+   changes in-app wording only; no public page or Apple declaration is published.
+3. Expo project/production environment and Apple target remain those in the
+   TestFlight 76 section. Resolve fresh version/build numbers, freeze a reviewed
+   mobile snapshot, build locally and upload through Apple tooling only when
+   requested. Verify processing and existing tester-group availability separately.
+4. Physical iPhone acceptance: update without uninstalling; retain history;
+   confirm recorded green arcs persist when AI sends only future periods,
+   ongoing starts stay unchanged, predicted/settling endpoints stop at local
+   midnight, and app switching resumes the durable request. Use approved test
+   data; no destructive family/account tests on production. These checks remain
+   outstanding until actually performed.
 
 ## Remaining-day AI deployment and TestFlight77 — 18 October 2026
 
@@ -4571,6 +8063,46 @@ Public support/privacy versioned wording updated through the GitHub plugin in
 exact new wording13:04:02 UTC. Existing data categories and consent unchanged;
 no retention/spending-dashboard or provider-setting change.
 
+## Full AI exchange capture — local-only implementation, 19 October 2026
+
+See [the local capture contract](AI-REQUEST-CAPTURE-2026-10-19.md). No Azure,
+GitHub release, Apple, public privacy/support or provider setting changed in
+this task. `SleepAi__FullRequestCaptureEnabled` remains **false by default**;
+production activation is not approved while the app's request-clearing promise
+remains unchanged. This code does not itself fix the latest provider failure.
+
+For a separately authorized future backend release, target tenant
+`reticle.com.au` / `7b7e6e31-a778-4334-aee2-e969fa27fd0e`, subscription
+`4768a858-f23f-4a39-bb64-eabc9c142627`, resource group
+`my-little-days-pilot-rg`, API `little-days-api-522fpstfbtds2`, SQL server
+`little-days-sql-522fpstfbtds2`, database `little-days-family`:
+
+1. First run disposable-SQL verification and capacity/disclosure review. Freeze
+   the source and preserve unrelated live configuration, quotas, model and Fast.
+2. GitHub → Deploy family API and database, trusted
+   `feature/family-invitations`, `database_bootstrapped=true`, `adopt_ef=false`.
+   Apply additive `0014_SleepAiExchangeCapture.sql` before its API: nullable
+   `SleepAiJobs.ExchangeHistoryEpoch` and restricted `SleepAiExchanges`, with
+   verified expiry/lifecycle indexes/checks and existing runtime-role grants.
+   Require actual catalog verification and explicit zero pending scripts.
+3. Leave API → Environment variables → App settings
+   `SleepAi__FullRequestCaptureEnabled=false` unless a separately approved
+   activation scope is established. New rows are stamped only at enqueue;
+   existing jobs are not backfilled. No mobile setting or new TestFlight build
+   is required for this backend-only feature.
+4. Verify the signed-in, scoped wire-capture/expiry/revocation path using
+   authorized test data before claiming capture active. Inspect only current
+   epoch and unexpired rows. Never export private bodies into Git/application
+   logs or copy authorization headers. Preserve the retained operator-IP rule;
+   remove only release-owned temporary firewall state.
+5. Restore/rollback maintenance must purge `SleepAiExchanges` as well as
+   `SleepAiFailedOutputs`, suppress the corresponding capture authority, and
+   verify expiry/current-history boundaries before traffic resumes. Seven-day
+   active-row expiry is not a new backup-retention promise.
+
+These are future steps, **not deployment evidence**. Local fake-wire tests pass;
+SQL-backed verification is pending a disposable server (Docker daemon currently
+unavailable). There was no live inference or device test in this task.
 
 ## Full AI exchange capture — activation release candidate, 19 October 2026
 
@@ -4718,6 +8250,421 @@ capture and that public/in-app retention text remains unupdated. This discrepanc
 is not resolved by successful submission and may require Apple follow-up. Do not
 report submitted, approved and publicly available as the same checkpoint.
 
+## Google Play preparation — 19 October 2026
+
+Owner requested preparation without a Play account; account creation is deferred.
+No Play registration, upload, app signing, price/country selection or production
+submission is performed. No paid Expo build, Azure/provider setting, public
+privacy page or Apple release was changed. Existing phone data is preserved.
+
+Read [the Play release checklist](GOOGLE-PLAY-RELEASE.md) for exact Console
+locations, account/signing prerequisites, expected readbacks and acceptance gaps.
+Use package `com.littledays.babylog`; legal developer/account type and any D-U-N-S
+verification remain owner tasks. Dedicated upload-key creation and Play App
+Signing remain pending; never publish using the existing Android test key.
+English/Chinese listing, reviewer instructions and Data Safety worksheets are
+drafts under `docs/google-play/`, not submitted or published answers.
+
+`scripts/android-play-prepare.cjs` stages current source without copying dotenv,
+cloud credentials, server or existing databases. Android-only prebuild succeeded
+in `work/android-play-4vwaCu/`, staged version0.2.4/code2, source-input digest
+`f0a50e68766978aa28a138cf98e4d6f12daf6be3efcb131bdb6e3cf0121a72dd`.
+Root app/Apple version metadata is unchanged. Generated release signing is
+explicitly null, not the public debug key. Java17/in-process Kotlin is retained;
+local full-ABI App Bundle compilation and packaged verification are tracked below.
+App verification passed1160 tests, zero failures/skips; the new four preparation
+guard tests also passed. Native current-candidate acceptance remains separate.
+
+Existing Redmi Note9Pro installed0.2.3/code1 matched APK SHA256
+`14588fafaa05910a93640360abaf3ba283203da5b5812eb0c755db78111c60cc`
+on19October. Launch returned Status:ok; process and foreground activity were
+confirmed. No records were inspected or changed. The eventual Play signing key
+will differ from this test certificate; do not uninstall/clear data to switch.
+
+Before declaring Play readiness, reconcile actual seven-day full successful/
+failed AI exchange capture with the older public/in-app failed-only wording,
+verify external account-deletion request URL and Google-acceptable reviewer
+access, and complete Android device acceptance/real screenshots. No disclosure
+was changed or attestation made by this preparation. Preserve documented AI
+quota/model/Fast/polling/capture, existing service identity and all revocation/
+account/family semantics.
+
+Local completion: full-ABI0.2.4/code2 bundle built successfully in10m23s/604tasks,
+including release-vital lint. Retained
+`artifacts/android-play-0.2.4-2-7s6lbi/My-Little-Days-0.2.4-2-UNSIGNED.aab`,
+SHA256`2818ed56d597af399a67956b3ce9fbb168b683ebcca0ce9fce9b0d6a07c47f25`.
+Google bundletool1.18.3 validates; all38 ARM64/x86_64 native libraries meet16KiB
+ELF alignment, bundle declares16KiB ZIP alignment. Packaged manifest, backup
+resources, exact public connection values, demo=false and AI schema3 verified.
+Legacy storage remains maxSDK32; no camera/microphone/overlay/billing/AD_ID/broad
+Android13+ media permission. See the linked checklist's completion section for
+full verification receipt and limits; static checks are not device acceptance.
+
+Matching test-key universal APK is retained beside it, SHA256
+`8f3c7da185d54acc72bdd71228a521ff2e467679d27865c8ecc1b2a4f7d23892`;
+signature and16KiB ZIP alignment passed, same actual bytecode as AAB. It is
+**not installed**, not Play-signed and not a production upload. Dedicated upload
+key, Play App Signing, account/Console access, accurate declarations/reviewer
+access, real Android screenshots and native acceptance remain pending. No new
+manual Azure/Expo/Apple setting is needed merely to retain these artifacts.
+
+## 20 October 2026 — AI daily quota 1,000 and app reconnection recovery
+
+User requested 1,000 AI generation attempts/day and 50 concurrent requests,
+plus a fix for the AI control failing to return after status refresh. See
+[scoped implementation and verification receipt](AI-RECONNECT-AND-QUOTA-2026-10-20.md).
+
+Manual Azure change completed and verified by08:10UTC /19:10Melbourne:
+
+- Tenant `reticle.com.au` (`7b7e6e31-a778-4334-aee2-e969fa27fd0e`), subscription
+  `4768a858-f23f-4a39-bb64-eabc9c142627`, resource group
+  `my-little-days-pilot-rg`, existing production App Service
+  `little-days-api-522fpstfbtds2`.
+- Portal location: **Settings → Environment variables → App settings**.
+  Added only `SleepAi__MaxRequestsPerInstancePerDay` with value `1000`;
+  deployment-slot checkbox off. Chose Apply, then Confirm for the expected
+  application restart. After completion, filtered that exact row and revealed
+  only its non-secret value: readback `1000`.
+- Concurrency remains50 and account/hour remains30 from the deployed package
+  defaults; no overrides for either were present. Do not mistake the retained
+  repository daily default200 for production: preserve the override on later
+  deployments. The shared SQL attempt counter uses UTC-day boundaries and does
+  not charge polling against generation limits.
+- Kept AU$50 spending safeguards, model/Fast, existing capture/retention,
+  service identity, credentials, SQL, hosting tier and instance count unchanged.
+  No provider retention/spending dashboard, firewall or credential change.
+- Expected result: runtime daily ceiling1,000 after configuration propagation.
+  Verification: saved quota row1000 and `/health/ready` HTTP200
+  `{"status":"ready"}`. No paid capacity test or signed-in SQL/provider proof
+  is claimed from this health response. Safe screenshot retained locally at
+  `work/ai-quota-1000-20261020.png`.
+
+App-only source fixes preserve offline same-scope Turn off AI, offer Reconnect
+AI, and recheck availability after a successful explicit identity/status refresh.
+No forecast or sending permission is granted from cached presentation. Full
+verify passed1,165 tests with no failures/skips; full-App synthetic AI browser
+checks passed4 cases. Native/device acceptance and a new mobile build remain
+pending; no TestFlight upload, OTA or Apple-review replacement was performed.
+The isolated AI component browser suite passed72 cases, including narrow
+English/light and Chinese/dark reconnect/opt-out controls, busy state and normal
+control restoration. Exported-App navigation/local-record browser checks also
+passed. These were network-blocked synthetic fixtures, not native/provider
+capacity or production family-write tests.
+
+## 24 October2026 — AI reconnection production/App Review release started
+
+Owner requested production release and Apple review of the pending app fixes.
+[Candidate0.2.5(78) receipt](AI-RECONNECT-RELEASE-0.2.5-78-2026-10-24.md)
+records exact frozen scope and later verification checkpoints. Official Apple
+readback23October21:06UTC shows public0.2.4(77), prior submission COMPLETE,
+no active submission and next unused build78. Preserve AFTER_APPROVAL automatic
+release; do not withdraw the already public version.
+
+No Azure/GitHub deployment setting, quota, model/Fast, SQL, firewall, provider
+retention/spending dashboard or infrastructure operation is needed. This is a
+new production-configured mobile binary. Expo production public values were
+freshly verified; use the existing project/team and managed Store signing. Build
+locally only, freeze tree0155f90e639843e1c529cea99e1ee30c5ef8dc90 and inspect
+the actual signed Phone/Watch/Widget and symbols before direct Apple upload.
+
+Apple steps: App Store Connect → My Little Days → iOS Distribution → new0.2.5;
+preserve existing listing/screenshots/private review contacts and automatic
+release, select only the inspected processed78, provide truthful new review notes
+and What's New, then submit one IOS app-version item. Verify WAITING_FOR_REVIEW
+from the parent submission, not merely READY_FOR_REVIEW on its item. Report
+upload, processing, TestFlight access, review submission and public availability
+separately. The known diagnostics/disclosure discrepancy remains explicitly
+identified in review notes; no public privacy update or attestation is authorized
+or performed here. Handoff any new agreement acceptance to the owner.
+
+Physical iPhone currently unavailable; device/native acceptance remains pending.
+Frozen app verify passed1,165tests; archive/browser completion and Apple
+readbacks will be appended after actual completion, not inferred from startup.
+
+Completion: local archive21:18:51UTC, Apple validation21:21:45, direct upload
+21:24:03UTC succeeded. Exact inspected IPA SHA256
+`05c5bbacb6e17d110227fafdbc1a3dfca58014c22c6bd57b41c32c58ac3b68c7`;
+signed Phone/Watch/widget0.2.5(78), production configuration, reconnection/minute
+guards, Hermes bytecode parity and all three dSYM UUIDs passed. Frozen browser
+72component/4full-App/5privacy plus navigation passed after correcting the
+pre-/post-increment export timing; no version assertion was weakened. Swift
+35Watch/10widget model tests passed. Temporary signing material cleaned; managed
+credentials unchanged. Physical-device acceptance remains separate/unverified.
+
+Build78 VALID and IN_BETA_TESTING with existing internal Team(Expo)/Early Birds
+groups confirmed21:27:50UTC. New0.2.5 version
+`11743ac0-5be4-49b8-93d8-443063ce723a`, build
+`23e3abb4-bb8f-401b-a08e-10ec0f092b9f`, submission
+`761b8120-4e43-4cbf-b00b-58a48981755d`. Submitted23October21:29:34.768UTC /
+24October08:29:34Melbourne; fresh21:29:42readback WAITING_FOR_REVIEW.
+AFTER_APPROVAL retained, public0.2.4(77) unchanged. Twelve screenshots/listing/
+private contacts preserved; truthful new notes explicitly identify unchanged
+diagnostic disclosure mismatch. No App Privacy accuracy declaration, public
+privacy change, agreement acceptance, Azure/backend/SQL/provider setting or
+paid Expo build. Apple approval/public0.2.5 availability is not yet confirmed.
+
+Four scoped release/implementation/review-note documents were published through
+the GitHub plugin as `56bd3c0a9812fee2450191e33c5acdfc31c1ca51` on the existing
+trusted branch, with an expected-head lease against1a6092e. Fresh fetch confirms
+exactly those four documentation files changed. No API/source/configuration
+deployment was triggered by this record; the mobile candidate remains the
+separately frozen537-file artifact/tree documented above. Unrelated dirty
+workspace changes and the local checkout/index were preserved.
+
+## 26 October 2026 — Lock Screen widget TestFlight-only release
+
+Owner approved the design preview, then implementation and TestFlight upload.
+Use [the scoped build81 receipt](LOCKSCREEN-WIDGET-TESTFLIGHT-2026-10-26.md).
+No Azure resource, tenant, API, SQL, AI quota/model or public-store review change
+is required. Existing app/widget App Group and provisioning identifiers remain.
+
+Location: local Intel Mac → existing Expo `expo4chao/little-days` production
+environment → Apple team `A9974KXQ4G`, App Store Connect app `6809826484`.
+Fresh production readback must match the documented HTTPS API/Entra client,
+tenant and scope, demo `0`, runtime0.2.5 and OTA disabled. Native build is local
+only, from frozen tree `d1c4161139e056a2bc12b3f58b6937fee762e37e`; staging
+build80 auto-increments to81 without changing checkout app.json. Inspect all
+three signed targets and dSYM UUIDs before direct Apple-tool validation/upload.
+
+Apple verification: TestFlight → iOS →0.2.5(81), require processing VALID, then
+the existing internal Team (Expo) and Early Birds groups with IN_BETA_TESTING.
+Do not create new groups or replace public0.2.5 build78 (READY_FOR_SALE at fresh
+preflight). Record the delivery UUID and verify the exact uploaded IPA digest;
+do not upload again just because initial processing has not appeared.
+
+Device acceptance: open the new app to publish its authorized local snapshot;
+long-press the iPhone Lock Screen → Customize → Lock Screen → Add Widgets →
+My Little Days → rectangular care widget. Verify last-feed hours and
+awake/asleep transition, both appearances and actual background refresh. The
+iPhone was unavailable; simulator synthetic render tests are not device acceptance.
+No new permissions, entitlements or paid service are needed for this family.
+
+Version-train correction during validation: Apple rejected 0.2.5(81) with 90062
+and 90186 because public0.2.5 is now approved and its pre-release train is closed.
+No upload occurred. Preserve that signed artifact and failed validation receipt;
+rebuild as **0.2.6(81)** from final frozen tree
+`00e8186fd0174e4b1fd5b2ac3d66b2501902651d`, runtime0.2.6, OTA still disabled.
+Only app/package version metadata differs from the previous candidate. Fresh
+readback confirms81 remains unused and public0.2.5 build78 remains unchanged.
+Final build/verification/Apple receipts use
+`work/lockscreen-widget-release-20261026-r3/`; all earlier evidence is retained.
+
+Final-candidate checks passed: 1,191 app tests, 14 bridge Swift tests and 35 Watch
+tests; signed Phone/Watch/widget0.2.6(81), all 12 localizations, source/Hermes
+parity, production configuration, OTA off and dSYM UUIDs. Local archive completed
+08:07:56 UTC; exact IPA SHA256
+`dfacdb37f8b6c3966ba09eb638f8bf2629914cf106fc2d491f01237d593c2e5e`.
+Apple validation passed08:11:43; direct upload passed08:15:05 with delivery
+`934181af-7884-4291-81fd-5dbdbf168fb5`. Initial08:16:40readback PROCESSING,
+no errors/warnings; public0.2.5 build78 still READY_FOR_SALE and unchanged.
+Temporary signing material removed; managed credentials unchanged. Physical
+iPhone acceptance remains pending (device unavailable on the final recheck).
+
+Completion confirmed26October08:28:54UTC /19:28:54Melbourne: **0.2.6(81)** build
+`934181af-7884-4291-81fd-5dbdbf168fb5` is VALID and IN_BETA_TESTING with both
+existing internal groups, Team(Expo) and Early Birds. Although both groups
+advertise all-build access, the first processed-build relationship was empty;
+the scoped operator attached those same two groups and verified the result.
+No new tester/group, external beta review or public App Store submission was
+created. Public0.2.5 build78 and backend/configuration remain unchanged.
+The user can update through TestFlight, open the app once, then add the
+rectangular My Little Days widget from Lock Screen customization. Physical
+device behavior remains explicitly unverified; see the scoped receipt.
+
+## 26 October 2026 — Widget fixes: local physical iPhone install
+
+Owner requested installing the actual app onto the connected phone after the
+synthetic preview. Scope is a standalone Release development build, not an
+App Store/TestFlight submission or backend deployment. Upgrade the existing
+`com.littledays.babylog` in place; do not uninstall, reset storage, seed records,
+or test account/family deletion on this device.
+
+Location: this Intel Mac → wired iPhone 11 (`MyPhone`), iOS26.1, Developer Mode
+enabled → existing Apple development team `A9974KXQ4G`. Readback before work is
+0.2.2(58). Reuse the existing Phone/Watch/widget development profiles, each
+including this phone and valid until21September2027; phone/widget retain App
+Group `group.com.littledays.babylog.widgets`. No new portal registration or
+credential is required. Current production Expo environment was reread and
+matches the documented API URL, Entra tenant/client/scope and demo0.
+
+Freeze TestFlight81 tree `00e8186fd0174e4b1fd5b2ac3d66b2501902651d` plus only
+the16 widget/model/localization/test edits, and local-only build number81.1:
+tree `8383d899313d97127d1521e72f191e82f7a03843`, version/runtime0.2.6,
+OTA disabled. This includes the accessory privacy-redaction/text-size fix and
+the medium Home Screen sleep interval. It intentionally does not bundle the
+pending account-retention confirmation copy before its backend activation.
+Account-retention and collaboration server deployment remain separate work.
+
+Evidence and exact helpers: `work/widget-phone-install-20261026/`. The
+`source.json` manifest identifies all541 files and the scoped17-file difference;
+source archive SHA256 is
+`0ba8e59762112bb479fa7cbface44ee93e82117cfcf7167638d80f660665ffd2`.
+`prepare.cjs` uses an alternate index and isolated temporary source, preserving
+the dirty checkout. `build.cjs` verifies live public Expo values, installs the
+locked dependencies, runs app/Swift checks and generates the native project.
+No EAS cloud build is used. CI is unset for the Release bundle; public API/Entra
+values are explicit, dotenv is disabled, and provider secret variables are
+removed from the build environment.
+
+Initial `pod install --deployment` detected an ExpoModulesCore checksum change.
+Comparing generated podspecs proved only the absolute local tarball paths
+changed with the temporary source directory; versions/configuration are equal.
+Normalize only that generated lockfile checksum, then retain `--deployment`.
+`native-retry.cjs` verifies the exact allowed lockfile difference and matching
+Pods manifest before building. Dependency versions were not upgraded.
+
+Verification already passed: `npm run verify`1,192 tests, widget bridge Swift16,
+Watch Swift35; zero failures. All541 frozen source hashes remain unchanged
+after prebuild. Native build, signed-bundle inspection, device install/launch
+and real widget acceptance are separate checkpoints; append actual results
+below rather than treating successful compilation as device acceptance.
+
+Native Release build completed successfully. Signed-bundle inspection at
+09:30:12UTC confirms Phone/Watch/widget0.2.6(81.1), all12 catalogs, development
+profiles including this phone, unchanged App Group, production API/Entra/demo
+configuration, OTA off, and byte-for-byte recompiled Hermes parity. The embedded
+JS SHA256 is
+`535d78148ec257e974aa711a7ab3c05ba45935ffcdfa4ac5fca38a64a5060ffd`.
+All541 frozen source files remain exact; receipts are `inspection.json`,
+`build-result.json`, `build.log`, test logs and `pods-path-verification.json`.
+
+**Installation is blocked, not completed.** Attempts at09:30:22 and09:31:23UTC
+both returned CoreDevice3002 / IXErrorDomain46: an App Store-owned coordinated
+install already exists for this exact bundle and conflicts with the developer
+installation. The readback still shows0.2.2(58). No uninstall, data reset,
+reboot, backend deploy or TestFlight upload was performed. The owner was asked
+to finish or cancel the App Store download/update (not delete the app) and
+keep the phone unlocked. After that, retry `devicectl device install app` with
+the inspected `.app` from `build-result.json`, retain a new receipt, launch it,
+then independently verify the installed version and process. Real widget
+placement/refresh acceptance remains pending. Do not work around the conflict
+by deleting the data-bearing app.
+
+## 26 October 2026 — Widget fixes and larger elapsed text: TestFlight82
+
+The owner requested TestFlight distribution after the Home Screen elapsed-text
+increase. This supersedes the earlier local81.1 device-install artifact for this
+UI request; that artifact does not contain the final typography change.
+
+Location/environment: this Intel Mac, existing Expo project
+`a5210f78-8729-46d4-82a4-7d1d40d30ac6` production environment, Apple team
+`A9974KXQ4G`, ASC app`6809826484`. Fresh live public configuration matches the
+documented API/Entra tenant/client/scope and demo0. Apple readback confirms
+build81 VALID/IN_BETA_TESTING, unused82 and public0.2.5 build78 READY_FOR_SALE.
+No Azure settings, SQL/data, public listing or public release are changed.
+
+Frozen source tree`6a8229132782989c075c7ac4a4495a50c848663b` is TestFlight81 plus
+exactly16 reviewed widget/model/catalog/test files and staged app build metadata.
+Version/runtime0.2.6, staged build81 → signed82 through the existing local-only
+production auto-increment profile, OTA off. Source archive SHA256:
+`3a19052972abb30e3f4042ba949fbea36d70c0edd530309461132c004facb8cd`.
+Account-retention server/copy changes remain excluded and undeployed.
+
+Use the source manifest and guarded helpers in
+`work/widget-fixes-release-20261026/`: verify frozen hashes, app and Swift suites;
+build locally with existing managed Phone/Watch/widget App Store credentials;
+inspect actual three-target signing/configuration/source/Hermes and dSYM parity;
+validate/upload the exact IPA with Apple tooling; wait for VALID and attach only
+the two existing internal groups, Team(Expo) and Early Birds. Expected outcome:
+0.2.6(82) available in those TestFlight groups, public build78 unchanged. Never
+equate upload or layout preview with physical widget acceptance. See
+`docs/WIDGET-FIXES-TESTFLIGHT-2026-10-26.md` for scoped acceptance/evidence.
+
+At this checkpoint only preflight/source freeze is complete; test, archive,
+upload, processing and tester-access results will be recorded after readback.
+
+09:44:28UTC: frozen-source verification passed1,192 app tests,16 widget/bridge
+Swift tests and35 Watch Swift tests, zero failures. Receipt binds the exact tree
+and log hash. The guarded local production archive is now starting; no upload
+or availability is implied by these test results.
+
+Local archive completed09:52:16UTC. Signed IPA SHA256
+`ea11a0e61ecc682011958a315749d115af84524f6fb1359a2dbb10a9f7717f87`:
+`artifacts/MyLittleDays-0.2.6-82.ipa`. Inspection confirmed store-signed
+Phone/Watch/widget0.2.6(82), unchanged existing profiles/team/App Group,
+production configuration and OTA off; source/generated-source/signed-Hermes
+parity, all12 packaged sleep-label translations, requested widget changes and
+all three dSYM UUIDs passed. Build-keychain/profiles and the three operation-owned
+P12 copies were removed, without rotating or deleting managed credentials.
+Apple validation is in progress; no upload/availability claim yet.
+
+09:56:00UTC: Apple validation returned `VERIFY SUCCEEDED with no errors` for the
+inspected82 IPA. Direct Apple upload started using the same hash; wait for its
+receipt and subsequent VALID/IN_BETA_TESTING readback before reporting access.
+
+09:58:46UTC: direct upload succeeded with no errors, delivery
+`20c8de00-bf27-4149-961a-85ab8f3ee58a`, exact inspected IPA hash. Processing and
+the existing internal group relationships are now being verified separately.
+
+Completion confirmed26October2026 **10:08:43UTC /21:08:43Melbourne**:
+delivery COMPLETE with no errors/warnings; **0.2.6(82)** build
+`20c8de00-bf27-4149-961a-85ab8f3ee58a` is VALID and IN_BETA_TESTING. Both existing
+Team(Expo) and Early Birds internal groups were already attached when processing
+completed, so the guarded final access check required no group write. No new
+testers/groups or App Store review/public release were created. Public0.2.5
+build78 remains READY_FOR_SALE and unchanged; backend/account-retention remain
+unchanged. Final receipt: `work/widget-fixes-release-20261026/internal-testflight.json`.
+Update normally through TestFlight and open the app once. Actual physical
+WidgetKit background refresh/lock transitions/VoiceOver remain pending user
+acceptance; native synthetic layout and automated tests are not that acceptance.
+
+## 26 October 2026 — App Review 0.2.6(82); backend activation held
+
+The owner requested App Store review and backend deployment if compatible.
+Location/environment: existing Apple team `A9974KXQ4G`, ASC app `6809826484`,
+existing production Expo configuration. Reused the already processed local
+store-signed build82; no paid/cloud build or new binary upload was needed.
+
+Fresh read-only checks verified build82 VALID/APP_STORE_ELIGIBLE, exact IPA
+SHA256 `ea11a0e61ecc682011958a315749d115af84524f6fb1359a2dbb10a9f7717f87`,
+frozen tree `6a8229132782989c075c7ac4a4495a50c848663b`, three signed targets,
+production public configuration, OTA off, signed-JS/source/feature checks and
+dSYM hashes. Public0.2.5(78) remained READY_FOR_SALE; no active submission or
+pre-existing0.2.6 store draft existed. Existing12 en-AU screenshots were COMPLETE.
+
+Apple operations used `work/widget-review-20261026/operator.cjs`, reusing the
+existing managed submission key in memory without writing credentials/private
+contacts. Exact sequence: `preflight`; `create --apply`; `metadata --apply`;
+`select --apply`; `draft --apply`; `submit --apply`. Create only IOS version
+`0.2.6`; preserve `releaseType=AFTER_APPROVAL`, copyright, existing listing,
+screenshots/order and private reviewer contacts. Set What's New/review notes
+from the reviewed files in that directory, select build
+`20c8de00-bf27-4149-961a-85ab8f3ee58a`, create one submission/item, then set the
+parent submission's `submitted=true`. Expected result is WAITING_FOR_REVIEW on
+the version and parent, not merely READY_FOR_REVIEW on a child item. No privacy
+accuracy attestation, legal acceptance, pricing or purchase-product resubmission
+was performed. The existing diagnostic-retention wording gap remains explicitly
+disclosed in review notes.
+
+**Verified result at10:25:46UTC /21:25:46Melbourne:** version
+`1f75d745-3dc7-4b1a-90bb-b2ae2bf83295` /0.2.6(82) and parent review submission
+`6361f1e3-e0d0-4153-b9ec-a5b55f9a947c` are **WAITING_FOR_REVIEW**. Apple recorded
+submission at`2026-10-26T10:25:37.617Z`. Exactly one item is attached to this
+version/build. Public0.2.5(78) is unchanged. AFTER_APPROVAL remains the existing
+automatic-release policy; review submission is not approval or public release.
+Receipts: `work/widget-review-20261026/`; scoped report:
+`docs/APPLE-REVIEW-0.2.6-82-2026-10-26.md`.
+
+**Backend not deployed:** build82 still confirms that account deletion removes
+shared contributions, while the pending retention worker preserves records and
+tombstones. Matching app confirmation/help and public deletion copy were not
+included in82/published. Hold this coordinated lifecycle change rather than
+treat schema compatibility as sufficient rollout compatibility. The retention
+product choice itself is already confirmed. Do not enable collaboration alone
+with the old cleanup worker, which can erase tombstones/contributions. Build82's
+collaboration remains server-capability gated; widget changes need no new API.
+
+Fresh workflow history still showed API/database deploy#32 (`39144141365`) as
+latest; no new workflow or Azure/SQL change was made. A single `/health/live`
+check at10:22:49UTC returned200/ok; this is not signed-in SQL/runtime-SHA proof.
+Using the .NET run-tests skill and existing10.0.401 SDK, the disposable-local-SQL
+helper `node work/account-retention-widget-20261026/test-sql.cjs` passed32,
+failed0, skipped0; solution build had0 warnings/errors and discovery passed.
+Only its generated SQL container/network were removed; test reports remain.
+This does not replace exact-revision CI or coordinated app/copy verification
+before a later backend deployment. Actual locked WidgetKit acceptance remains
+pending; no data-bearing app was uninstalled.
+
 ## 27 October 2026 — Backend deployment authorized independently of wording
 
 The owner explicitly requested deployment without the deletion-wording update.
@@ -4768,6 +8715,667 @@ real account was deleted for testing. See the scoped report for complete
 artifact/source evidence. This supersedes only the dated deployment hold above;
 the user-requested wording gap remains unchanged.
 
+## 27 October 2026 — Widget hours/minutes and larger Lock Screen text: TestFlight83
+
+The owner requested TestFlight only. Location/environment: this Intel Mac,
+existing Expo project `a5210f78-8729-46d4-82a4-7d1d40d30ac6` production,
+Apple team `A9974KXQ4G`, App Store Connect app `6809826484`. Fresh readback
+confirms production API/Entra IDs/scope/demo0 and public **0.2.6(82)**
+READY_FOR_SALE. No new public review is requested. Build83 is unused;
+use version/runtime0.2.7 rather than attempting the now-closed0.2.6 train.
+
+Frozen tree `c75c5b2811c623a90b8b21b6d28a32849291caf7` is build82 plus
+16 scoped widget/model/catalog/test files and three version-metadata files,
+541 files total. Source SHA256:
+`6842592198fa4e1a1ff176d1c516fbc9cd7042856e1d236c616e24212859199e`.
+The mutable checkout, unrelated pending edits and Git index are not release input.
+
+Execute the guarded helpers in `work/widget-readable-release-20261027/`:
+verify the frozen source/tests; build using local EAS/Xcode production with
+staged82 → signed83, OTA off and existing Phone/Watch/widget App Store profiles;
+inspect signatures, runtime/configuration, source/Hermes and symbols; validate
+and upload that exact IPA using the existing submission key; read back VALID
+and IN_BETA_TESTING in only the existing Team(Expo) and Early Birds groups.
+Expected result is TestFlight0.2.7(83), not App Store submission/public rollout.
+Recheck public0.2.6's build relationship and release policy remain unchanged.
+No Azure/backend/database or public disclosure changes are part of this task.
+
+At this checkpoint source freeze is complete; later gate results are not yet
+confirmed. See `docs/WIDGET-READABILITY-TESTFLIGHT-2026-10-27.md` for evidence
+and the outstanding real-device WidgetKit acceptance boundary.
+
+06:35:16UTC /17:35:16Melbourne: exact frozen-tree verification passed1,193 app
+tests,21 widget/bridge Swift tests and35 Watch Swift tests, zero failures.
+Local production archive is starting with existing managed credentials.
+Signing, upload, processing and tester availability remain separate checkpoints.
+
+06:43:15UTC: local archive completed. IPA SHA256
+`552f7a2c37c02e68e889b9f546e30b84ef8637f03a48220400a2fbb117dc39c0`.
+06:44:02UTC: inspection verifies three App Store-signed0.2.7(83) targets,
+existing profiles/team/App Group, production public configuration, runtime0.2.7,
+OTA off, frozen/generated-source and signed-Hermes parity, larger Lock Screen
+type/hour-minute durations/all12 catalogs, existing AI/collaboration guards and
+matching native dSYM UUIDs. Apple validation is now starting for this exact IPA.
+
+06:46:26UTC: Apple validation passed with no errors for the inspected IPA hash.
+Direct Apple upload is starting. Operation-owned temporary P12 copies and build
+keychain/profiles are removed; existing managed credentials remain unchanged.
+
+06:48:27UTC /17:48:27Melbourne: direct Apple upload succeeded with no errors,
+delivery `18dd5758-30d2-4894-9ee6-33c5d1c723bb`, same inspected IPA hash.
+Processing and existing internal tester access are being checked separately;
+never duplicate-upload while this successful delivery is processing.
+
+**Completion confirmed06:59:35UTC /17:59:35Melbourne:** delivery COMPLETE with
+no errors/warnings; **0.2.7(83)** build`18dd5758-30d2-4894-9ee6-33c5d1c723bb`
+is VALID and IN_BETA_TESTING in both existing internal Team(Expo) and Early Birds
+groups. Group relationships were already attached when processing completed;
+no new group/tester or external beta review is requested. Public0.2.6(82), its
+build relationship and release policy are unchanged. No App Store submission,
+backend deployment, public disclosure or existing managed credential change.
+Update normally via TestFlight and open the app once; actual locked WidgetKit
+layout/VoiceOver/background refresh remain device-acceptance checks.
+Receipts: `work/widget-readable-release-20261027/`; source, IPA and dSYMs are
+retained under `artifacts/MyLittleDays-0.2.7-83*`.
+
+## 27 October 2026 — Lock Screen complete-label fix: TestFlight84
+
+Location/environment: this Intel Mac, existing Expo production project
+`a5210f78-8729-46d4-82a4-7d1d40d30ac6`, Apple team `A9974KXQ4G`,
+App Store Connect app `6809826484`. The owner requested TestFlight only.
+Fresh preflight confirms the five production API/Entra/scope/demo0 values,
+latest beta0.2.7(83), unused84, public0.2.6(82) READY_FOR_SALE and no public
+0.2.7 version. Leave the public build relationship/release policy unchanged.
+
+Freeze build83 plus only `widgets/TodayWidget.swift` and `app.json` staged
+build83 → signed84. Tree `35cf8843d555fbd2ce6479b1f4e1fd55968755fd` has541 files;
+source archive SHA256
+`2665c9ce5d467dd1fb8f793c478e372289cbca0e058f255c6bbd24c3e7b6cf35`.
+Use the guarded helpers in `work/widget-label-fit-release-20261027/` to run
+frozen verification, local EAS24.8.0/Xcode production archive, source/signature/
+Hermes/symbol inspection, direct Apple validation and upload, then read back
+VALID/IN_BETA_TESTING in existing Team (Expo) and Early Birds groups only.
+OTA stays off; existing Phone/Watch/widget profiles and App Group stay unchanged.
+No Azure/backend, App Store submission, disclosure, dependency or unrelated
+checkout changes are included. Source freeze is complete; later gates remain
+pending at this checkpoint. See `docs/WIDGET-LABEL-FIT-TESTFLIGHT-2026-10-27.md`.
+
+07:38:18UTC /18:38:18Melbourne: frozen verification passed1,193 app tests,
+21 widget/bridge Swift tests and35 Watch Swift tests. Local production archive
+is starting; signing, upload, processing and tester availability are distinct
+remaining gates.
+
+07:46:23UTC: local archive completed, IPA SHA256
+`44658829048c6073484738d2f10bdd946a3bcdfec169f6041e38f8172144d2ca`.
+07:47:41UTC: inspection passes for all three App Store-signed0.2.7(84) targets,
+production configuration/runtime0.2.7/OTA off, existing profiles and App Group,
+frozen/generated widget source, complete-label layout, signed-Hermes parity,
+existing AI/collaboration guards and native dSYM UUIDs. Removed only three
+operation-owned temporary P12 copies; managed credentials are unchanged.
+Apple validation is starting for the inspected IPA. Expo Doctor's19/21 result
+has the same legacy splash/12 patch-update diagnostics as83; no new diagnostic
+or suppression. No upload/availability claim at this checkpoint.
+
+07:49:33UTC: Apple archive validation passed with no errors for the inspected
+IPA hash. Direct upload is starting. Verify the delivery result and processing
+before attaching only the two existing internal groups, if not already attached.
+
+07:51:37UTC /18:51:37Melbourne: upload succeeded with no errors, delivery
+`bd757ed1-9aa6-4dba-8412-fa2e3d892451`; uploaded IPA hash matches inspection.
+Processing/internal availability remain separate gates. Do not repeat upload
+while this successful delivery is processing.
+
+**Completion confirmed07:55:36UTC /18:55:36Melbourne:** delivery COMPLETE,
+no errors/warnings; **0.2.7(84)** build`bd757ed1-9aa6-4dba-8412-fa2e3d892451`
+is VALID/IN_BETA_TESTING in both existing internal Team (Expo) and Early Birds
+groups. They were already attached at processing completion. Public0.2.6(82),
+its build relationship and AFTER_APPROVAL policy remain unchanged. No new
+group/tester, external beta review, App Store submission, Azure/backend change
+or existing managed credential change was made. Update via TestFlight and open
+the app once; physical WidgetKit layout, VoiceOver and locked refresh remain
+device-acceptance checks. Receipts: `work/widget-label-fit-release-20261027/`;
+retained source/IPA/dSYMs: `artifacts/MyLittleDays-0.2.7-84*`.
+
+## 27 October 2026 — Shared Lock Screen typography: TestFlight85
+
+Location/environment: this Intel Mac, existing Expo production project
+`a5210f78-8729-46d4-82a4-7d1d40d30ac6`, Apple team `A9974KXQ4G`, App Store
+Connect app `6809826484`. Fresh preflight verifies all five production public
+API/Entra/scope/demo0 fields, latest beta84, unused85, public0.2.6(82)
+READY_FOR_SALE and no public0.2.7 version. The owner requested TestFlight only.
+
+Freeze build84 plus widget source, its focused regression test and app.json
+staged84 → signed85. Tree `ae42f8e1248794d45d98e41f60fc761aef02b961` has541 files;
+source archive SHA256
+`ab01980c84c4c6092c960be20ea0c396b3a91dd2751b6986e923e41d9635c416`.
+Use guarded helpers in `work/widget-unified-type-release-20261027/`: frozen
+verification, local EAS24.8.0/Xcode production archive, artifact/source/signature/
+Hermes/symbol checks, direct Apple validation/upload, then read back VALID and
+IN_BETA_TESTING for only existing Team (Expo) and Early Birds groups. Preserve
+Phone/Watch/widget profiles and App Group, runtime0.2.7 and OTA off. Recheck
+public0.2.6(82) and its release policy unchanged. No backend, infrastructure,
+App Store submission, public disclosure, dependency or unrelated source change.
+At08:29:46UTC source is frozen; remaining gates are not yet confirmed. See
+`docs/WIDGET-UNIFIED-TYPE-TESTFLIGHT-2026-10-27.md` for measured outcomes and
+the outstanding actual-device WidgetKit acceptance boundary.
+
+08:32:55UTC /19:32:55Melbourne: frozen verification passes1,194 app checks,
+21 widget/bridge Swift tests and35 Watch tests, zero failures. Independent
+read-only manifest/script audit found no blocker. Local production archive is
+starting; artifact checks, upload, processing and tester availability remain
+distinct pending gates.
+
+08:40:41UTC: local production archive completed. Build85 IPA SHA256
+`b268f81e0f4dafcbe8edbff9c3d0d4b54b3010ed65ccea0952b15f654aae7dc3`.
+Expo Doctor19/21 diagnostics exactly match84 after path/blank-line normalization;
+no new warning, suppression or unrelated dependency update. Artifact inspection
+is running; no upload or tester-availability claim at this checkpoint.
+
+08:42:36UTC: artifact checks pass for all three App Store-signed0.2.7(85)
+targets, existing profiles/team/App Group, production settings/runtime/OTA off,
+frozen/generated-source parity, shared two-row typography, signed Hermes and
+native dSYM UUIDs. Retained dSYM SHA256
+`647fbeb44dd441ed98ed15f408a560ef486ddd916ff03e75cfd3ecf9199070e6`.
+Only this operation's three temporary P12 copies were removed; temporary
+keychain/profiles cleaned and managed credentials preserved. Direct Apple
+archive validation is starting for the inspected IPA hash.
+
+08:44:18UTC: Apple archive validation succeeded without errors for build85,
+matching the inspected IPA hash. Direct upload is starting; do not equate
+validation with successful delivery, processing or tester availability.
+
+08:46:48UTC /19:46:48Melbourne: direct build85 upload succeeded without errors,
+delivery `bc1a6cef-74c8-4d37-acc0-bd3abebc3dce`, matching inspected IPA SHA256.
+Check processing and existing internal-group availability separately; never
+duplicate-upload while this accepted delivery is processing.
+
+**Completion confirmed08:50:11UTC /19:50:11Melbourne:** delivery COMPLETE,
+no errors/warnings; **0.2.7(85)** build`bc1a6cef-74c8-4d37-acc0-bd3abebc3dce`
+is VALID/IN_BETA_TESTING in both existing internal Team (Expo) and Early Birds
+groups. Relationships were already present after processing; no new group,
+tester or external beta review. Public0.2.6(82), its build relationship and
+AFTER_APPROVAL policy are unchanged. No App Store submission, backend,
+disclosure, managed-credential or GitHub publication change. Update via
+TestFlight and open the app once. Native previews and tests passed; actual
+physical WidgetKit layout/VoiceOver/locked refresh remain device acceptance.
+Receipts: `work/widget-unified-type-release-20261027/`; source, IPA and dSYMs:
+`artifacts/MyLittleDays-0.2.7-85*`.
+
+## 27 October 2026 — Short Chinese Home sleep totals: TestFlight86
+
+Location/environment: this Intel Mac, Expo production project
+`a5210f78-8729-46d4-82a4-7d1d40d30ac6`, Apple team `A9974KXQ4G`, App Store
+Connect app `6809826484`. User requested TestFlight only. Fresh read confirms
+five production public API/Entra/scope/demo0 fields, latest85, unused86 and
+public0.2.6(82) READY_FOR_SALE. No Azure/backend change is needed.
+
+Use `work/widget-short-time-release-20261027/` guarded helpers: freeze85 plus
+Home Chinese short-unit formatter and its test, staged85→signed86; run frozen
+tests, local EAS24.8.0/Xcode production archive, source/signature/configuration/
+Hermes/symbol inspection, direct Apple validation/upload and readback. Expected
+result is0.2.7(86) VALID/IN_BETA_TESTING in only existing Team (Expo) and Early
+Birds groups. Preserve profiles/App Group, runtime0.2.7, OTA off, public0.2.6(82)
+and AFTER_APPROVAL policy. Never duplicate an accepted upload while processing.
+Source tree `773087cc8836e2657f849270e3f311ed12eced64` has541 files and exactly
+three changed paths; archive SHA256
+`182cf3bb7954dd50ddd7abb7ebdc46d296d8c8f203e9ca52e1383fd3f306dafa`.
+At10:16:04UTC source is frozen, later gates remain pending. See
+`docs/WIDGET-SHORT-TIME-TESTFLIGHT-2026-10-27.md` for outcomes and device gaps.
+
+10:32:22UTC /21:32:22Melbourne: frozen1,195 app checks plus21 widget/bridge
+and35 Watch tests passed; local archive and all signature/source/configuration/
+Hermes/symbol checks passed. IPA SHA256
+`8e536208b58803ae660ae86bbef98a672e54c2c9955536b43c894f7270ec05da`;
+dSYM SHA256 `5ee47bb000ac9c91bff6a807c06ba3f6aa9bf8c07f29d390af60d5c4eac290e3`.
+Apple validation then upload succeeded without errors, delivery
+`5dd54360-9655-4a46-8687-1b97eb2f4a85`. Processing/internal availability remain
+pending. Existing managed credentials unchanged; three operation-owned temporary
+P12 copies removed. Independent source and final receipt audits passed.
+
+**Completion confirmed10:35:44UTC /21:35:44Melbourne:** delivery COMPLETE with
+no errors/warnings; **0.2.7(86)** build`5dd54360-9655-4a46-8687-1b97eb2f4a85`
+is VALID/IN_BETA_TESTING in existing Team (Expo) and Early Birds groups.
+Relationships were already attached. Public0.2.6(82), its build and release
+policy remain unchanged. No new tester/group, external review, App Store
+submission, backend deployment or credential change. TestFlight update is
+available; open the app once afterward. Physical WidgetKit/VoiceOver/locked
+refresh remain unverified. Evidence: `work/widget-short-time-release-20261027/`
+and `artifacts/MyLittleDays-0.2.7-86*`.
+
+## 28 October 2026 — Submit0.2.7(86) for App Store review
+
+Owner requested latest code for App Review after confirming the intermittent
+widget placeholder recovered. The reviewed candidate is the existing TestFlight
+0.2.7(86), build`5dd54360-9655-4a46-8687-1b97eb2f4a85`, frozen tree
+`773087cc8836e2657f849270e3f311ed12eced64`, IPA SHA256
+`8e536208b58803ae660ae86bbef98a672e54c2c9955536b43c894f7270ec05da`.
+No application source changed during diagnosis or this submission task.
+
+Location: App Store Connect app6809826484, Apple teamA9974KXQ4G, existing
+production Expo project. Guarded operator and receipts:
+`work/widget-review86-20261028/`. Fresh preflight at21:30:00UTC27October /
+08:30:00Melbourne28October confirms candidate VALID/APP_STORE_ELIGIBLE,
+unused0.2.7 store version, no active submission, public0.2.6(82), complete
+existing12 screenshots/en-AU localization and review contacts. Candidate source,
+IPA, symbols, feature inspection and1,195-check receipt match.
+
+Authorized steps: create IOS0.2.7 with existing AFTER_APPROVAL release policy;
+retain current description/keywords/URLs/screenshots/contact details, update
+What's New and review notes, select86, create its review item and submit. Verify
+the final version/build relationship and WAITING_FOR_REVIEW or IN_REVIEW state.
+Review notes carry forward the unresolved diagnostic-retention wording
+discrepancy and describe the user-reported placeholder/recovery without claiming
+a fix. No Azure/backend, public privacy declaration, commerce or GitHub change.
+At this checkpoint preflight passed; submission outcome remains pending.
+
+**Submitted21:32:18UTC27October /08:32:18Melbourne28October.** Fresh readback
+at21:32:31UTC confirms **0.2.7(86) WAITING_FOR_REVIEW**, store version
+`22946efe-5d15-4542-9c83-80f3330e6ec8`, build
+`5dd54360-9655-4a46-8687-1b97eb2f4a85`, review submission
+`76054d86-6f53-4e56-ba9e-2b96ee4b3cb3` WAITING_FOR_REVIEW. Its sole item
+references this version. Existing AFTER_APPROVAL release policy is retained.
+All12 previous screenshots, en-AU listing fields and private review contacts
+were retained and checked; What's New/review notes were saved and read back.
+Current public0.2.6(82) remains unchanged while review is pending.
+No new build, source change, backend deployment or privacy/commerce change was
+made. Stage/result receipts are in `work/widget-review86-20261028/`, including
+the submitted response and final submit readback. Apple approval/publication
+have not occurred at this checkpoint.
+
+## 29 October 2026 — Smaller Home widget labels: TestFlight87
+
+Location/environment: local Intel Mac; Expo production project
+`a5210f78-8729-46d4-82a4-7d1d40d30ac6`, Apple teamA9974KXQ4G, ASC app6809826484.
+Owner requested TestFlight for the medium Home footer's caption font change.
+Fresh Apple read shows0.2.7(86) is now READY_FOR_SALE; use0.2.8(87) for this
+new native upload. Five expected production public fields match, demo0/OTAoff.
+
+Guarded helpers: `work/home-widget-smaller-release-20261029/`. Exact frozen tree
+`2d2df195b8bb4684f9339b1fe3fd9c7cf6b94596`,541 files, four changed paths: widget
+and three version/configuration files. Source archive SHA256
+`89cb991ed4d00251964540114de1be2120d4e588b602dc047271cb8036304ac5`.
+Run frozen verification, local production build, native source/signature/config/
+Hermes/symbol inspection, direct Apple validation/upload and processing readback.
+Expected result:0.2.8(87) VALID/IN_BETA_TESTING in existing Team (Expo) and Early
+Birds groups. Preserve public0.2.7(86), its build/release policy, profiles and
+App Group. No App Store review, Azure/backend, disclosure, credentials, GitHub
+publication or unrelated checkout change is requested. No cloud build is used.
+At20:06:52UTC28October source is frozen; later gates remain pending. Evidence
+and actual-device limitations: `docs/WIDGET-SMALLER-TEXT-TESTFLIGHT-2026-10-29.md`.
+
+20:21:28UTC28October /07:21:28Melbourne29October: frozen verification passed
+1,195 checks; local archive hook passed21 widget/bridge and35 Watch tests.
+Final IPA source/signature/configuration/Hermes/feature/symbol checks pass.
+IPA SHA256 `1567bbe732ba8ceed16ac352621e743912a16bfdcdc8a178245590697cb0b646`;
+dSYM SHA256 `5fdd2c4d6295ce2e0048a35f33d1b4a2e59f81ae88cdd04a03e6e829ab9beefc`.
+Apple validation and direct upload succeeded without errors, delivery
+`cfea1973-24cb-4043-abb3-a8c069d5ef1d`. Three operation-owned P12 copies were
+removed; managed credentials preserved. Processing/internal availability remain
+pending and must be checked separately; do not duplicate-upload.
+
+**Completed20:32:58UTC28October /07:32:58Melbourne29October:** delivery COMPLETE,
+no errors/warnings; **0.2.8(87)** build`cfea1973-24cb-4043-abb3-a8c069d5ef1d`
+is VALID/IN_BETA_TESTING in both existing internal Team (Expo) and Early Birds
+groups, already attached when processing completed. Public0.2.7(86), its build
+relationship and AFTER_APPROVAL policy are unchanged. No new tester/group,
+external review, App Store submission, backend deployment or credential change.
+Update through TestFlight and open the app once. Grey-placeholder resolution
+and real-device WidgetKit acceptance remain unverified. Final receipts:
+`work/home-widget-smaller-release-20261029/`; artifacts:
+`artifacts/MyLittleDays-0.2.8-87*`.
+
+## 29 October 2026 — App Review for0.2.8(87)
+
+Owner explicitly requested App Review for the distributed smaller-font build.
+Candidate:0.2.8(87), build`cfea1973-24cb-4043-abb3-a8c069d5ef1d`, tree
+`2d2df195b8bb4684f9339b1fe3fd9c7cf6b94596`, IPA SHA256
+`1567bbe732ba8ceed16ac352621e743912a16bfdcdc8a178245590697cb0b646`.
+Fresh preflight at21:00:59UTC28October /08:00:59Melbourne29October verifies
+VALID/APP_STORE_ELIGIBLE, unused0.2.8 store draft, no active submission,
+public0.2.7(86),12 complete screenshots/en-AU localization and review contacts.
+Prior source/IPA/symbol/feature/test receipts match; no new application change.
+
+Location: ASC app6809826484, teamA9974KXQ4G, existing Expo production project.
+Guarded operator and receipts: `work/widget-review87-20261029/`. Create IOS0.2.8,
+preserve existing AFTER_APPROVAL policy and inherited listing/screenshots/contact
+fields, update What's New/review notes for the smaller Home footer, select87,
+create its review item and submit. Confirm the exact build relationship and
+WAITING_FOR_REVIEW or IN_REVIEW. Notes preserve the previously disclosed
+retention-wording discrepancy and accurately state that the smaller font does
+not establish a grey-placeholder fix. No backend/privacy/commerce/GitHub change
+or new build is included. At this checkpoint preflight passed; submission is
+running and its final outcome remains pending.
+
+**Submitted21:02:55UTC28October /08:02:55Melbourne29October.** Readback at
+21:03:10UTC confirms **0.2.8(87) WAITING_FOR_REVIEW**, store version
+`504d94b6-4568-4e3a-afe0-fb918870cdab`, build
+`cfea1973-24cb-4043-abb3-a8c069d5ef1d`, review submission
+`acc95156-ff5a-49ce-97c8-faefb86a7946` WAITING_FOR_REVIEW. The sole item
+references this version. AFTER_APPROVAL policy is preserved. All12 screenshots,
+inherited listing fields and private review contacts were retained and verified;
+What's New/review notes were saved and read back. Public0.2.7(86) is unchanged
+while review is pending. No new source/build/backend/privacy/commerce/GitHub
+change. Receipts, submitted response and final readback:
+`work/widget-review87-20261029/`. Approval/publication remain Apple's next steps.
+
+## 29 October 2026 — Home elapsed icons and visible widget content: TestFlight88
+
+Location/environment: local Intel Mac; Expo production project
+`a5210f78-8729-46d4-82a4-7d1d40d30ac6`, teamA9974KXQ4G, ASC app6809826484.
+Owner requested TestFlight after the Home elapsed-icon and no-privacy-marker
+changes. Fresh read confirms public0.2.7(86), existing0.2.8(87) WAITING_FOR_REVIEW,
+latest87 and unused88; all five production public API/Entra/scope/demo0 fields
+match. Preserve those store build relationships and AFTER_APPROVAL policies.
+
+Guarded helpers: `work/widget-icons-release-20261029/`. Base87 plus exactly
+app.json staged build87→88, widget source and its updated tests is frozen as
+tree`9a72e0dcd2041bdcf211a4a2320454ee5ba63f20`,541 files. Source archive SHA256
+`8a279f7f788d7161e9b7abb84bc1290c524c7c87dca416ec330b015db90c8358`.
+Use frozen npm verification, local EAS24.8.0 production archive with existing
+managed profiles, signed-artifact/source/configuration/Hermes/symbol checks,
+direct Apple validation/upload and delivery/build readback. Expected result:
+0.2.8(88) VALID/IN_BETA_TESTING in existing Team (Expo) and Early Birds internal
+groups. Do not add external testers/groups, replace87's review, deploy backend,
+change disclosure/commerce settings or publish unrelated dirty source. Preserve
+externally managed memberships already present. No paid cloud build is used.
+
+At23:14:44UTC source is frozen and verification is running; archive/upload/
+processing/availability remain pending. Native preview and real-WidgetKit gaps
+are recorded in [build88 evidence](WIDGET-ICONS-TESTFLIGHT-2026-10-29.md).
+
+23:16:35UTC: frozen verification passes1,195 checks, exit0; all541 manifest blobs
+and archive match, and all10 release helper scripts parse. Verification-log
+SHA256 `b57ef419d9a4074de8402072162e09378632edbab2118281a61a348ee1549f92`.
+The guarded local production archive is starting. Upload and internal
+availability are still pending; no store-review replacement has been performed.
+
+23:24:51UTC: local archive completed and signed-artifact/source/generated-source/
+configuration/Hermes/feature/symbol checks passed. Build hook:21 widget/bridge
+and35 Watch tests passed. Normalized Doctor19/21 diagnostics exactly match87.
+IPA SHA256 `26f9456f7ab3992e1f300f690828a2b8b0cbe20ebeb3dfaf48225870618d341e`;
+dSYM SHA256 `5a25fe8f8416fb772f124e0eb325e8a31593d57f50c879161593f0ca10fa0b8c`.
+Existing profiles and App Group are unchanged. Three operation-owned temporary
+P12 files were removed after inspection; EAS removed its temporary keychain/
+profiles, without modifying managed credentials. Direct Apple validation is
+starting. Upload/processing/tester availability remain pending.
+
+23:26:42UTC28October /10:26:42Melbourne29October: direct Apple archive
+validation passed without errors for the inspected88 IPA. Upload is starting;
+delivery/processing/internal availability remain pending. The accepted
+validation is not yet a successful upload or TestFlight acceptance.
+
+23:28:27UTC28October /10:28:27Melbourne29October: direct upload succeeded
+without errors, delivery`fc246ded-6f2d-4aef-b14c-0faa31587027`, same inspected
+IPA hash. Processing/internal tester availability remain pending. Inspect this
+delivery/build rather than sending a duplicate. No App Store review or public
+build relationship was changed by the upload.
+
+**Completed23:32:06UTC28October /10:32:06Melbourne29October:** delivery COMPLETE
+without errors/warnings, **0.2.8(88)** build
+`fc246ded-6f2d-4aef-b14c-0faa31587027` VALID/IN_BETA_TESTING in existing internal
+Team (Expo) and Early Birds groups. They were already assigned; no membership
+write, new tester/group or external beta submission was needed. External88 is
+READY_FOR_BETA_SUBMISSION; externally managed87 membership is untouched.
+Public0.2.7(86) remains READY_FOR_SALE and existing0.2.8(87) remains
+WAITING_FOR_REVIEW, build relationships/AFTER_APPROVAL policies unchanged.
+No backend deploy, review replacement, permanent credential change or GitHub
+publication occurred. Actual WidgetKit acceptance/grey-state recurrence remain
+unverified. Update normally through TestFlight, then open the app once.
+Final receipts: `work/widget-icons-release-20261029/`; exact artifacts:
+`artifacts/MyLittleDays-0.2.8-88*`. See the linked build88 evidence above.
+
+## 29 October 2026 — App Review request after0.2.8 approval: candidate0.2.9(89)
+
+Owner requested App Review for the latest88 code. Fresh read23:40:58UTC confirms
+Apple has already published0.2.8(87), version
+`504d94b6-4568-4e3a-afe0-fb918870cdab`, build
+`cfea1973-24cb-4043-abb3-a8c069d5ef1d`, READY_FOR_SALE/AFTER_APPROVAL, with no
+active App Review submission. Do not attempt to replace a published version or
+reuse its closed marketing train. The owner was told a new0.2.9 native build is
+required; this is the same reviewed88 functional code, not a new feature change.
+
+Location/environment: local Intel Mac, existing Expo production project
+`a5210f78-8729-46d4-82a4-7d1d40d30ac6`, Apple teamA9974KXQ4G/ASC app6809826484.
+Fresh preflight confirms next build89, no0.2.9 store draft, and all five expected
+production fields. Freeze88 plus only the three version/configuration JSON
+changes as tree`53591bcf02df8d15fe273586d0853c224fb20a33`,541 files. Source
+archive SHA256`3ce02adc3414d9f271e53287255453d84b4913e833862e6fd59d52569b6fcf04`.
+Version/runtime0.2.9, staged88→signed89, store distribution/OTAoff. Build helpers:
+`work/widget-store029-release-20261029/`.
+
+Run frozen verification, local production archive, signed-artifact/source/
+configuration/Hermes/symbol checks, direct Apple validation/upload and eligibility
+readback. Then create0.2.9, preserve the public listing's screenshots/contact/
+commercial/disclosure fields, update What's New/review notes, select89 and submit
+its sole item with the existing AFTER_APPROVAL policy. No backend deploy, paid
+cloud build, GitHub publication, permanent credential or public-version rewrite
+is in scope. Preserve the existing truthful review-note disclosure of the
+diagnostics/retention-wording discrepancy and native acceptance limitations.
+
+At23:41:49UTC source is frozen; verification/build/upload/processing/submission
+are pending. See [0.2.9(89) review evidence](APPLE-REVIEW-0.2.9-89-2026-10-29.md).
+
+23:43:43UTC: frozen0.2.9 verification passes1,195 checks, exit0. Verification-log
+SHA256`439b09135bb6cf84f47e21e659176c357e133cf4ae8efddcc6504708a8e54820`.
+All541 manifest blobs/archive match and10 helper scripts parse. Local production
+archive is starting. Review notes/What's New are prepared in
+`work/widget-review89-20261029/`, retaining truthful disclosure of the existing
+diagnostics wording discrepancy and the native acceptance gap. No App Store
+version/review write has occurred yet.
+
+23:51:51UTC: local archive and all signed-artifact/source/generated-source/
+configuration/Hermes/feature/symbol checks pass. All three targets are0.2.9(89),
+production/demo0/OTAoff with the existing profiles/App Group. Build hook passed
+21 widget/bridge and35 Watch tests; Doctor19/21 normalized diagnostics match88.
+IPA SHA256`fae68c84f6635a9e3f8ca4d89b954eec7f767fa4554d32d22da743ab4d58db71`;
+dSYM SHA256`458f0bce07bc40dd0abc658801372ac49a5e9ddce739fab742bc57c4b06a5e55`.
+Three release-owned temporary P12 files were removed after inspection; permanent
+managed credentials are unchanged. Direct Apple validation is starting. Review
+operator is prepared at `work/widget-review89-20261029/operator.cjs`, but no store
+version/review write has occurred. Upload/processing/submission remain pending.
+
+23:53:43UTC28October /10:53:43Melbourne29October: Apple archive validation
+passed without errors for the inspected89 IPA. Direct upload is starting.
+Processing/eligibility and App Review submission remain pending; public0.2.8(87)
+is untouched.
+
+23:55:41UTC28October /10:55:41Melbourne29October: direct89 upload succeeded
+without errors, delivery`dad85812-0b49-4aaf-98e0-673f9168b307`, matching the
+inspected IPA SHA256. Apple processing/eligibility and App Review submission
+remain pending. Inspect this delivery rather than repeating the accepted upload.
+
+23:58:44UTC28October /10:58:44Melbourne29October: build89 is now
+VALID/IN_BETA_TESTING with both existing internal groups already assigned.
+Build ID`dad85812-0b49-4aaf-98e0-673f9168b307`, version0.2.9. Delivery endpoint
+still shows PROCESSING without errors/warnings; the eligible-build gate and all
+source/IPA/listing checks must pass before store writes. New candidate is pinned
+in `work/widget-review89-20261029/candidate.json`. Exact guarded operator
+commands/fields/expected states are in the linked0.2.9 review evidence. Next:
+preflight, create0.2.9, preserve listing/assets/contacts, update only What's New/
+review notes, select89, create its sole review item, submit and read back state.
+Public0.2.8(87) remains unchanged. No App Review mutation has occurred yet.
+
+23:59:14UTC28October: review preflight passed all eligible-build/source/IPA/
+verification/listing/contact checks. The two internal groups were already
+assigned; no group membership change occurred.23:59:50UTC created store version
+`b55cdf56-8504-4845-86c2-3183e44911b7`, IOS0.2.9, PREPARE_FOR_SUBMISSION,
+AFTER_APPROVAL. Existing public0.2.8(87) is unchanged. Metadata, build selection
+and actual review submission remain pending.
+
+00:00UTC29October /11:00Melbourne: saved/read back updated What's New/review
+notes, preserving existing contacts.00:01:23UTC linked exact89 build
+`dad85812-0b49-4aaf-98e0-673f9168b307` to0.2.9. Listing and12 screenshots are
+unchanged versus public0.2.8. Still PREPARE_FOR_SUBMISSION; creation of the sole
+review item and final submitted=true transition remain pending.
+
+**Completed29October2026,11:03:12Melbourne /00:03:12UTC:** Apple accepted
+0.2.9(89) for App Review at11:02:48.803Melbourne /00:02:48.803UTC; independent
+read confirms WAITING_FOR_REVIEW, exact89 build and AFTER_APPROVAL policy.
+Store version`b55cdf56-8504-4845-86c2-3183e44911b7`; submission
+`7be59a26-b145-4be8-9a1b-9124f1b09b14`, containing only this version's item.
+Build/delivery`dad85812-0b49-4aaf-98e0-673f9168b307` is COMPLETE without errors/
+warnings and VALID/IN_BETA_TESTING in existing Team (Expo)/Early Birds groups.
+Public0.2.8(87) remains READY_FOR_SALE with its original build/policy. No backend
+deployment, paid cloud build, GitHub publication, external beta submission,
+permanent credential, commerce or disclosure change occurred. Review receipts:
+`work/widget-review89-20261029/`; signed source/upload/processing receipts:
+`work/widget-store029-release-20261029/`. Application1195/native21+35 tests and
+archive inspection passed; real WidgetKit grey-state/locked-background/device
+acceptance remains unverified. Review approval/public0.2.9 release are pending;
+do not describe WAITING_FOR_REVIEW as approved or published.
+
+## 29 October 2026 — Today pull-to-refresh, TestFlight90
+
+Owner requested TestFlight after implementation. Fresh00:09UTC /11:09Melbourne
+Apple read confirms next90, public0.2.8(87) READY_FOR_SALE and0.2.9(89)
+WAITING_FOR_REVIEW with its original build. TestFlight-only: do not replace or
+cancel89review, change public/store metadata, deploy backend or publish GitHub.
+
+Location/environment: existing Intel Mac, Expo production project
+`a5210f78-8729-46d4-82a4-7d1d40d30ac6`, Apple teamA9974KXQ4G,
+ASC app6809826484, bundlecom.littledays.babylog. Five public production values
+were freshly verified; preserve store distribution, OTAoff, demo0 and existing
+profiles/App Group. No paid cloud build or new secret setup is required.
+
+Freeze89tree`53591bcf02df8d15fe273586d0853c224fb20a33` plus only App.tsx,
+tests/app-navigation.mjs and staged89→signed90 app.json. Candidate tree
+`34c11bec6574ceb9aae96e634b2c97ec224e7b8f`,541 files; archive SHA256
+`a13840ba6d3ef6df96ba99947943a071225295a2cfc605596b2efaee45f5939d`.
+Marketing/runtime0.2.9 remains open at preflight. Dirty checkout extras are not
+included.10 helper syntax checks and pinned manifest/archive checks pass.
+
+Procedure/expected fields/verification: [TestFlight90 evidence](TODAY-REFRESH-TESTFLIGHT-2026-10-29.md).
+Run frozen npm ci/verify requiring1,199passes, local production archive and all
+three target/source/configuration/Hermes/features/symbol checks; direct Apple
+validation/upload once; inspect delivery/VALID/internal90 and preserve existing
+public87/review89 build relationships. Only existing internal group attachments
+may be restored if missing; external groups remain unchanged. At00:12UTC
+frozen verification is running; archive/upload/processing/availability remain
+pending. No real phone/App data was replaced or cleared. Native refresh gesture,
+VoiceOver/offline/foreground and update-preserves-data acceptance remain separate.
+
+00:13:04UTC /11:13:04Melbourne: frozen90 verification passes1,199/1,199, exit0,
+including all four new refresh cases. Log SHA256
+`15e284e769b85850e2ac51235c76191fc7dfe59b2413e21d4f8fe6fbd0d2824d`.
+The local production archive is starting. Signed artifacts, direct Apple upload,
+processing and internal tester availability remain pending.
+
+00:20:22UTC /11:20:22Melbourne: local90 archive/export succeeded, IPA SHA256
+`b83035fac024db28dd29c8f672d5b62a213463928d455a4ef5019f9db9a20073`.
+Actual native hook:35 Watch and21 widget/bridge tests pass. Doctor19/21
+diagnostics match89 after path/blank-line normalization (no category/package
+warning suppressed). Inspect all signed targets/source/generated source/
+configuration/Hermes refresh wiring/symbols before cleanup and direct Apple
+validation/upload. Processing/internal availability remain pending.
+
+00:21:31UTC /11:21:31Melbourne: all90 signed source/generated-source/target/
+production-config/Hermes/features/symbol checks pass. Existing profiles/App
+Group,12 catalogs and version/runtime0.2.9 are preserved. Actual refresh guard,
+awaited family.refresh, finally cleanup and Today/native control wiring are in
+the matching signed HBC; inspector accounts for Metro's iOS constant folding,
+without changing product source or dropping the native-only gate. dSYM SHA256
+`a6175df44602baa901c0e64e31d7ec85e836031e3e3d49e0166c6107032b210d`.
+Clean up only this operation's validated temporary P12 files, recheck the live
+0.2.9 train, then validate/upload directly. Processing/availability are pending.
+
+00:21:44UTC: exactly three operation-owned temporary P12 copies were removed;
+EAS removed its temporary keychain/profiles. Managed credentials are unchanged.
+Independent final artifact audit passed.00:23:29UTC /11:23:29Melbourne: Apple
+validation succeeded without errors for the accepted90 IPA hash. Recheck live
+train, upload once, then inspect delivery/processing/available internal90;
+neither validation nor upload alone proves TestFlight tester availability.
+
+00:23:45UTC:0.2.9 still open/WAITING_FOR_REVIEW, original89relationship unchanged.
+00:25:41.692UTC /11:25:41.692Melbourne: single direct90 upload succeeded,
+exit0/final UPLOAD SUCCEEDED, delivery`b9649873-89b2-499b-9bfc-f3e1f3591fa9`.
+Exact inspected IPA hash/17,399,949bytes. One transient Apple SPI-analysis HTTP500
+was logged at00:25:08, followed by success within the same uploader operation;
+inspect the accepted delivery, never duplicate the upload to address that line.
+Processing and confirmed internal TestFlight availability remain pending.
+
+**Completed29October2026,11:31:42Melbourne /00:31:42UTC:** exact0.2.9(90)
+delivery/build`b9649873-89b2-499b-9bfc-f3e1f3591fa9` COMPLETE without errors/
+warnings/info and VALID/IN_BETA_TESTING in existing Team (Expo)/Early Birds.
+They were already assigned; no new tester/group or external beta submission.
+External90 READY_FOR_BETA_SUBMISSION; human-managed external memberships remain
+untouched. Public0.2.8(87) READY_FOR_SALE and review0.2.9(89) WAITING_FOR_REVIEW
+retain their build relationships/release policies. No backend deploy, review
+replacement, GitHub publication, permanent credential or store metadata change.
+Frozen1,199/application plus actual35 Watch/21 widget-bridge tests and signed
+source/configuration/Hermes/symbol/Apple validation passed. Real iPhone gesture,
+failure/foreground/VoiceOver and update-preserves-data acceptance remain pending.
+Use a normal TestFlight update, never uninstall the data-bearing app. Receipts:
+`work/today-refresh-release-20261029/`; exact artifact/source hashes and manual
+steps are in the linked TestFlight90 evidence. Temporary signing copies alone
+were cleaned; managed credentials and user records are preserved.
+
+## 29October2026 — Owner-authorized App Review89 withdrawal and90 resubmission
+
+User explicitly requested “revoke current and submit latest”. Fresh03:10UTC /
+14:10Melbourne confirms0.2.9(89) WAITING_FOR_REVIEW, sole submission
+`7be59a26-b145-4be8-9a1b-9124f1b09b14`, version
+`b55cdf56-8504-4845-86c2-3183e44911b7`. Latest90
+`b9649873-89b2-499b-9bfc-f3e1f3591fa9` remains VALID/IN_BETA_TESTING.
+Production project/app/team/bundle and immutable90 hashes/1,199checks/native
+test evidence are unchanged from the preceding TestFlight90 section.
+
+Exact local operator and API fields/verification:
+[App Review90 replacement evidence](APPLE-REVIEW-0.2.9-90-2026-10-29.md).
+Use `work/today-refresh-review90-20261029/operator.cjs`: preflight; cancel
+only the verified89 reviewSubmission with canceled=true; wait for COMPLETE+
+REMOVED and an editable version; patch only What's New/notes; replace the
+existing0.2.9 build relationship89→90; create its sole owned new review item;
+submit with submitted=true; fresh readback. Preserve published0.2.8(87),12
+screenshots/en-AU listing/private contacts, AFTER_APPROVAL policy and known
+truthful diagnostics/native acceptance notes. Do not delete review history,
+touch another submission, re-upload/build, deploy backend or change commerce/
+privacy/credentials/TestFlight groups/GitHub. Queue position restarts on resubmit.
+At03:15UTC preflight only; no Apple mutation yet. The top-build limit=1 read
+now intentionally accepts its next-page link; full-list pagination checks remain.
+
+03:16:13UTC /14:16:13Melbourne: preflight passed, latest90 eligible,12 complete
+screenshots and immutable source/IPA/dSYM/tests/configuration verified. At03:18:14UTC /
+14:18:14Melbourne the exact89 cancellation is accepted: version DEVELOPER_REJECTED,
+submission CANCELING, item still READY_FOR_REVIEW,89 selected. Public87 and unrelated
+listing/review fields are unchanged. Wait for COMPLETE + REMOVED before replacing;
+do not repeat the recorded cancellation. New90 review submission remains pending.
+
+03:18:33UTC /14:18:33Melbourne: old89 review COMPLETE, sole item REMOVED, no
+active submission. Only en-AU What's New/review notes were updated and read back;
+screenshots, private contacts and public87 are preserved. At03:19:52UTC /
+14:19:52Melbourne, exact90 is selected on existing0.2.9, PREPARE_FOR_SUBMISSION,
+AFTER_APPROVAL unchanged. New review creation/submission is still pending.
+
+03:20:33UTC: new owned IOS review draft `3af4adb0-479d-41a8-a015-39fe017d61bf`
+created, but its item POST returned Apple500 UNEXPECTED_ERROR. Fresh03:20:49UTC
+readback confirms this owned READY_FOR_REVIEW draft has zero items, exact90
+remains selected/PREPARE_FOR_SUBMISSION, old89 COMPLETE/REMOVED. Reuse only the
+owned draft for a bounded guarded item retry after rechecking; do not create a
+duplicate draft or delete history. Not yet submitted to review.
+
+03:21:49UTC /14:21:49Melbourne: guarded retry succeeded in the same owned
+`3af4adb0-479d-41a8-a015-39fe017d61bf` draft. Sole item
+`M2FmNGFkYjAtNDc5ZC00MWE4LWEwMTUtMzlmZTAxN2Q2MWJmfDZ8ODk0MTEzNTA0`
+targets existing0.2.9; item/version READY_FOR_REVIEW with90 selected. Old89
+COMPLETE/REMOVED; public87, unrelated metadata/screenshots/contact fields and
+AFTER_APPROVAL preserved. Final submission/readback remains pending.
+
+**Completed29October2026,14:22:59Melbourne /03:22:59UTC:** Apple accepted
+the replacement0.2.9(90) review submission at03:22:36.892UTC. Fresh03:22:59.385UTC
+readback confirms selected90 `b9649873-89b2-499b-9bfc-f3e1f3591fa9`, existing
+version and sole new submission `3af4adb0-479d-41a8-a015-39fe017d61bf` both
+WAITING_FOR_REVIEW, with sole item
+`M2FmNGFkYjAtNDc5ZC00MWE4LWEwMTUtMzlmZTAxN2Q2MWJmfDZ8ODk0MTEzNTA0`.
+Old89 submission COMPLETE/item REMOVED. Public0.2.8(87) remains READY_FOR_SALE
+with its original build; AFTER_APPROVAL remains automatic release on approval.
+The item POST500 recovered using the same owned draft after empty-item readback,
+without duplicate drafts, repeated cancellation, history deletion or re-upload.
+Screenshots/private contacts/unrelated listing and existing truthful notes are
+preserved. No backend/GitHub/commerce/privacy/credential/TestFlight-group mutation.
+Evidence: linked Review90 document and `work/today-refresh-review90-20261029/`.
+Approval, public90 availability and physical Today/WidgetKit acceptance are not
+claimed by this submission receipt.
+
 ## 29October2026 — Sleep/feed-only Today refresh
 
 Owner requested “只更新睡眠，喂奶数据，fix and push to test mflight”.
@@ -4790,20 +9398,72 @@ Recheck actual environment protections; don't equate their names with approval.
 Wait bounded startup propagation with one health check in flight, then verify
 revision/authorization/SQL readiness separately. No retention/spending dashboard.
 
-Local focused checks:8domain,227controller/navigation,1,222frozen-mobile checks
-pass; final disposableSQL10/10 includes9scoped cases and1existing full-quota
-regression. Static source/assertion review fixed omitted-delete scope metadata
-and a hidden extra-body read in the shared budget helper; only new scoped reads
-skip full-response accounting AFTER the unchanged scalar safety check. Existing
-full/write default behavior and scoped response limits remain. Final review:
-no remaining confirmed blocker. Owned disposable SQL containers/network removed.
-Both actual GitHub deployment environments allow only the trusted branch, with
-reviewer/wait gates off and administrator bypass on; settings unchanged.
-Local TestFlight candidate91 must preserve
+Local focused checks:8domain +8disposableSQL pass; controller/navigation/full
+frozen verification pending. Local TestFlight candidate91 must preserve
 review0.2.9(90) and public0.2.8(87); inspect source/artifact/signatures/config/
 Hermes/native tests, upload once and confirm internal tester availability.
 No paid cloud build/OTA/App Review replacement. Publication/deployment/build/
 upload/processing/native-device acceptance remain pending at this checkpoint.
+
+04:24:40UTC /15:24:40Melbourne: frozen91 source
+`753ed9fba8cebb67f658a74b38681b40902ad1aa`,543files/ten named mobile overlays+
+staged app.json passes1,222checks,0fail/skips. Source archive
+SHA256`1879fdce147336ca0cdb039fa323d3ffe49003effbdf3c12728576e891a7efbf`;
+verification log`580b11a7a8aed7bb6780babc2725212fed9d247ad8e300380b316b207afc8683`.
+Local production archive starting; backend publication/deployment, signedIPA
+inspection/upload/processing/availability and physical acceptance still pending.
+Actual family-pilot/family-database protections freshly read: selected trusted
+branch only, required reviewers/wait timers off, administrator bypass on. No
+protection or environment variables were changed or described as approval gates.
+
+Backend candidate frozen tree`014b848f156ba2b90e85749458cbafc147833ba2`, parent
+`219fd5c4a480ab76f3cc5d9095564b5c84c77c32`, seven named endpoint/test/doc paths;
+immutable migration subtree unchanged. GitHub plugin published commit
+`381024104a0735a8ba3bcbd09d71d077474f8130` with expected-head lease and fresh
+ref readback; no CLI push/unrelated dirty-server upload. Backend source archive
+SHA256`4cd2654d435abb1bd6c74ef30a800c2500f8c49651438145060c79cdfabd3daa`.
+Final local SQL acceptance10/10 includes9scoped tests and existing full-quota
+regression,0fail/skips. Both hidden extra-body loading and omitted-delete queue
+scope were regression-tested and fixed without weakening existing checks.
+
+04:28:13UTC /15:28:13Melbourne: manually dispatched
+[Deploy family API and database#34](https://github.com/github4me/my-little-days/actions/runs/40817919318)
+on exact3810241, database_bootstrapped=true/adopt_ef=false. API readback confirms
+in_progress on that SHA. Keep branch pinned until gates finish. Schema catalog/
+zero-pending/no-op, production deployment/readiness and TestFlight91 availability
+are still pending; current public/review builds and all app settings untouched.
+
+04:38:30UTC /15:38:30Melbourne: deployment34 SUCCESS, all five jobs. API artifact
+12872939480 digest`a873d45d3d1825e87d89f6428ff66f71139a67d95839c074f3b1ca3078da0b1e`
+independently checked; assembly informational version matches full3810241 and
+packaged appsettings is byte-identical to priorb965493. Catalog checks explicitly
+reported0pending, no-op completed and workflow-owned SQL firewall rule removed.
+OneDeploy884edd66-f9f3-4adc-a5c9-6943a7787167 status4/active completed04:35:15.
+Initial503/404 responses overlapped old/new App Service container startup; bounded
+serial direct checks recovered to expected401/Bearer/no-store on capabilities
+and the new scoped route by04:38:30 without restart or settings changes.
+Live/ready200 are not signed-in SQL acceptance. Real-user/native refresh is still
+unverified; no private family fixture or paid AI call was used. See scoped release
+document for exact tests/artifacts, transient evidence and remaining acceptance.
+
+Build91 local production archive, signed source/config/Hermes inspection,
+Phone/Watch/Widget dSYM UUIDs and35Watch+21Widget model tests passed. Only the
+build-owned temporary certificate copies were removed, managed keys unchanged.
+IPA SHA256`e23c081446df85fc47f4edafad67352fb5ba9531683af3cc7f5d4dee9a6183ac`;
+dSYM SHA256`fa4c5826092547a889f7cdfcfc786bea9a1895eeb06601a492b504d346ee17fe`.
+Apple validation succeeded04:37:19; one upload succeeded04:39:38UTC, delivery
+`e223b42a-7b2c-4404-b12e-e88ce4eb24d3`. Do not repeat upload while processing.
+TestFlight processing/groups/availability remain pending at this checkpoint;
+no App Review replacement, public release or device acceptance is claimed.
+
+04:43:40UTC /15:43:40Melbourne: Apple delivery/build
+`e223b42a-7b2c-4404-b12e-e88ce4eb24d3` COMPLETE, no errors/warnings,0.2.9(91)
+VALID / IN_BETA_TESTING. Existing Team(Expo) and Early Birds internal groups
+already attached, no new group/external review. Public0.2.8(87) READY_FOR_SALE
+and review0.2.9(90) WAITING_FOR_REVIEW retain exact build relationships/release
+types. Scoped client91 and production API3810241 delivered; signed-in real-family
+SQL roundtrip and physical Today pull/offline/foreground/VoiceOver acceptance
+remain outstanding. Scope and exact test evidence are in linked release document.
 
 ### Completed scoped refresh release —29October2026,15:43Melbourne
 
@@ -4842,6 +9502,7 @@ See scoped release document and `work/sleep-feed-refresh-release-20261029/`.
 Independent pushCI130 had an existing quick-amount row-layout assertion failure;
 deployment34's browser gate passed independently on the same3810241. No assertion
 was weakened, workflow rerun or extra production change used to bypass it.
+
 ## 29October2026 — Scoped sync latency and fixed-metadata timing
 
 Owner approved safe sync/API phase timing and targeted optimization with
@@ -4932,6 +9593,52 @@ externalreview/duplicateupload/OTA/AppReviewreplacement. Tests1,252mobile,
 verified. Signed-in real-family/two-phone latency remains unmeasured; foreground
 cadence/backoff/background restrictions unchanged. Both phones must update before
 comparing. Detailed requirement/test/artifact/cleanup evidence in linked record.
+
+## Family service incident —29 October2026,19:01–19:35Melbourne
+
+Read-only diagnosis in existing production tenant `reticle.com.au`
+(`7b7e6e31-a778-4334-aee2-e969fa27fd0e`), subscription
+`4768a858-f23f-4a39-bb64-eabc9c142627`, resource group
+`my-little-days-pilot-rg`; no deployment or setting change in this investigation.
+
+1. API `little-days-api-522fpstfbtds2` → Monitoring → **Log stream** →
+   Runtime → existing instance → Last30minutes. Refresh the portal once if its
+   React blade remains loading. The existing administrator session connected;
+   no credential, secret or application setting was revealed or changed.
+2. Inspect only fixed `Family sync` metadata (operation/status/durations/counts),
+   not private records or AI exchanges. Real Me/FullSnapshot/SleepFeedSnapshot/
+   RecordWrite503 failures were present. Examples:19:02RecordWrite10.43s,
+   19:07Me10.16s and19:33RecordWrite10.17s; each executed one SQL command,
+   spent approximately10s in the global-lock phase and never reached the
+   per-family lock. The19:33window also included successful reads. This is
+   intermittent SQL-backed failure, not proof of a healthy family service from
+   `/health/ready` (which checks only the recovery gate).
+3. SQL database `little-days-family` on `little-days-sql-522fpstfbtds2` →
+   **Query editor** → Microsoft Entra authentication → **Connect as admin**.
+   Existing firewall/access worked; no allowlist, role or authentication changes
+   were necessary. Create a separate unsaved query; do not open/overwrite old
+   queries. Monaco textbox fill can insert instead of replacing: select all and
+   clear the editor before each query, verify the visible SELECT, then Run.
+4. Read only metadata: global APPLICATION lock session/mode/status, blocked
+   request wait/elapsed time and fixed operation categories (never SQL text or
+   parameters); `sys.dm_db_resource_stats`; and AI-table partition row/page
+   counts. Both lock samples returned zero rows after the failed requests ended;
+   no live holder was identified. During19:02/19:07, peak SQL log-write usage was
+   97.10%/100%, CPU peaks below9%, data IO0%; later sampled usage was low.
+   Do not infer continuous saturation or authorize scaling from a peak alone.
+
+Verified cause boundary: failures occur while acquiring the global SQL barrier;
+exact SQL error number/live blocker is not yet known. Source shows AI job polls,
+capture and cleanup use global Exclusive transactions; cleanup retries after a
+failure without advancing its hourly deadline. These are candidates, not proven
+live holders. The client backs off up to300s after repeated503, retaining durable
+pending work. No KILL, lock/timeout change, cleanup DELETE, resource scaling,
+data reset, production fixture, new diagnostic collection or retention change.
+
+Local client request reductions separately pass1,282tests, but are not deployed
+or device-accepted and do not constitute a server incident fix. Details and
+requirement→test evidence: [sync request audit](SYNC-REQUEST-AUDIT-2026-10-29.md).
+
 ## Local contention fix —29 October2026, not yet deployed
 
 Following the incident above, the owner requested a fix. AI job/capture/quota
@@ -5015,6 +9722,577 @@ AI claim warnings or family failures. The old-container warnings ended at09:19:3
 The only observed post-switch family endpoint request was the intentional
 unauthenticated401 probe (zero SQL commands); no signed-in acceptance or sustained
 latency improvement is inferred from this limited, low-traffic window.
+
+## TestFlight sync request reduction — 29 October 2026
+
+Owner requested publication of the reviewed client optimization. Follow
+[the TestFlight 93 record](SYNC-REDUCTION-TESTFLIGHT-2026-10-29.md).
+Manual location: Expo project expo4chao/little-days, production environment;
+Apple team A9974KXQ4G, App Store Connect app6809826484, TestFlight iOS build0.2.9(93).
+Fresh production resolution must match the API URL, tenant/client/API-scope IDs
+and demo0 recorded above; coffee remains enabled, OTA disabled, distribution store.
+Use local EAS24.8.0/Xcode26.5 only, retaining existing Phone/Watch/Widget profiles.
+Do not use paid EAS cloud builds or modify review90/public87 relationships.
+
+Freeze released92 tree plus the four named sync/AI source/test overlays and isolated
+build-number staging. Verify frozen tests, native post-install tests, signed IPA
+identity/entitlements/runtime/configuration, exact production-JS/Hermes match and
+dSYM UUIDs. Validate and upload once through Apple altool, then verify actual VALID/
+IN_BETA_TESTING and existing Team(Expo)/Early Birds availability; uploading alone
+does not establish availability. Remove only this operation's temporary credential
+copies, never managed credentials or other releases. Backend4699aece, Azure settings,
+SQL data and App Review remain untouched. All release steps are pending at this
+checkpoint except read-only preflight; physical two-phone acceptance remains open.
+
+10:09:35UTC: exact543-file candidate tree
+`3d979bfcefc7ce71154e44355c27e9f7c0d21807` passed frozen typecheck and1,292tests,
+0fail/cancel/skip. Source archive SHA256
+`68a9cd60642bb98819f876cf38b2594b5646ddaf19f4f3d1d1f45a31302914d5`.
+Local93production archive is starting; no cloud build, upload or Apple review
+mutation has occurred. Native acceptance and tester availability remain pending.
+
+10:18:16UTC: local archive93 succeeded; Phone/Watch/Widget signature/configuration,
+all dSYM UUIDs and exact production-JS-to-signed-Hermes evidence pass. Native
+post-install35Watch+21Widget tests pass; ExpoDoctor19/21 retains the two known
+legacy-config/patch-version warnings without dependency changes. IPA SHA256
+`2fb3b6376df0ca096f5944de6254a1d95fad0fe2f677f8f52d284c482dee9080`.
+Temporary build-owned certificates/keychain/profiles were removed; managed
+credentials preserved. Fresh Apple readback confirms93absent and review90/public87
+unchanged. Direct validation is running; upload/availability and physical acceptance
+remain separate pending outcomes.
+
+10:22:50UTC /21:22:50Melbourne: Apple validation passed10:20:44; one upload
+succeeded with no errors, delivery`fc94859e-64d5-4575-83a0-a2e3ffb560b0`.
+The uploaded93IPA hash matches inspection. No repeat upload while processing;
+actual TestFlight availability and physical two-phone acceptance remain pending.
+
+**TestFlight93 delivered —10:26:39UTC /21:26:39Melbourne:** delivery/build
+`fc94859e-64d5-4575-83a0-a2e3ffb560b0` is COMPLETE/no errors or warnings;
+0.2.9(93) VALID/IN_BETA_TESTING. Attached only the existing Team(Expo) and Early
+Birds internal groups and verified membership/state by readback. No new group,
+external beta review, duplicate upload, OTA, backend redeployment or App Review
+replacement. Review90WAITING_FOR_REVIEW and public87READY_FOR_SALE retain exact
+build relationships/AFTER_APPROVAL. Automated1,292mobile+35Watch+21Widget tests and
+signed artifact checks passed; physical two-phone latency remains unmeasured.
+Completion and audit receipts are under`work/sync-reduction-release-20261029/`.
+
+## App Store review of latest synchronization client — 30 October 2026
+
+Owner requested latest App Review. **Fresh20:26UTC readback on29October supersedes
+the previous review90/public87 observation:0.2.9(90) is now READY_FOR_SALE and all
+review submissions are COMPLETE.** Do not revoke the public version or try to
+attach93 to its closed train. Package unchanged93 functionality as0.2.10(94).
+Follow [the94 review record](APPLE-REVIEW-0.2.10-94-2026-10-30.md).
+
+Manual locations/targets: Expo project`expo4chao/little-days`, production;
+Apple team`A9974KXQ4G`, App Store Connect app`6809826484` > iOS App > version0.2.10.
+Source tree`f48c234429f6e1dcf982fece429243224fa84027` is released93 plus only
+app/package marketing-version and staged build-number metadata. Archive SHA256
+`73ecdb92189a8546b995bc5b40fc698afca1ab7f50adf9f9a923a277212c2fe8`.
+The543-file freeze excludes unrelated dirty checkout changes. Resolved production
+API/auth/demo fields remain unchanged; local EAS24.8.0/Xcode26.5 only, store
+distribution, OTA off, existing managed profiles. No Azure deployment or setting
+change is needed; backend4699aece remains the previous released fix.
+
+After frozen tests/native artifact checks, validate and upload94 once, verify
+VALID/APP_STORE_ELIGIBLE, then create0.2.10 and select94. Copy unchanged listing,
+all12 ordered screenshots and review contact fields; update What's New and notes
+for the synchronization scope, retaining the known diagnostic-wording discrepancy
+and device-acceptance limits. Preserve `AFTER_APPROVAL` automatic release. Submit
+only this operation's owned review draft/version item, then read back the exact
+state/relationship. Public0.2.9version`b55cdf56-8504-4845-86c2-3183e44911b7` /
+build`b9649873-89b2-499b-9bfc-f3e1f3591fa9` must remain unchanged throughout.
+
+20:29:35UTC freeze checkpoint: verification underway, no upload/submission yet.
+Receipts in`work/sync-store0210-release-20261030/`; no private contacts, tokens or
+family payloads are retained. Physical two-phone latency and native acceptance
+remain separate and unverified.
+
+20:32:18UTC /07:32:18Melbourne:94frozen source passed TypeScript and1,292tests,
+0fail/cancel/skip. Verification log SHA256
+`caaf7f5d2259c5c5d65958ce75c2505f1cf9ee96cf08126ed44333534c1c6006`.
+The checked production profile uses local version source, production environment/
+channel and auto-increment93→94. Local archive is starting; no upload or Apple
+review mutation has yet occurred.
+
+20:41:06UTC:94local archive and signed artifact acceptance passed. Phone/Watch/
+Widget all0.2.10(94), existing profiles/App Groups/12localizations, production
+API/auth/demo0, coffee enabled, OTA off/runtime0.2.10. Exact signed-Hermes proof
+and dSYM UUID checks passed; native35Watch+21Widget tests passed. ExpoDoctor19/21
+retains known legacy-config/SDK-patch warnings. IPA SHA256
+`49f1dec578eeaa7b3a7ab91b574e091a73d141b5e2c2f1b71f29bfcd023b3873`.
+Only build-owned temporary credentials were cleaned; managed signing untouched.
+Apple preupload20:40:05 confirmed94absent and public90unchanged. Direct Apple
+validation is running; no upload or review submission is claimed yet.
+
+20:43:02UTC: Apple archive validation succeeded without errors, matching the
+inspected94IPA SHA256. One direct Apple upload is starting. Check the delivery
+before any retry; upload success, processing and review submission are distinct.
+
+20:45:43UTC /07:45:43Melbourne:94upload succeeded without errors; delivery
+`a368dc95-4b94-4339-8913-f6129492607c`, same inspected IPA hash. No repeat upload.
+Read back buildUpload state and build eligibility before creating/submitting the
+new0.2.10review version. Public90 remains protected by all operator checks.
+
+20:49:24UTC /07:49:24Melbourne: delivery/build
+`a368dc95-4b94-4339-8913-f6129492607c` COMPLETE/no errors or warnings;0.2.10(94)
+VALID/IN_BETA_TESTING. Existing Team(Expo)/Early Birds groups were already attached;
+no group mutation needed. Frozen source/hash/candidate receipts match. Public90
+unchanged. App Review preflight is running, with explicit eligible-build, retained
+listing/screenshots/contact checks before creation and submission.
+
+20:50–20:51UTC:94APP_STORE_ELIGIBLE/VALID and all retained12screenshots/contact
+checks passed. Created0.2.10version`15dd40a9-d9b2-40bf-873a-0710ab133d0d`, state
+PREPARE_FOR_SUBMISSION, releaseTypeAFTER_APPROVAL. Public90 snapshot unchanged;
+metadata transfer and exact94selection remain in progress, not yet submitted.
+
+**Submitted20:55:22UTC /07:55:22Melbourne on30October:** review submission
+`b87fa5b2-b954-4d23-b018-8ec413a0b0ff` contains exactly version
+`15dd40a9-d9b2-40bf-873a-0710ab133d0d` / build
+`a368dc95-4b94-4339-8913-f6129492607c` (0.2.10/94).20:55:33UTC fresh GET confirms
+version/submission WAITING_FOR_REVIEW; AFTER_APPROVAL remains automatic. All12
+ordered screenshots, existing listing fields and private review contact hash
+were verified unchanged; only scoped What's New/review notes were updated.
+Public0.2.9(90) remains READY_FOR_SALE with its original relationship. No withdrawal,
+backend deployment, privacy/IAP change, duplicate upload or new beta group.
+94TestFlight is available to existing internal testers. Awaiting Apple review is
+not approval/public availability; physical two-phone/native acceptance stays open.
+Frozen source/artifacts, signed-code/symbol checks,1,292+35+21tests, temporary-key
+cleanup and complete submission receipts are retained in the paths above.
+
+20:56:22UTC final independent readback again confirms WAITING_FOR_REVIEW for the
+same0.2.10(94) version/submission, AFTER_APPROVAL, and unchanged public90. The
+complete artifact/test/cleanup/submission receipt is
+`work/sync-store0210-release-20261030/completion.json`.
+
+## 30 October 2026 — all-widget visibility and lifecycle refresh (local only)
+
+Location/environment: local Intel Mac / Xcode26.5, app `com.littledays.babylog`,
+existing widget App Group `group.com.littledays.babylog.widgets`. No Azure,
+Entra, SQL, API, Expo environment, Apple signing capability, App Privacy field or
+App Store Connect change is required for this widget-only source adjustment.
+The prior 0.2.10(94) submission remains untouched and does not contain this fix.
+
+The shared widget root opts out of redaction, while the actual loading placeholder
+uses no invented records. Widget summary files/directories alone use no file
+protection; initial authorized publication migrates the existing directory and
+atomically rewrites the summary. Main app storage, credentials, Watch inbox,
+family authorization/expiry and logout/account-switch clearing are unchanged.
+
+Native AppDelegate foreground/background callbacks now request a WidgetKit
+reload even if data remains unchanged; only lifecycle duplicates are coalesced.
+No background service or new network poll is configured. Source verification,
+native fixture details and remaining acceptance are in
+`docs/WIDGET-VISIBILITY-REFRESH-2026-10-30.md`.
+
+Future manual acceptance, after a separately authorized native build/install:
+
+1. Update normally on the affected physical iPhone; do not uninstall or reset
+   records. Open the app once and allow the currently authorized records to load.
+   Expected: initial publication migrates only the widget summary protection.
+2. Return to Home Screen and lock/unlock. Check existing small/medium and Lock
+   Screen widgets in Light/Dark and Chinese/English. Expected: readable actual
+   values, unchanged hours/minutes formatting, no privacy/loading redaction.
+   Missing/unavailable data must show the existing open-app state, not sample
+   values or yesterday's totals labelled Today.
+3. Open/close the app again without changing records. Expected: a lifecycle
+   reload request even if snapshot content is unchanged. Actual display remains
+   scheduled by iOS, not guaranteed synchronously. Family changes still require
+   the phone's normal sync first.
+4. Check normal lock-screen system settings without changing the owner's choice:
+   Settings > Face ID & Passcode > Allow Access When Locked > Widgets (wording
+   varies by iOS). The app cannot override this system switch or the first
+   authentication after reboot. Record actual version/build and observed delay.
+
+Initial physical-device check found both paired iPhones unavailable. Only the
+isolated synthetic simulator host is used; it neither reads the production App
+Group nor replaces the user's app. No native acceptance or release is implied.
+
+## 30 October 2026 — widget battery follow-up (local only)
+
+This supersedes the preceding section's five-second/background lifecycle reload
+strategy and manual expectation of a reload after every open/close. Location:
+same local Mac/Xcode26.5, app`com.littledays.babylog`, existing widget App Group.
+No Azure tenant/environment, SQL, Expo environment, Apple capabilities, signing,
+App Privacy or App Store Connect fields change. No release was requested in
+this follow-up;0.2.10(94)'s submission is not replaced.
+
+Use foreground event-driven publication with15-minute unchanged renewal/repair,
+no background timers, and a bounded publication for committed records after
+locking. iOS18+ uses system live hour/minute text; older iOS and ongoing Home
+daily totals use five-minute entries. Access/day/identity boundaries remain.
+Implementation/test evidence: `docs/WIDGET-BATTERY-FIX-2026-10-30.md`.
+
+After a separately authorized local native build and normal in-place install:
+
+1. On the affected iPhone, record installed version/build and iOS version. Open
+   Today once; check actual current values in Home/Lock widgets. Do not uninstall,
+   reset records or test destructive family/account flows on the real account.
+2. Observe a genuine normal feed/sleep save, including immediately locking after
+   saving. Expected: its committed snapshot is published without a recurring
+   background loop; check actual WidgetKit delivery delay separately. Return to
+   foreground and confirm the latest records. Do not create fake real-family data.
+3. Leave the app backgrounded with unchanged data. Expected: no app-clock or
+   companion heartbeat timers; live elapsed values remain hours/minutes on
+   iOS18+. Legacy clocks/ongoing Home totals use the documented5-minute cadence.
+   Verify minute/hour rollover and no grey redaction in the existing system settings.
+4. Use Xcode Instruments' Energy Log on the physical iPhone and compare comparable
+   usage windows in Settings > Battery > My Little Days. Record app foreground/
+   background time, number of widget families, actual records changed and OS/build.
+   Expected: fewer redundant publications/reload requests, not a promised battery
+   percentage. The prior battery screenshot alone does not quantify a root cause.
+
+Only an isolated synthetic simulator host was installed for this task. Its9
+native checks, compiler checks and automated timer/model regressions do not
+replace the above physical acceptance or an authorized TestFlight release.
+
+## 30 October 2026 — widget battery TestFlight95
+
+Owner now authorizes TestFlight for the preceding local widget fixes. Follow
+[the release record](WIDGET-BATTERY-TESTFLIGHT-2026-10-30.md).
+Manual location: local Intel Mac/Xcode26.5/EAS24.8.0; Expo`expo4chao/little-days`,
+production environment/channel; Apple team`A9974KXQ4G`, app`6809826484`,
+TestFlight iOS0.2.10(95). No Azure tenant/environment/resource change is needed.
+Do not replace review94 or deploy backend for this TestFlight-only request.
+
+06:42UTC preflight: fresh production API/auth/scope/demo0 fields match; coffee
+enabled, OTA off, store distribution and existing managed profiles. Public90 and
+review94 retain exact relationships/AFTER_APPROVAL;95unused. Freeze only released94
+plus the seven widget/companion production files, three tests and staged build
+metadata:544-file tree`35a890e915ea72f2ac8e9311df52969cf43d1ae6`, source archive
+SHA256`aa52472836d3649fd782956dbe232915602d87c3ec626d5c5395d70046da991e`.
+
+Run frozen tests and local archive. Inspect actual Phone/Watch/Widget signed
+identity/profiles/entitlements/versions, exact production-JS/Hermes match, live
+widget source and dSYM UUIDs. Validate/upload once through Apple tooling; verify
+delivery completion, VALID/IN_BETA_TESTING and only existing internal Team(Expo)/
+Early Birds groups before claiming availability. Delete only operation-owned
+temporary signing copies after inspection; preserve managed credentials/artifacts.
+Source is frozen and tests are running; build/upload/device acceptance are still
+pending. Real widget delivery delay and battery gains require physical acceptance.
+
+06:44:47UTC: frozen95TypeScript and1,320tests pass (zero fail/cancel/skip), log
+SHA256`918884a178ec946fef25aa314d3a8b04421cba813fad8e91f08b0e451a020eb2`.
+Local signed archive is starting. Both paired physical iPhones are unavailable;
+no device acceptance, upload or tester availability is claimed yet.
+
+06:54:15UTC:95local archive accepted. Phone/Watch/Widget original store signatures,
+versions, App Groups,12locales, production config, OTA-off/runtime0.2.10, exact
+Hermes recompilation and dSYM UUID checks pass. Native35Watch+30Widget tests pass;
+ExpoDoctor retains the prior two non-blocking warnings without dependency changes.
+IPA SHA256`09bc3a17946c970edeb58a4e6231f0cf181c4a3d3d312ab77a759f179c292ed2`.
+Build-owned temporary signing files were cleaned; managed credentials preserved.
+Fresh06:53UTC Apple readback confirms95absent and review94/public90 unchanged.
+Apple validation is running; upload/processing/availability remain separate gates.
+
+06:55:50UTC: Apple validation passed without errors for the exact inspected95IPA.
+One direct Apple upload is starting. Preserve the delivery receipt and inspect
+processing before any retry; no App Review replacement is authorized here.
+
+06:58:16UTC /17:58:16Melbourne:95upload succeeded with no errors, delivery
+`eb075db5-9d35-4ce4-afd6-a7e5738abf9e`, same inspected IPA SHA256. Read back this
+delivery/build rather than uploading again while processing. Apple processing,
+internal tester availability and physical acceptance remain distinct outcomes.
+
+**TestFlight95 delivered —07:01:38UTC /18:01:38Melbourne:** delivery/build
+`eb075db5-9d35-4ce4-afd6-a7e5738abf9e` COMPLETE/no errors or warnings;
+0.2.10(95) VALID/IN_BETA_TESTING. Existing Team(Expo) and Early Birds groups were
+already attached and verified by independent readback; no group write or new
+external beta review was needed. Review94 remains WAITING_FOR_REVIEW and public90
+READY_FOR_SALE with exact original build relationships and AFTER_APPROVAL.
+No review replacement, backend deployment, OTA, paid cloud build or duplicate upload.
+Frozen1,320mobile/plugin+35Watch+30Widget tests, signed code/configuration/symbol
+acceptance and temporary signing cleanup passed. Evidence/receipt retained under
+`work/widget-battery-release-20261030/`. Physical widget correctness/latency and
+actual battery improvement remain unverified, not implied by TestFlight delivery.
+
+## 30 October 2026 — direct device test of missing Lock Screen durations
+
+The owner reports that installed95 shows only the feeding label, without either
+elapsed duration or the sleep row. The owner requests the actual repaired app to
+be installed directly, not another diagnostic-widget app or TestFlight upload.
+The earlier isolated synthetic widget probe remains separate and is not evidence
+that the production WidgetKit layout works. No uninstall or data reset is allowed.
+
+Manual location: local Xcode26.5, connected iPhone14ProMax/iOS26.6.1, Apple team
+`A9974KXQ4G`. Use the existing production identity `com.littledays.babylog` and
+Widget App Group `group.com.littledays.babylog.widgets`; preserve existing records.
+No Azure/backend, Apple review, TestFlight or Expo cloud-build changes.
+
+Freeze released95 tree `35a890e915ea72f2ac8e9311df52969cf43d1ae6` plus only the
+Widget duration-layout fix, its focused regression guard and local build95.1.
+Frozen device tree `8008c5206c66ebb06f00708007d2e3422b41db75` has544files; source
+archive SHA256 `08a63e0e482dc29a0c3cf78fd661c774da04d523aff7f5992e776272334adb21`.
+The fix constrains archived live time text to the ordinary text's measured box,
+removing its unbounded intrinsic-size request. It retains shared row font sizing,
+minute precision, the existing low-frequency reload logic and access expiration.
+This addresses the suspected layout cause; actual WidgetKit acceptance is pending.
+
+Build procedure/evidence: `work/widget-live-fit-device-20261030/`. Clone the verified
+95 native dependency cache into an operation-owned temporary directory; overlay
+the frozen source. Set Phone/Watch/Widget version0.2.10/build95.1, preserving bundle
+identities, using the existing device-authorized development profiles. Explicitly
+set the phone Info.plist build too (it is a literal, not only an Xcode setting).
+Read back Expo production URL, tenant/client/scope/demo0; keep coffee enabled,
+OTA disabled and runtime0.2.10. Build standalone Release with bundled JavaScript.
+Development signing uses APNs development, so this is not production-push acceptance.
+
+Before in-place `devicectl device install app`, verify all signed targets, exact
+profile/device/identity/App Group matches, frozen source and bundled configuration.
+Then launch the installed app without creating/editing records; verify installed
+version95.1 and use the existing Lock Screen widget to check both rows and minute
+advancement. A successful build/install is not proof of display correctness.
+At this checkpoint, source freezing and the17focused Widget tests have passed;
+the native build, installation and physical display acceptance are not yet complete.
+
+Local signing note: the cached development profiles are Xcode-managed. Explicit
+manual-profile mode was rejected before compilation; retain that failed log, set
+generated target `CODE_SIGN_STYLE=Automatic`, clear explicit profile specifiers,
+and keep team/Apple Development identity fixed. Do not enable provisioning updates
+or create portal resources. The post-build inspection still requires the exact
+reviewed Phone/Widget/Watch profile UUIDs and target-device eligibility. The retry
+has compiled the Widget source; frozen TypeScript plus1,320tests and the separate
+17Widget guards pass. Installation and display acceptance remain pending.
+
+**09:46UTC /20:46Melbourne — direct installation complete:** standalone Release
+0.2.10(95.1) built successfully. Inspection verifies all544frozen sources and all
+three signed targets, exact existing development profiles/device eligibility,
+unchanged production App Group and effective keychain identity,12locales,
+production API/auth/demo0/coffee-on, OTA-off/runtime0.2.10 and exact JS-to-Hermes
+recompilation. Hermes SHA256
+`8bda8d2bc7cc00ce3ffa9026faa2215559cf5e2b8705f27e12287ad26cd8f9b1`.
+The initial inspector's compiler-path equality was corrected: React Native invokes
+the npm Hermes copy; its bytes, the Pods copy and the verified95compiler all hash
+to`459d352c9a3cfdbe9289a167d93f7e30700c6ee591dfee3a4d52dc26eb8548cb`.
+Exact recompilation and all identity/configuration safeguards remain required.
+
+In-place installation succeeded without uninstall, data reset or record edits.
+CoreDevice readback confirms `com.littledays.babylog`0.2.10(95.1); the app launched
+successfully and its process remained running on the subsequent check. Evidence:
+`inspection.json`, `install.json`, `launch.json`, `apps-after.json` and
+`processes-after.json` in the operation directory. No TestFlight, App Review,
+backend or OTA changes. Development APNs is not production push validation.
+
+The owner has been asked to inspect the existing Lock Screen widget after records
+load. Display of both rows, minute advancement, preservation of visible records,
+overnight/background behavior and battery improvement remain unverified until
+physical feedback; installation/launch success alone does not establish them.
+
+### 2026-10-30 — additional energy fixes and App Review96 preparation
+
+Owner confirmed both Lock Screen elapsed rows display in the directly installed
+0.2.10(95.1). This resolves that display acceptance question only; minute rollover,
+overnight behavior and battery savings were not confirmed. The owner then requested
+remaining energy fixes and submission to Apple review. No backend changes are needed.
+
+Two scoped causes were addressed: the foreground root's unconditional second tick
+now becomes a minute-boundary tick except for a visible running feed on Today;
+repeated transient AI errors back off4/8/16/32/60seconds while retaining the durable
+job and loading state. Successful AI polling stays4seconds. Existing family sync,
+permission/receipt handling, background suspension and95's Widget/Watch publication
+controls are preserved. See `BATTERY-OTHER-FIXES-2026-10-30.md` for limitations.
+
+Local verification passed TypeScript plus1,349checks. The focused clock/coordinator
+suite passed58checks. A static-pairing skill could not run without the optional
+tree-sitter-language-pack; it was not installed or replaced with a speculative
+coverage scan. Behavioral tests, independent review and release guards remain.
+
+Release location: `work/battery-other-release-20261030/`; Apple app6809826484,
+bundle`com.littledays.babylog`, team`A9974KXQ4G`, production tenant
+`deab2578-7cd3-4152-b5db-f430d6b638f8`. Read-only Apple preflight at09:58:54UTC
+confirmed public0.2.9(90), review0.2.10(94)WAITING_FOR_REVIEW/AFTER_APPROVAL,
+unused build96 and all five production public fields. No Apple write yet.
+
+Freeze only the eight reviewed paths over95tree
+`35a890e915ea72f2ac8e9311df52969cf43d1ae6`, not the dirty checkout. New546-file tree:
+`7f09f2372d37edb947a0ccf511613767c4be2052`; source archiveSHA256
+`cd353577140b22a929d6aa5e651194f324116490783e6baaf8715ebc74822b8b`.
+Stage app.json build95 so the existing production profile increments locally to96.
+Run `verify.cjs`, then `build-local.cjs` (EAS24.8.0 `--local`, existing managed
+store credentials; no cloud build). Explicit production URL/auth/demo0, coffee-on,
+OTA-off and runtime0.2.10 remain required. Inspect all three store-signed targets,
+frozen sources, generated Widget source, actual JS-to-Hermes equality and dSYM UUIDs.
+Remove only the operation-owned temporary certificate copies after inspection.
+
+Apple sequence: validate/upload the inspected96IPA once with existing Apple tooling;
+read back delivery COMPLETE and build VALID/APP_STORE_ELIGIBLE before touching94.
+`review-operator.cjs preflight` snapshots public90 and review94, then explicit
+cancel/metadata/select/draft/submit steps target only review94's submission
+`b87fa5b2-b954-4d23-b018-8ec413a0b0ff` and version
+`15dd40a9-d9b2-40bf-873a-0710ab133d0d`. Preserve public90,12screenshots, listing,
+review contacts, AFTER_APPROVAL release mode, existing retention discrepancy
+disclosure, privacy settings and IAPs. An uncertain write requires readback, not
+blind repetition. Expected final state:96selected and WAITING_FOR_REVIEW, prior94
+item REMOVED. Current checkpoint: frozen verification/build/upload/review pending.
+
+10:02UTC: frozen `npm run verify` exited0 with **1,350** passing checks. The outer
+helper then rejected a stale expected count1,349: the final extra regression was
+added after the earlier checkout run started but before freezing. No test failed
+or was removed. Corrected only the expected counts in release pins/review notes;
+`reconcile-verify-count.cjs` rechecked all546source hashes, all14suite counts and
+zero failures/cancellations/skips/todos, required test titles and the final log.
+Receipt records both the test command's exit0 and outer count-check exit1.
+Frozen verification logSHA256
+`93a7ebe0d08b40baa43528ff95562063e35fa12e803ef417b4fc42ae47631e89`.
+The source tree/archive are unchanged. Local store build96 is starting.
+
+10:12UTC: local store build96 succeeded; Phone/Watch/Widget identities, exact existing
+store profiles, version0.2.10/build96, production APNs, App Group,12locales,
+production URL/auth/demo0/coffee-on and OTA-off/runtime0.2.10 verified. All546frozen
+source files and465packaged files checked. Native tests passed35Watch/30Widget.
+IPA SHA256`3c045df3a4942e3864a06d746bf607cb01cbad173172ba3e41c06dacc7b9652c`;
+Hermes SHA256`38bffa2bf3b6f66208a50d09d62411f5ba9a9b0185f64bf2b7d64d101de3b8f3`;
+dSYM ZIP SHA256`768c76f7cf31d4a715607888a80b95916daf6aa099dcb315c3aeaea309d98cf5`.
+Exact Hermes recompilation matches the signed IPA; compiled foreground minute
+clock, AI backoff, prior synchronization and bounded Widget live-text guards pass.
+The marker check was aligned to Metro's actual `var` lowering of source `const`;
+the complete cadence/foreground/generation guards remain. Inspector validates raw
+manifest build/version before adding aliases. No source/binary edits were made.
+
+The local EAS keychain/profiles and three operation-owned temporaryP12copies were
+removed; managed signing credentials remain. Allthree dSYM UUID sets match their
+signed executables. Apple pre-upload check confirmed public90/review94unchanged
+and no duplicate96. Apple validation/upload/processing/review are still pending.
+
+10:14:59UTC: Apple's `altool --validate-app` passed without errors. Validation
+created buildUpload`373e7684-fbf5-41d6-ab8d-816859877e41` at10:13:09UTC in
+AWAITING_UPLOAD; this is not a processed build. The following upload stalled in a
+read-only GET of `/v1/apps/6809826484/buildUploads` (default900-second timeout).
+The two operation-owned ContentDelivery logs stopped at10:15:34UTC with that GET.
+Independent authenticated reads confirmed build96absent and the sole validation
+record awaiting upload, uploadedDate null, no errors. After confirming its PID
+and ownership, terminate only stuckaltool36353, allowing the wrapper to remove
+its temporary API-key copy. Retain the failed tool result/logs. Post-termination
+readback at10:24:25UTC confirmed the same sole awaiting record and zero builds.
+Retry the identical96IPA through the same Apple uploader; do not delete the
+validation record, create a different build, or change the pending94review.
+The retry is in progress; upload success is not yet claimed.
+
+10:27:41UTC: retry uploaded successfully (exit0), deliveryUUID
+`373e7684-fbf5-41d6-ab8d-816859877e41`; transferred17,431,556bytes. Apple returned
+three transient500UNEXPECTED_ERRORresponses during metadata/upload-operation reads,
+then the uploader recovered and reported UPLOAD SUCCEEDED. Independent10:28UTC
+readback confirms the IPA and all auxiliary files COMPLETE with zero asset errors
+or warnings. Keep the500messages in upload evidence; do not confuse recovered
+request errors with a failed final delivery. No alternate upload tool, different
+build, deleted delivery, or extra repeated submission was used. Processing and
+review remain pending until explicit readback.
+
+10:33:25UTC: exact build96readback is VALID, APP_STORE_ELIGIBLE, not expired,
+usesNonExemptEncryption false; buildIDmatches deliveryUUID. App-owned delivery
+query reports COMPLETE, zero errors/warnings/infos. Two broader status checks
+timed out during processing; targeted fresh queries resolved the uncertainty.
+No extra upload was started. Proceed to eligible-candidate capture and the scoped
+94-to96review replacement; no backend deployment or manual beta-group expansion.
+
+10:34–10:37UTC: eligible candidate captured; review preflight preserved the public90
+baseline,12screenshots, oneen-AUlisting, review contact hash and AFTER_APPROVAL.
+Cancel94 was sent once at10:36:57UTC; Apple returned CANCELING. Its immediate
+post-write read hit404during propagation. Do not repeat that successful write:
+fresh status at10:37:37UTC confirms DEVELOPER_REJECTED, oldsubmission COMPLETE,
+onlyolditem REMOVED, and no active submissions. Public90baseline remains identical.
+Continue scoped metadata/select96/draft/submit operations, each with readback.
+
+**10:42:25UTC /21:42Melbourne — App Review96 submitted and verified.** Metadata
+update, selection, new draft/item creation and submit all completed with readback.
+Apple submission`1a189c13-9d5e-4ee5-9c85-37151dbc7df7`, submitted10:41:38.951UTC,
+is WAITING_FOR_REVIEW; version`15dd40a9-d9b2-40bf-873a-0710ab133d0d` now selects
+build`373e7684-fbf5-41d6-ab8d-816859877e41`0.2.10(96) and is WAITING_FOR_REVIEW.
+Onlyone active submission exists and its onlyitem points to this version. The
+previous94submission is COMPLETE, soleitem REMOVED. No repeated cancel/submit.
+Public0.2.9(90), entire public snapshot,12screenshots, private review-contact hash,
+listing fields other than scopedWhat'sNew/reviewnotes, and AFTER_APPROVAL are
+preserved. No backend, privacy-declaration, IAP or manual beta-group changes.
+
+Final evidence: source/releasepins, mobile-verify-success, native build log,
+signed IPA inspection, feature-inspection, dSYMs, credential-cleanup,
+Apple-validation/upload, candidate, baseline, cancel-result, metadata/select,
+created-submission/item, submitted/status receipts in the release directory;
+`completion.json` binds them. Physical95.1two-row display was user-confirmed,
+but96energy savings, minute rollover/overnight behavior and two-phone latency
+remain unmeasured. Submitted does not mean approved or publicly released.
+
+## 31 October 2026 — AI consent enable fix, TestFlight 97
+
+User requested fixing the Enable AI failure and pushing TestFlight only. Fresh
+Apple readback at22:11UTC on30October (09:11Melbourne31October) supersedes the
+previous checkpoint:0.2.10(96) is READY_FOR_SALE, and all review submissions are
+COMPLETE. Preserve this public release. Candidate is0.2.11(97), not another
+0.2.10 build; no review cancellation/submission is part of this operation.
+
+Location: `work/consent-release-20261031/`. Local-only EAS24.8.0 build using existing
+Expo owner `expo4chao`, project `a5210f78-8729-46d4-82a4-7d1d40d30ac6`, production
+environment, Apple team `A9974KXQ4G`, App Store app `6809826484`, bundle
+`com.littledays.babylog`. The read-only credential helper verifies the existing
+production API URL, Entra tenant/client/scope and demo=0 before freeze/build/upload.
+No Azure settings, database contents, credentials or privacy settings are changed.
+
+Freeze96tree `7f09f2372d37edb947a0ccf511613767c4be2052` with only six reviewed AI
+hook/view/locale/test overlays plus version metadata. Do not archive the dirty
+checkout. Set marketing/package version0.2.11, retain appVersion runtime policy,
+stage iOS build96 for local autoIncrement97, preserve OTA-off and store distribution.
+`capture-inputs --capture-reviewed`, `prepare --freeze`, and `verify` establish
+immutable hashes and full verification. `build-local` runs no paid cloud build.
+Inspect exact signed targets, source/JS/Hermes equality, production config,
+native test results and symbols before removing only build-owned signing copies.
+
+Apple sequence: `preupload`, `apple-upload validate`, fresh `preupload`,
+`apple-upload upload`, then bounded `check-apple` reads. Require delivery COMPLETE
+and97 VALID before `capture-candidate`; `internal-testflight --apply` attaches only
+missing membership of existing Team(Expo)/Early Birds groups. Fresh readback and
+`complete` must confirm IN_BETA_TESTING and public96 unchanged. No new external
+beta audience or App Review submission. On uncertain upload, read its delivery
+state before retrying the same IPA. Physical-device enable acceptance is separate.
+
+Client correction: coalesce automatic and explicit consent cleanup including
+durable acknowledgement; coalesce repeated Enable taps; preserve context/revision
+guards and classify user-facing failures. The nearby AI claim database timeout
+does not identify the failing consent endpoint or prove its lock owner. Current
+checkpoint:55 focused hook tests passed; frozen build/upload still pending.
+
+22:19–22:28UTC: frozen tree `ba4f902e2e8e9cb2e9cec746cf23d41bf9d683b4` passed
+`npm run verify` with1,367checks and the separate80-case browser suite. The main
+reviewer inspected English/light and Chinese/dark pre-retry error screenshots.
+Local store build97 completed22:27:58UTC with35Watch/30Widget native tests passed.
+Source archive SHA256`e4dd315ce0605b96263574c57fe315bd90f9bcc0b3a67139b3ae82f634183850`;
+IPA SHA256`ba36cabbe8134b017a26123322c5803d857d860c17bb302981df92067eb83425`.
+Archive location:`/Users/chao/Library/Developer/Xcode/Archives/2026-10-31/MyLittleDays 2026-10-31 09.23.44.xcarchive`.
+Build evidence lives in the operation directory; signed-source/Hermes inspection,
+credential cleanup and Apple validation/upload/processing are still pending.
+
+22:29:37UTC: signed97IPA inspection passed. All546frozen/465packaged files and
+version/build/runtime0.2.11(97), existing store profiles, App Groups, production
+configuration and OTA-off match. Exact recompilation of the reviewed JS matches
+signed Hermes SHA256`aa41f7344164e60ce52cffda067c254d9a289f1f0442d53b09793fb309b386a1`.
+Compiled consent single-flight/acknowledgement guards and retained battery/sync/
+Widget safeguards all passed. dSYM ZIP SHA256
+`a5d4ffcf176f085747b9c33cb97fd27dd9177918b5846836716cff310802c78c` matches allthree
+executables. Removed only three operation-owned temporaryP12copies; EAS's
+temporary keychain/profiles are gone, managed credentials unchanged. Fresh Apple
+preupload read confirms97absent and public96unchanged. Validation/upload started;
+no Apple acceptance claim until independent readback.
+
+22:31:46UTC Apple validation succeeded;22:34:33UTC upload succeeded with no errors.
+DeliveryUUID:`c45d1b20-1f7f-48b5-95b4-5911e81cf618`. Uploaded17,433,033bytes; identical
+inspected IPA hash preserved. No duplicate/retry upload was needed. This records
+transfer success only; delivery/processing/internal TestFlight availability are
+being read back before final completion.
+
+**22:39:00UTC /09:39Melbourne — TestFlight97 available and verified.** Delivery
+`c45d1b20-1f7f-48b5-95b4-5911e81cf618` is COMPLETE with zero errors/warnings/infos;
+same build is VALID, APP_STORE_ELIGIBLE and IN_BETA_TESTING for0.2.11(97).
+Team(Expo) and Early Birds already contain97; internal-group reconciliation
+required no membership write. No extra upload, external beta review, App Review
+submission or public-release change occurred. Public0.2.10(96) remains
+READY_FOR_SALE/AFTER_APPROVAL with zero active reviews.
+
+`completion.json` binds the frozen source,1,367mobile checks,80browser cases,
+35Watch/30Widget tests, signed IPA/Hermes, matching symbols, temporary credential
+cleanup and Apple delivery/group readbacks. The six working fix/test files were
+rehashed and still match frozen inputs. Native successful Enable AI on the
+affected phone remains unverified; the nearby SQL incident's specific endpoint
+and lock owner are not established by this client release.
+
 ## AI revocation recovery —31 October2026
 
 Installed0.2.11(97) still reports service/connection failure when Enable AI waits
@@ -5077,6 +10355,142 @@ Production completion —31 October2026,02:12UTC:
 - Receipts, frozen source pins and success screenshot: work/consent-backend-20261031/.
   Do not publish unrelated dirty app/runbook history as part of this release.
 
+## AI account-scoped locks / metadata-only diagnostics — 12 November 2026, local only
+
+User authorized a local implementation, not deployment in this turn. See
+[the scoped change and verification record](AI-SCOPED-LOCK-METADATA-FIX-2026-11-12.md).
+No Azure/GitHub/Expo/Apple write, paid build, production query or purge occurred.
+New code permanently disables diagnostic payload capture, preserves ordinary
+job input/result lifecycle, and retains legacy capture cleanup and SQL schemas.
+
+For a later separately authorized deployment:
+
+1. Recheck live target rather than relying on October receipts: hosting tenant
+   `reticle.com.au` / `7b7e6e31-a778-4334-aee2-e969fa27fd0e`, subscription
+   `4768a858-f23f-4a39-bb64-eabc9c142627`, RG `my-little-days-pilot-rg`, App Service
+   `little-days-api-522fpstfbtds2`, SQL server `little-days-sql-522fpstfbtds2` /
+   database `little-days-family`. Preserve current SQL tier, paused infrastructure
+   gates, AI model/service tier, quotas, authentication and secrets.
+2. Azure Portal → App Service → Settings → Environment variables / App settings:
+   inspect `SleepAi__FullRequestCaptureEnabled`; set this field to `false` if an
+   override exists. The reviewed package default is also false. New code ignores
+   a stale true value, but align the environment for safe rollback; do not remove
+   unrelated settings. Verify exact field readback without dumping secrets.
+3. Publish only the reviewed backend/test/document delta through the GitHub plugin
+   with expected-head protection. Recheck branch/environment protections; freeze
+   SHA/configuration before the existing Deploy family API and database workflow.
+   Keep `database_bootstrapped=true`, `adopt_ef=false`; no new schema migration.
+   Require catalog/checksum verification and explicit zero pending scripts.
+4. Verify the deployed artifact/revision and all running instances. Compatibility
+   locks protect old/new coexistence, but an old worker can still capture failures
+   for its old jobs until it retires. Do not claim globally stopped capture from
+   configuration readback or ARM success alone. Do not purge historical rows;
+   retain the existing 7-day TTL and bounded cleanup/revocation paths.
+5. Perform bounded serial health checks, then signed-in SQL-backed polling and
+   one authorized device AI request. Verify safe timing/error metadata, no new
+   diagnostic capture rows from new instances, independent-account progress,
+   cancellation/late-result isolation and real two-device synchronization. Do not
+   invent or delete real family records for testing. A rollback to the previous
+   binary can re-enable legacy failed-output capture; reassess before rollback.
+
+No app version or native contract change is required by this backend fix. Actual
+production latency improvement and physical-device acceptance remain unverified.
+Local final validation: API 946 + migrator 157 tests passed against disposable
+SQL; no failures/skips, Release non-incremental build had zero warnings/errors,
+test discovery and `npm run verify` passed. This is not a production receipt.
+
+## 12 November 2026 — navigation and growth-history TestFlight 98
+
+User requested TestFlight only after the bottom-tab swap. Include the previously
+approved growth-history filtering. No backend deployment or App Review change is
+authorized by this release. Operation: `work/ui-release-20261112/README.md`.
+
+Fresh Apple read at04:46UTC: latest TestFlight0.2.11(97) VALID/IN_BETA_TESTING,
+public0.2.10(96) READY_FOR_SALE, all review submissions COMPLETE. Candidate is
+0.2.11(98), preserving public96 and existing internal Team(Expo)/Early Birds.
+Apple app6809826484, bundle`com.littledays.babylog`, team`A9974KXQ4G`.
+Existing Expo project`a5210f78-8729-46d4-82a4-7d1d40d30ac6`, owner`expo4chao`,
+production environment: all five public API/auth/demo fields rechecked against
+the current managed environment. No credentials or public metadata changed.
+
+Freeze build97 tree`ba4f902e2e8e9cb2e9cec746cf23d41bf9d683b4` plus only App.tsx,
+AppNavigation and the five reviewed UI test files. Stage iOS build97 for local
+production autoIncrement98, retaining version/runtime0.2.11, OTA disabled, demo0
+and support purchases enabled. The private index must not alter the working
+index or include unrelated dirty/backend work. The548-file manifest must retain
+every other baseline hash. Use existing EAS24.8.0 and Xcode26.5 locally, not an
+EAS cloud/paid workflow; build with explicit production fields, dotenv disabled,
+CI unset and a fresh Metro bundle. Before upload verify all3store-signed targets,
+App Groups, native Watch/Widget tests, actual embedded configuration, prior
+battery/sync/consent guards, new UI behavior, exact Hermes and dSYM correspondence.
+
+Expected checks: frozen TypeScript/unit/control suite1374; AI browser80; isolated
+navigation/layout6 and growth-filter8locale/theme/width scenarios. The previous
+broad browser test timed out on its midnight check-in expectation; it changes
+Date without advancing the app's minute-clock schedule. Do not report that broad
+suite as passed. Neither paired iPhone is currently reachable, so physical
+acceptance remains outstanding. After artifact acceptance, remove only this
+operation's temporary certificate/keychain/profile copies, validate/upload with
+Apple tooling, and independently verify COMPLETE/VALID/IN_BETA_TESTING plus the
+two existing internal groups. A successful transfer alone is not availability.
+
+**04:53UTC /15:53Melbourne — frozen checks passed, local archive started.**
+Source tree`e71f6c8f2bdf35d84e7cbd32b1f83b74b68b78e1`, archive SHA256
+`41237cd693bd1a028684ca0ed4ff2fdd95b5714a83e7edabeace61747b508a6f`.
+All1374configured client checks passed in the frozen source. AI browser80,
+navigation/layout6 and growth-filter8scenarios passed on synthetic offline data;
+the navigation suite attempted zero external requests. The548-file source audit
+checks every blob hash and all untouched predecessor hashes using a single Git
+batch read (same checks as earlier per-file reads). Read-only production Expo
+configuration and Apple preflight passed again before the local build. Upload,
+Apple processing and device acceptance remain pending at this checkpoint.
+
+**05:01UTC /16:01Melbourne — local build and artifact acceptance passed.**
+IPA`artifacts/MyLittleDays-0.2.11-98.ipa` SHA256
+`67cd5aa95ed04404efcc526e6987da8588417986ec9ebafc47a9fe87aaf57f69`.
+Actual Xcode archive: `~/Library/Developer/Xcode/Archives/2026-11-12/MyLittleDays
+2026-11-12 15.56.19.xcarchive`. Signed Phone/Watch/Widget all0.2.11(98), existing
+App Store profiles/App Groups preserved,12locales, production API/auth IDs and
+demo0 verified, OTAoff/runtime0.2.11. All548frozen/467packaged files matched the
+reviewed source; native model tests35Watch+30Widget passed. Actual production JS
+contains Records-before-Care and per-metric growth history; all prior consent,
+collaboration, refresh, battery and Widget guard assertions passed. Exact Hermes
+recompilation matches signed SHA256
+`4510d29009902f5164417b8127f79de00cc93b35097b889ce1df2b1b324b3456`.
+Matching3-target dSYMs retained as`MyLittleDays-0.2.11-98.dSYM.zip` with SHA256
+`c513330df3c83b0a7d9b45f8f9a31d31ca89dea080bd0554a1731e316a6a7be2`.
+
+Expo doctor still reports19/21, the same two warning categories as successful97:
+legacy splash schema and newer recommended SDK patch versions; optional
+expo-dev-client lookup warnings also match97. Dependencies/configuration were not
+silently upgraded. Archive/export succeeded. Only this operation's3temporary
+distribution-certificate copies were removed; its temporary keychain/profiles
+are absent, managed credentials unchanged. Apple transfer/processing remain
+pending at this checkpoint; no native-device acceptance is implied.
+
+**05:06:12UTC /16:06:12Melbourne — Apple upload succeeded.** Apple validation
+at05:03:31UTC returned no errors. After a fresh production/store readback,
+altool26.40.1 uploaded17,433,278bytes successfully; delivery ID
+`7a55e081-b764-4b1c-9cd6-34c3c8f68ab4`. Receipts are
+`work/ui-release-20261112/apple-validation.json` and`apple-upload.json` and
+match the inspected IPA SHA256. Temporary uploader key copies were removed by
+the helper. Processing and internal availability are being checked separately;
+do not upload again or replace this delivery merely because processing is pending.
+
+**05:11:03UTC /16:11:03Melbourne — TestFlight98 available, verified.** Delivery
+`7a55e081-b764-4b1c-9cd6-34c3c8f68ab4` is COMPLETE with no warnings/errors;
+the same0.2.11(98) build is VALID, APP_STORE_ELIGIBLE and IN_BETA_TESTING. Existing
+internal Team(Expo) and Early Birds memberships were already present and were
+independently verified. Public0.2.10(96) remains READY_FOR_SALE, no active review
+submission. Final acceptance is`work/ui-release-20261112/completion.json` with
+fresh Apple readback, frozen-source and signed-artifact hashes, test receipts,
+matching dSYMs and temporary-credential cleanup. No backend/SQL/configuration
+deployment, OTA, GitHub publication, external beta review or App Store review was
+performed. Physical installation/acceptance and the previously noted broad
+browser midnight-test issue remain separate outstanding items; the scoped
+navigation/growth regressions passed. Pending account-scoped backend locks and
+metadata-only logging are not part of a TestFlight deployment.
+
 ## AI performance backend release — 12 November 2026
 
 The owner authorized production deployment followed by App Store review of the
@@ -5124,7 +10538,855 @@ Preparation is not deployment or review submission. Local operation receipts in
 Physical-device acceptance and production latency gains remain unverified until
 demonstrated; do not substitute generic health or local tests for those checks.
 
-## Multi-child backend in production, 19 November 2026
+**12 November, publication checkpoint:** backend source was published through
+the GitHub plugin as `066e2fc06970962142c49525821e69aed3551197`, tree
+`f05c9964583dcffcacc1a8ad2c9057a6e17a989d`, over expected parent `e267385`.
+The frozen archive SHA256 is
+`eacf6383c11e12a7f959b1d1446ef1663533002c830c526cf7c94aaf57018002`.
+Fresh frozen-source Docker .NET 10.0.401 / SQL Server 2022 verification passed
+946 API + 157 migrator tests, zero failures/skips; non-incremental Release build
+had zero warnings/errors and test discovery succeeded. Only this operation's
+disposable SQL container/network were removed; reports retained. No production
+query, purge or appsetting write was made.
+
+Push CI is run `43161565916`. Browser control repeatedly failed on Chrome
+navigation/state retrieval, including after resetting the control session.
+The GitHub connector can publish source/read CI but exposes no workflow-dispatch
+operation; its fetch endpoint does not support environment-administration reads.
+The owner was asked to reconnect Chrome's Codex extension. Until connection is
+restored, current environment/target/configuration cannot be freshly checked and
+the existing manual deployment has not been dispatched. Do not add an automatic
+deployment trigger or bypass protection gates to work around the UI failure.
+
+Apple readback at05:26UTC confirmed98 is VALID/APP_STORE_ELIGIBLE, public96 remains
+READY_FOR_SALE, zero active reviews, twelve retained complete screenshots and
+complete review contact details. Review preflight is saved under
+`work/ui-review-20261112/`; its mutation steps require independent backend
+deployment verification first. No version draft, review submission or replacement
+upload was created at this checkpoint. Production deployment, runtime acceptance,
+App Store review submission and physical-device verification remain outstanding.
+
+**05:31:47UTC — cloud CI/artifact preflight complete, deployment still blocked:**
+CI `43161565916` completed successfully for `066e2fc`; its API job again passed
+946 API + 157 migrator tests, no failures/skips, with TypeScript/browser job also
+successful. CI artifact `13918481504` ZIP SHA256
+`d4b1243b79573cf4d155c5eac1c4002ca9aaac10f511348dd29f1318eacc9748`
+contains the exact commit, account-scoped state methods, lightweight projections,
+safe metadata event and no former failure-body SQL writer. Existing revocation,
+family diagnostics and conditional scoped reads are present. Reviewed settings
+SHA256 `4060e469e75b21856c38351f78ef250cb164e5f6f9731f550af304f41cb5bb5f`
+matches the false capture default. Receipt:
+`work/ai-perf-release-20261112/artifact-audit-13918481504.json`.
+This is the push-CI package, not proof of Azure deployment. No live DbUp no-op,
+Azure runtime/configuration verification, signed-in SQL or device acceptance was
+performed. Do not create a `production-verified.json` receipt until actual
+deployment evidence exists. The trusted branch remains at `066e2fc` for the
+pending manual workflow; local completion notes have not advanced its head.
+
+**05:49:53UTC — retry after Chrome restart still blocked:** a newly connected
+Chrome session was detected, but fresh navigation and screenshot calls failed;
+reading an existing Google tab also failed. No browser action reached GitHub or
+Azure. GitHub connector readback independently confirmed trusted head `066e2fc`
+and only successful push CI `43161565916`, with no deployment run for that SHA.
+The available connector still exposes no workflow-dispatch operation. No Azure
+settings, database records, deployment gates or Apple review state were changed.
+The owner can initiate the existing workflow at
+`https://github.com/github4me/my-little-days/actions/workflows/deploy-family-pilot.yml`
+using **Run workflow**, branch `feature/family-invitations`,
+`database_bootstrapped=true`, `adopt_ef=false`; expected release SHA is `066e2fc`.
+Retain the target/protection checks above; initiation alone is not deployment
+acceptance. Once a run exists, verify its migration/cleanup, immutable artifact
+and production readiness before the prepared Apple submission. Do not create a
+new automatic trigger, reuse an older revision's deploy job, or advance the
+frozen branch as a workaround for browser control failure.
+
+**06:16:11UTC /17:16:11Melbourne — owner-dispatched backend release verified:**
+manual workflow `43165921848` on `feature/family-invitations` succeeded at
+`066e2fc06970962142c49525821e69aed3551197`. The selected SHA and SQL bootstrap
+guard passed; `adopt_ef=false`. TypeScript/browser verification passed and the
+release again passed 946 API +157 migrator tests, zero failures/skips.
+
+Migration job `131009320658` used the expected hosting tenant/subscription,
+resource group, SQL server and `little-days-family`. Preflight/apply/postcheck
+each reported zero pending scripts. Inspection of the frozen migrator confirms
+these successful checks include journal SHA256 and actual schema-catalog
+verification, not just a pending-script count. No new migration scripts ran.
+This run's exact firewall rule `github-db-43165921848-1` was removed with absence
+verification, and the additional recovery-cleanup step passed. No unrelated
+operator rule or production family payload was removed by this verification.
+
+Deployment job `131009684673` downloaded API artifact `13919499167`; its logged
+SHA256 `4c3a4dfd61c07c462c0c8117c690fab49660de772c43d6fd6facab9fb78e64a7`
+matches the independently downloaded/audited archive. Assembly SHA256
+`5a2c02db7b485fc26c255b67cd83dc8216456825bc62665fa3fba91a3d21a287`
+matches the earlier push-CI candidate. Exact revision, account-scoped locks,
+state projections, metadata-only failure logging and retained authorization/
+revocation/conditional-read markers passed; reviewed settings match. Marker
+checks supplement, not replace, the passing behavioral tests.
+
+Azure's response in the deployment log reported OneDeploy
+`831baedd-1eaa-48ac-a4da-a8078d5eea78`, status4, complete=true, active=true,
+finished06:13:50UTC for `little-days-api-522fpstfbtds2`. There were no package
+build errors/warnings. Independent serial checks at06:14:56UTC returned
+live200, ready200 and unauthenticated scoped401 with no-store/Bearer. These
+checks are not signed-in SQL acceptance or independent proof of every worker's
+revision. The production receipt is
+`work/ai-perf-release-20261112/production-verified.json`.
+
+The earlier manual run `43165822505` selected `master` and was rejected by the
+trusted-branch validation. Its migration/deployment jobs were skipped; it did
+not overwrite the successful release or change production through that workflow.
+No automatic trigger or protection bypass was introduced.
+
+Remaining evidence gaps: fresh Azure appsetting/protection/SKU readback, separate
+Kudu/all-worker retirement readback, authenticated runtime AI/family operations,
+two-phone/native acceptance and measured latency improvement. The published
+capture option getter always returns false even if a legacy override remains;
+old rows retain existing seven-day cleanup and no purge was performed here.
+This turn only checked the owner's deployment and recorded local evidence;
+it made no new Azure/GitHub/Apple external writes. Apple0.2.11(98) review is still
+outstanding, and no claim of review submission or phone acceptance is made.
+
+**06:23:15UTC /17:23:15Melbourne — Apple0.2.11(98) submitted, waiting for review:**
+after explicit owner authorization and the independently verified backend release,
+fresh Apple preflight confirmed latest build98 VALID/APP_STORE_ELIGIBLE, exact
+frozen signed artifact/configuration and no competing active submission. Existing
+production0.2.10(96), twelve complete screenshots, store listing/contact fields
+and `AFTER_APPROVAL` release policy were preserved. Existing approved purchases
+were not resubmitted; no new binary upload, cloud build or credentials were needed.
+
+App Store Connect app `6809826484` → iOS version0.2.11 was created as
+`8501a67d-19a7-4be1-a896-10397bb192af`; its retained en-AU localization received
+only the prepared What's New text, and review notes were updated to describe
+this release and deployed diagnostic changes accurately. Build
+`7a55e081-b764-4b1c-9cd6-34c3c8f68ab4` was selected. Review submission
+`e7fb9fdb-78ff-4a18-a3c8-727ed1b79475` contains only this version. Apple accepted
+`submitted=true` at06:23:03.878UTC; subsequent GET readback confirmed both version
+and submission **WAITING_FOR_REVIEW**, not merely READY_FOR_REVIEW.
+
+The existing guarded API operator used the existing submission key only in
+memory, with no private contact/key data printed. Receipt:
+`work/ui-review-20261112/completion.json`; detailed record:
+`docs/APPLE-REVIEW-0.2.11-98-2026-11-12.md`. Do not duplicate this submission.
+Automatic release after approval remains the prior policy. Apple approval,
+public availability of0.2.11 and native/two-phone acceptance are still separate
+outstanding outcomes. No recurring monitor or additional Azure/GitHub change
+was made during this Apple submission.
+
+## Read-only production timing log retrieval — 16 November 2026
+
+Use the hosting directory `reticle.com.au`, subscription
+`4768a858-f23f-4a39-bb64-eabc9c142627`, resource group `my-little-days-pilot-rg`,
+App Service `little-days-api-522fpstfbtds2`. In the signed-in portal, Monitoring →
+Log stream → Runtime shows an instance and a selectable lookback (up to 90 minutes
+on this check). A connecting spinner is not timing evidence.
+
+For the retained sample, use the same signed-in browser and the app's SCM host
+`little-days-api-522fpstfbtds2.scm.azurewebsites.net`. The documented read-only path
+`/api/logs/docker` lists file dates/sizes, and `/api/logs/docker/zip` downloads
+the available container logs ([Microsoft instructions](https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container#access-diagnostic-logs)).
+Keep the temporary archive private. Check ZIP integrity, read only the app's
+`*_default_docker.log` entries, and aggregate the fixed `Family sync`, `SleepAiTiming`
+and safe failure templates. Exclude SCM/platform logs, do not extract payloads or
+publish correlations, and delete only the temporary download after verification.
+This read returned two application files (14 and 15 Nov UTC). See the
+[sample windows and results](PRODUCTION-PERFORMANCE-2026-11-16.md); no retention or
+logging setting needs changing for this procedure.
+
+## 16 November 2026 — account sync optimisation, iOS TestFlight 99
+
+Target My Little Days, Apple app `6809826484`, bundle `com.littledays.babylog`, team
+`A9974KXQ4G`. Both the Australian and US public listings returned 0.2.11. Use
+0.2.12 (99) for this TestFlight release. Production API deployment is independent.
+The frozen mobile source is tree `cb1197f645d41d2f65d553cbad38914e277d0896`.
+It carries the six account-sync source/test files over build 98, plus version
+metadata. The signing workflow and receipts are in `work/account-sync-testflight-20261116/`.
+
+If App Store Connect returns `403 FORBIDDEN.REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED`,
+the Account Holder should sign in to [Apple Developer Account](https://developer.apple.com/account/)
+for this team and review the agreement banner. Also check **Business → Agreements**
+in [App Store Connect](https://appstoreconnect.apple.com/business) for a pending
+agreement. Apple does not name the document in this API error. Existing signing
+credentials suffice for a local archive while the account status propagates.
+Verify access by reading this app, its latest builds and the published version
+through App Store Connect before upload. After transfer, verify the delivery,
+processed build and the existing internal beta groups separately.
+
+For a local archive during an Apple account-access interruption, use the three
+existing **App Store** profiles in the Expo project `@expo4chao/little-days`.
+In the temporary release checkout, set **build → production → credentialsSource**
+to `local`. The operation script `managed-local.cjs` reads the existing signing
+material from Expo, checks each profile against the previous signed IPA and
+matches its certificate, team, bundle ID, expiry and distribution entitlements.
+It stages the certificate and profiles outside the project, excludes the temporary
+credentials manifest from the EAS archive and removes these copies after the
+local build. Verify the three signatures and the production configuration in
+the exported IPA. For an independent Apple delivery check, use Xcode’s
+`altool --build-status --delivery-id` with the UUID from an actual upload receipt.
+
+The 0.2.12 (99) archive completed at 03:17 UTC on 16 Nov. The IPA SHA-256 is
+`5b903efbcf289b3409365dbf075b60db3f1fb4830ca229dc85a2b1801fc2522f`.
+The exact source passed type checking and 1,379 mobile tests, plus 35 Watch
+and 30 widget model tests during the native build. Inspection verified the app,
+Watch and widget signatures, matching dSYMs, production settings and the
+account-sync change in the signed Hermes bundle. The temporary signing copies
+and keychain were removed.
+
+At 03:20 UTC Apple rejected the upload before issuing a delivery UUID. Both
+the version-specific validation and the upload with Apple ID `6809826484`
+returned `403 FORBIDDEN.REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED`, directing
+the Account Holder to **Business**. The upload request ID was
+`5DSUHWXSQ2HEG5SCGSZ5A6CYBM`. This occurred after the Account Holder reported
+that Apple showed the agreement as accepted. To resume, check access for this
+team, confirm build 99 is available, then validate and upload the retained IPA.
+
+On resuming, the signed-in **My Little Days** Apps page named the updated
+**Apple Developer Program License Agreement**. On **Apple Developer → Account**
+for team `A9974KXQ4G`, the original history entry showed 14 October 2026.
+The review dialog displayed the revision dated 29 October. After the Account
+Holder's action, reloading the account showed that revision in **Agreements**
+with an acceptance date of 16 November 2026. The agreement history and the
+submission API can update at different times. Retry the signed release after
+the app and build queries succeed.
+
+**Completed 16 November.** At 03:42 UTC App Store Connect confirmed build 98
+was the latest and build 99 was available. Apple validated the retained IPA at
+03:44 and accepted the upload at 03:46, delivery ID
+`8c04079d-5a0d-4f25-afdb-21e3e95b2957`. At 03:55 the delivery was
+`COMPLETE` with zero errors or warnings. The 0.2.12 (99) build was `VALID`
+and `IN_BETA_TESTING` for **Team (Expo)** and **Early Birds**. App Store
+Connect still listed 0.2.11 (98) as the public release. The final checks are
+in `internal-testflight.json` and `apple-status-1794801351545.json` in the
+operation directory.
+
+### App Review submission for 0.2.12 (99)
+
+On 16 November 2026 at 04:30:19 UTC (3:30 p.m. Melbourne), Apple accepted
+submission `ad260deb-8fc9-4e43-bdf6-814538a84759` for My Little Days
+(`6809826484`). Its sole item is iOS version
+`3e279a6b-2a4b-41c6-8bef-4f14a394391e`, linked to the verified TestFlight
+build `8c04079d-5a0d-4f25-afdb-21e3e95b2957`. A fresh read at 04:30:46 UTC
+confirmed both the version and submission were `WAITING_FOR_REVIEW`.
+
+The en-AU release notes describe fewer account checks when reopening the app
+and immediate invitation checks on opening Family sharing. App Store Connect
+retained the public listing, all twelve screenshots, the review contact and
+the existing `AFTER_APPROVAL` release setting. To check progress, open
+**App Store Connect → My Little Days → App Review** and select this submission.
+The submission receipt and the submitted notes are in
+`work/account-sync-review-20261116/`.
+
+## 18 November 2026 — transient sign-in recovery, TestFlight 100
+
+Release target is My Little Days, Apple app `6809826484`, bundle
+`com.littledays.babylog`, team `A9974KXQ4G`. At 10:02 UTC, App Store Connect
+confirmed public version 0.2.12 (99), build 99 as the latest upload, and build
+100 available. The candidate is 0.2.13 (100).
+
+The frozen source tree is `dc04047998c5de29b85e508ba5487cbbc66df75e`, based on
+build 99's tree `cb1197f645d41d2f65d553cbad38914e277d0896`. Its changes are
+`src/family/auth.native.ts`, the corresponding regression tests, and the three
+version metadata files. OAuth `temporarily_unavailable` and `server_error`
+responses enter the existing connection retry flow. Late refresh errors are
+checked against the session generation before classifying credential failures.
+Previously persisted reauthentication barriers require one successful sign-in.
+
+The operation directory is `work/auth-refresh-testflight-20261118/`. The exact
+source passed type checking and all 1,387 mobile tests at 10:04 UTC. Source
+archive SHA-256 is
+`5fcb81e56e4f75fdd9008a276a0c6be7573bad16e7dac5c6073a084f33f1fe3e`.
+
+Use the existing local App Store archive procedure described for build 99.
+Resolve Expo project `@expo4chao/little-days`, environment **production**, and
+verify all five public API/Entra settings through `credentials()` before the
+archive. The temporary source uses `build.production.credentialsSource=local`,
+and the existing three App Store profiles are checked before use. Its staged
+build number 99 increments locally to 100. Check runtime 0.2.13, disabled OTA,
+the phone/Watch/widget signatures, the embedded authentication fix and matching
+symbols in the exported IPA. Remove the operation's temporary signing copies.
+
+Validate and upload with Apple's tooling. Verify delivery completion and
+`VALID` processing, then confirm build 100 is available to **Team (Expo)** and
+**Early Birds** under **App Store Connect → My Little Days → TestFlight**.
+Enter the sign-in recovery testing notes in **en-AU** and **zh-Hans**. Record
+the resulting delivery, processing and group receipts here after completion.
+
+The local archive completed at 10:12 UTC. Its IPA SHA-256 is
+`08aee575e653f9c3c13e1470a2095d44a71ea771f5fa4163b72e4198318e6d71`.
+All 35 Watch and 30 widget model tests passed. Inspection verified the three
+signatures, production configuration, disabled OTA, the authentication recovery
+module in the signed Hermes bundle, and matching dSYMs. Temporary signing
+copies and the build keychain were removed.
+
+Apple validation succeeded at 10:15 UTC and upload succeeded at 10:17:37 UTC,
+delivery `5562706d-4434-461e-9ccf-82a4fc78a854`. Both returned zero errors and
+warning 90725. Apple reports that the current iOS 26.5 SDK must be replaced
+with iOS 27 SDK or later for uploads from April 2027. The 10:17:54 readback
+showed this delivery as `PROCESSING`; TestFlight availability awaits processing.
+
+**Completed 18 November.** At 10:20:42 UTC the delivery was `COMPLETE` and
+the build was `VALID`. At 10:22:52 UTC, readback confirmed 0.2.13 (100) was
+`IN_BETA_TESTING` for the existing **Team (Expo)** and **Early Birds** groups.
+Both en-AU and zh-Hans testing notes were saved and read back. One App Store
+Connect request timed out while checking group distribution; the retry read
+current membership before adding any missing relationship and then verified
+both groups. Receipts are `apple-upload.json`, `apple-status-*.json`,
+`beta-notes-*.json`, and `internal-testflight.json` in the operation directory.
+Physical-device acceptance of the repaired transient sign-in recovery remains
+pending.
+
+## 18 November 2026 — Lock Screen sleep control, TestFlight 101
+
+Target: My Little Days, Apple app `6809826484`, team `A9974KXQ4G`, bundle
+`com.littledays.babylog`; Expo project `@expo4chao/little-days`, environment
+**production**. Candidate 0.2.14 (101) adds the approved closed-eye/Zzz and
+smiling-baby sleep control to the existing widget extension. No Azure schema,
+backend, App Group entitlement or public App Store submission changes are needed.
+The previously distributed sign-in recovery patch remains in the baseline.
+
+Initial source tree `72d0fa4f68e51e3032028613518da9022daaba72` passed 1,387
+mobile checks but was superseded before archiving/upload: native visual inspection
+showed filled-in symbol strokes. The final symbols use actual outlined paths.
+Keep this initial source/verification evidence separate from the final candidate.
+Final build operation: `work/lockscreen-sleep-final-testflight-20261118/`.
+The intermediate v2 tree was also superseded before archive: the control-only
+intent is hidden from the Shortcuts catalog to avoid exposing its internal
+state parameter. Both superseded trees remain as verification evidence only.
+Native model, visual and device-attempt evidence:
+`work/lockscreen-sleep-testflight-20261118/`.
+
+Follow the existing local signed-archive and Apple direct-upload procedure.
+Recheck resolved production API/Entra settings, OTA disabled, runtime, phone/
+Watch/widget signatures, new widget sources, compiled symbol catalog and native
+App Intents metadata in the actual IPA. Verify Apple processing and both existing
+internal groups (**Team (Expo)**, **Early Birds**) separately from upload success.
+Publish bilingual What to Test instructions. Never substitute the synthetic
+preview app for the TestFlight binary or use its fixtures in the real App Group.
+
+Device setup after updating: open My Little Days once and allow its saved
+records to appear; long-press the Lock Screen → Customize → Lock Screen →
+replace a bottom control → select **My Little Days → Sleep recording / 睡眠记录**.
+Expected: closed-eye/Zzz starts a local sleep record; smiling baby ends it;
+opening My Little Days imports the original timestamps and syncs with the family.
+A sync marker indicates pending local work. Verify true locked execution,
+repeated presses, reopening after process termination, and a second family
+member's receipt with intentional real records. Automated tests used synthetic
+data only. The connected iPhone was locked at the initial native launch attempt,
+so these physical acceptance checks remain pending.
+
+Final frozen source tree: `475cd37b254bc399940de18cd1942087a7e54acf`, based on
+TestFlight100 tree `dc04047998c5de29b85e508ba5487cbbc66df75e`. All 557 source
+files are pinned; only the reviewed native control/widget files, plugin/tests,
+localizations, symbol assets and version metadata differ. Source archive
+`artifacts/MyLittleDays-0.2.14-101-source-final.tgz` has SHA-256
+`b88a5b40e2c816dbf4f8c81df652a1177f517348e3fdda866c6ca79e4d92a84d`.
+The final frozen mobile verification passes all 1,387 checks. The release is
+being archived locally; upload/processing/group availability remain separate
+pending steps until recorded below.
+
+Archive/export completed at 11:01:58 UTC. The store-signed IPA SHA-256 is
+`caaae0b44f142ea7512441ee54059b4f831619b73ead2baf9690c60441010997`.
+The actual package has matching 0.2.14 (101) phone/Watch/widget identities,
+production settings and disabled OTA. Both outlined symbol assets and
+`SetBabySleepingIntent` metadata are present in the signed widget extension.
+Generated native sources match the frozen input. The signed Hermes bundle,
+retained account/sync safeguards and matching native dSYMs were verified.
+Post-install native tests pass 35 Watch and 41 widget/queue cases. Temporary
+signing copies and build keychain were removed; managed credentials were not
+changed. Physical locked-control acceptance remains pending.
+
+Apple validation succeeded at 11:06:13 UTC with zero errors and the previously
+known warning 90725: uploads from April 2027 need iOS27 SDK/Xcode27 or later.
+The current iOS26.5 SDK is accepted for this upload. Upload was then initiated;
+its delivery and tester availability must be verified separately.
+
+Upload succeeded at 11:10:11 UTC with delivery UUID
+`3a869610-581c-4a01-8a82-516afba2670d`, zero errors and the same SDK warning.
+The uploaded SHA-256 matches the inspected IPA above. Apple still reported
+`PROCESSING` at 11:13:01 UTC; no duplicate upload was attempted. The public
+App Store version remained 0.2.12 (99), `READY_FOR_SALE`.
+
+Apple processing completed by 11:14:09 UTC. Final verification at 11:14:32 UTC
+confirmed 0.2.14 (101), build UUID matching the delivery above, `VALID` and
+`IN_BETA_TESTING` in both **Team (Expo)** and **Early Birds**. The existing group
+assignments were already present; no new tester groups were created. Chinese
+(`zh-Hans`) and English (`en-AU`) What to Test notes were written and reread,
+including setup, pending-local status and app-open family synchronization.
+Receipts: `apple-upload.json`, `apple-status-1795000449546.json`,
+`beta-notes-*.json` and `internal-testflight.json` in the final operation directory.
+This completes TestFlight delivery only; no App Review submission or backend
+deployment was performed. Public 0.2.12 (99) remains unchanged. Actual locked
+control execution and subsequent family receipt on physical devices remain
+acceptance gaps; installing the isolated native preview host does not close them.
+
+## 18 November 2026 — Control symbol correction, TestFlight 102
+
+User authorized TestFlight delivery of the local icon correction. Target remains
+My Little Days / Apple app `6809826484` / team `A9974KXQ4G`, Expo
+`@expo4chao/little-days`, production configuration, store distribution with OTA
+disabled. Version 0.2.14 (102) is based on the exact build-101 source tree above.
+Frozen tree: `7a2d9db84c036b99aa5e1086093bcf9f53c024f9`. Only the two symbol
+assets, control rendering modifiers, asset regression test and build metadata
+differ. No backend deployment or App Review submission is part of this operation.
+
+The compiled native symbol probe reproduced missing small/large assets before
+the correction and loads all 54 baby symbol scale/weight combinations afterward.
+Larger cap-height-relative artwork and template/monochrome rendering are included.
+Actual Lock Screen system hosting remains an acceptance gap. Evidence is in
+`work/lockscreen-icon-fix-20261118/`; release receipts are in
+`work/lockscreen-icon-testflight-20261118/`.
+
+At 12:26:20 UTC, Apple showed build 101 as latest, build 102 absent and public
+0.2.12 (99) unchanged. Use the existing local signed archive, IPA inspection,
+matching dSYM, temporary-signing cleanup and direct Apple validation/upload
+procedure. Require Small/Medium/Large and Ultralight/Regular/Black vector masters
+for both icons in the actual signed asset catalog, then confirm `VALID` and
+both existing internal groups. Publish bilingual What to Test notes. Update and
+open the app once; if a cached icon persists, remove/re-add Sleep recording in
+Lock Screen customization. Verify both off/on icons on an actual locked phone.
+
+Frozen source archive SHA-256:
+`f7eeacf21b47a0616791986a2c1801ca483a84d430fc89d8ff872e2ff5a16999`.
+All 1,388 mobile checks passed at 12:27:59 UTC. Local archive/export completed
+at 12:34:59 UTC; native post-install checks passed 35 Watch and 41 widget cases.
+IPA `artifacts/MyLittleDays-0.2.14-102.ipa` SHA-256:
+`2b18950a02af5d90fd71e153f0a19e098e73834822171b0da079ec7e42e926a2`.
+Package inspection confirmed phone/Watch/widget 0.2.14 (102), store signatures,
+production identifiers/configuration, disabled OTA, frozen source preservation,
+signed Hermes equivalence and matching dSYM UUIDs. Signed Assets.car contains
+all 18 symbol masters (2 icons × 3 sizes × 3 weights); App Intent metadata and
+template/monochrome modifiers are present. Temporary signing copies/keychain
+were removed without changing managed credentials. Apple transfer is pending.
+
+Apple validation succeeded at 12:37:20 UTC with zero errors and nonblocking
+warning 90725 (iOS27 SDK becomes required in April 2027). Direct Apple upload
+started after validation; delivery, processing and internal availability are
+separate checkpoints and must be recorded below before claiming distribution.
+
+Completed: upload succeeded at 12:39:30 UTC, delivery/build UUID
+`77525530-e719-4dbd-be81-09ddfb658149`. At 12:42:53 UTC, readback confirmed
+0.2.14 (102) as `VALID` / `IN_BETA_TESTING` in **Team (Expo)** and **Early Birds**.
+Chinese (`zh-Hans`) and English (`en-AU`) testing notes were saved and reread.
+The public 0.2.12 (99) release remains unchanged. Receipts: `apple-upload.json`,
+`apple-status-*.json`, `beta-notes-*.json`, `internal-testflight.json` in the
+build-102 operation directory. Actual selected/unselected Lock Screen rendering
+on the user's physical phone remains to be confirmed after installation.
+
+## 18–19 November 2026 — Larger control icons, TestFlight 103
+
+User authorized TestFlight delivery after reviewing the enlarged baby icons.
+Target: My Little Days, Apple app `6809826484`, team `A9974KXQ4G`, Expo project
+`@expo4chao/little-days`, production configuration and store distribution.
+Version 0.2.14 (103) is frozen at tree
+`200eef73b2136e4e7058c4ac416e407a62abc178`, based on build-102 tree
+`7a2d9db84c036b99aa5e1086093bcf9f53c024f9`. Only the two baby symbol assets and
+build metadata differ. No backend, authentication, synchronization or intent
+logic changes; no public App Review submission is part of this operation.
+
+The native comparison measures about 40–43% larger symbols with thicker outlines.
+All 54 new symbol scale/weight loads passed, with previous icons and the system
+camera as references. Physical preview installation succeeded, but launch was
+denied after the phone locked; rendering evidence used the existing simulator.
+Actual Lock Screen appearance remains an acceptance gap. Visual evidence:
+`work/lockscreen-icon-size-20261118/`. Release operation:
+`work/lockscreen-large-icon-testflight-20261119/` (local execution crosses midnight).
+
+At 12:58:22 UTC on 18 November, Apple showed build 102 latest, build 103 absent
+and public 0.2.12 (99) unchanged. Follow the existing local signed archive,
+frozen-source/IPA/dSYM checks, temporary-signing cleanup, direct Apple validation
+and upload procedure. Verify all 18 signed symbol masters and `VALID` /
+`IN_BETA_TESTING` in Team (Expo) and Early Birds; save/read back bilingual notes.
+After updating, open the app once and inspect both Sleep recording states on the
+Lock Screen. Remove/re-add the control only if its previous icon remains cached.
+
+Source archive SHA-256:
+`bbc0dd231c2b83ce694964c50348dfc8f2212aa39f0c400806294a5ec5e42f11`.
+All 1,388 mobile checks passed at 13:00:02 UTC. Local archive/export completed
+at 13:07:47 UTC (00:07 AEDT on 19 November). Native post-install tests passed
+35 Watch and 41 widget cases. IPA `artifacts/MyLittleDays-0.2.14-103.ipa`
+SHA-256: `b9e749a8b825a0282e91fb6cc916380ad6478b06b9579d845537cabe63773dde`.
+Actual phone/Watch/widget identities, 0.2.14 (103), signatures, production
+configuration, disabled OTA, frozen input preservation, signed Hermes and dSYM
+UUIDs were verified. All 18 symbol masters are present in signed Assets.car.
+Temporary signing copies/keychain were removed; managed credentials unchanged.
+Apple transfer and tester availability remain pending until recorded below.
+
+Apple validation passed at 13:10:47 UTC and upload succeeded at 13:13:26 UTC,
+delivery UUID `018ef1f8-41b8-4694-b2f1-3b7699acbd33`, matching the inspected IPA
+SHA-256. Both returned zero errors and the same nonblocking 90725 warning about
+the April 2027 iOS27 SDK requirement. Upload completion is not processing or
+tester availability; those checkpoints are recorded separately below.
+
+Completed at 13:16:55 UTC on 18 November (00:16 AEDT on 19 November):
+Apple delivery `COMPLETE`; 0.2.14 (103), build
+`018ef1f8-41b8-4694-b2f1-3b7699acbd33`, verified `VALID` /
+`IN_BETA_TESTING` in **Team (Expo)** and **Early Birds**. Both en-AU and
+zh-Hans What to Test notes were saved and reread. Public 0.2.12 (99) remains
+unchanged. Completion receipts: `apple-upload.json`, `apple-status-*.json`,
+`beta-notes-*.json`, `internal-testflight.json` in the build-103 operation folder.
+The larger artwork is distributed; actual build-103 Lock Screen visual
+acceptance on the user's phone is still outstanding.
+
+### 19 November 2026 — local Lock Screen icon alignment follow-up (not released)
+
+- Reporting iPhone `B99FF739-4927-5B64-B9FF-DE57FDA481FE` was read-only verified
+  on 0.2.14 (103). It remained passcode-locked during testing.
+- Local icon-only correction selects `BabyAwakeCentered` / `BabySleepingCentered`;
+  template-v3 margins, cap-band centering, Zzz inside the forehead, and 44→36
+  cap-height reference. No backend, cloud settings, credentials or account data
+  changed. TestFlight remains 103; no new App Review submission.
+- An isolated simulator host `com.littledays.widgetlayoutpreview` with a no-op
+  control extension exercised the real Controls gallery. Evidence:
+  `work/lockscreen-control-alignment-20261119/system-gallery.png` and
+  `control-ui-7.xcresult`. Native widget type checking passed; final physical
+  locked-screen acceptance remains pending. No real sleep records were changed.
+
+### 19 November 2026 — TestFlight 0.2.14 (104), centered baby controls
+
+User authorized TestFlight distribution. Frozen source tree `aa6d3f7014bedd1cebfac5e1bd562f60871f5161`
+from build-103 tree `200eef73b2136e4e7058c4ac416e407a62abc178`; only control image
+references, two new symbol sets, generator, associated asset-copy checks and
+build metadata differ. Source archive SHA-256 `1c56716628b0f3c18e4015257a019851d990189abd9fc7db37bd46d111298b06`.
+Operation evidence: `work/lockscreen-centered-testflight-20261119/`.
+Live Apple preflight found 103 latest, 104 absent, and public 0.2.12 (99) unchanged.
+Local verification/build/upload/processing remain separate checkpoints below.
+
+Local verification passed: 1,388 mobile checks, 35 Watch and 41 Widget model
+tests. Signed IPA SHA-256 `9355a9d93ac43047bb340596aabea7d6c1e21b9e70336469134691b01381d767`.
+Phone/Watch/widget all resolve to 0.2.14 (104), expected production identity,
+App Groups and disabled OTA. Signed Hermes matches the reviewed source. The
+new 18 symbol masters retain template v3 and identical sleep/wake baselines;
+App Intent metadata is unchanged from 103. dSYM UUIDs match all executables.
+Temporary signing copies and keychain were removed; managed credentials unchanged.
+Apple validation/upload/processing still pending at this checkpoint.
+
+Apple validation succeeded at 18:01:54 UTC and upload succeeded at 18:03:42 UTC
+on 18 November (05:03 AEDT, 19 November), delivery
+`99f6e4a4-7a11-4a96-9dd3-646e841d2265`. IPA hash matches the inspected artifact.
+Both returned zero errors and nonblocking warning 90725 (iOS27 SDK required
+starting April 2027). Processing and group availability are not yet established
+by the upload receipt; final checkpoint follows.
+
+Completed: readback at **2026-11-18 18:08:15 UTC / 19 November 05:08 AEDT**
+confirms delivery COMPLETE, 0.2.14 (104), build
+`99f6e4a4-7a11-4a96-9dd3-646e841d2265`, VALID / IN_BETA_TESTING in both
+**Team (Expo)** and **Early Birds**. English/Australian and Simplified Chinese
+What to Test notes were saved and reread. Public 0.2.12 (99) remains unchanged;
+no App Review or backend deployment was requested or performed. Final receipt:
+`work/lockscreen-centered-testflight-20261119/internal-testflight.json`.
+The corrected artwork is distributed. System Controls gallery rendering was
+verified locally; actual build-104 physical Lock Screen acceptance remains
+pending after the user's TestFlight update.
+
+### 19 November 2026 — App Review submission, 0.2.14 (104)
+
+User explicitly requested Apple review before starting multi-child work. Live
+preflight confirmed public 0.2.12 (99), no active review submission and latest
+104 APP_STORE_ELIGIBLE / VALID. Revalidated the frozen source, signed IPA hash,
+production configuration, tests, matching symbols and TestFlight receipts; no
+new binary or cloud build was required.
+
+Created iOS version `90b7e22f-f913-4b33-9f47-c21f8433e9ea`, linked existing build
+`99f6e4a4-7a11-4a96-9dd3-646e841d2265`, and retained all twelve complete screenshots,
+public listing fields and review contact. en-AU release notes describe Lock Screen
+sleep controls, centered/larger baby icons and transient sign-in recovery.
+Reviewer instructions distinguish on-device saving from later family sync and
+explain adding the control on iOS18+. Existing AFTER_APPROVAL release setting
+is retained. No multi-child implementation is included.
+
+Apple accepted submission `bcdf1c63-b705-4e3e-a81f-a06590eda740` at
+**2026-11-18 19:33:10 UTC / 19 November 06:33 AEDT**. Readback at 19:33:15 UTC
+confirmed both submission and version **WAITING_FOR_REVIEW**, with exactly one
+iOS version item and build104 linked. This is submission, not review approval
+or public availability. Physical build104 Lock Screen acceptance remains pending.
+
+To inspect: App Store Connect → My Little Days (`6809826484`) → App Review →
+0.2.14. Source, review notes, preflight/screenshot baseline and immutable mutation/
+readback receipts are in `work/lockscreen-review104-20261119/`. Public 0.2.12 (99)
+remained available at submission. No backend deployment was needed.
+
+## Multi-child planned rollout 2026-11-19
+
+**Planning only — no multi-child code, migration, cloud setting or Apple build was
+changed in this task.** See [the implementation plan](MULTI-CHILD-PLAN.md), including
+the legacy-child storage adapter, per-child operation scopes, native acceptance
+matrix and rollback boundary. The user requested planning after build104 review
+submission; that submission is not a multi-child release.
+
+The following manual steps are proposed for the future implementation. Proposed
+configuration fields below do not exist as a verified deployment contract yet;
+implement, test and reconcile their names before setting them.
+
+1. **Verify the actual target before rollout.** Existing recorded hosting target:
+   Azure Portal → `reticle.com.au` tenant
+   `7b7e6e31-a778-4334-aee2-e969fa27fd0e` → subscription
+   `4768a858-f23f-4a39-bb64-eabc9c142627` → resource group
+   `my-little-days-pilot-rg` → API `little-days-api-522fpstfbtds2`; SQL server
+   `little-days-sql-522fpstfbtds2`, database `little-days-family`.
+   These are recorded identifiers, not live verification in this planning task.
+   Check environment/slot, ownership, deployed SHA, SQL tier and actual GitHub
+   environment protections. The resource group's name does not make its data
+   disposable. Preserve paused infrastructure gates and unrelated settings.
+2. **Database then compatible API.** Use the current approved database/API
+   deployment route with a frozen release SHA. Add immutable DbUp scripts for
+   the child catalog, scoped records and operation metadata. Expected result:
+   original children keep their stable mappings, legacy records/receipts remain
+   intact, catalog/index/constraint verification succeeds and zero scripts remain
+   pending. Verify signed-in SQL-backed reads/writes with isolated fixtures and
+   both legacy and new API contracts; a generic health response is insufficient.
+   Ensure every serving API instance is compatible before enabling creation.
+3. **Open creation separately from data access.** Proposed location: App Service
+   → Settings → Environment variables → App settings;
+   proposed .NET setting `FamilyChildren__AllowAdditionalChildren=false` initially.
+   Proposed capability fields: `multiChildSchemaVersion`, `canAddChild`, and
+   `maxChildren`. Confirm implemented names and scope at release freeze. Set the
+   creation flag to `true` only after compatibility/native acceptance. Read back
+   the value and fresh capabilities; old clients still target the original
+   child. Disabling creation must not disable reading or syncing existing
+   additional children. Do not set a second parallel flag with conflicting scope.
+4. **Native release.** In Expo project `expo4chao/little-days`, read the resolved
+   production environment: `EXPO_PUBLIC_FAMILY_API_URL`,
+   `EXPO_PUBLIC_ENTRA_TENANT_ID`, `EXPO_PUBLIC_ENTRA_CLIENT_ID`,
+   `EXPO_PUBLIC_ENTRA_API_SCOPE`, `EXPO_PUBLIC_FAMILY_UI_DEMO=0`, runtime and OTA
+   settings. Preserve intended production values. Build/sign locally and upload
+   through Apple tooling; no paid EAS cloud build is authorized by this plan.
+   In App Store Connect → My Little Days (`6809826484`, team `A9974KXQ4G`) →
+   TestFlight, verify build processing and group availability separately from
+   physical iPhone/Watch acceptance. Submit review only under the eventual release
+   request, with the actual tested scope.
+5. **Recovery.** Before opening creation, record the minimum compatible backend
+   version and deployment artifact. If issues appear, close additional-child
+   creation and retain a backend capable of serving all existing children.
+   Do not roll back to a binary that ignores child storage, reassign the legacy
+   child, drop tables or purge durable operation receipts. Verify queued writes,
+   permissions and existing child visibility after any recovery action.
+
+### Backend compatibility check on 19 November 2026
+
+Verified existing [deployment run 43165921848](https://github.com/github4me/my-little-days/actions/runs/43165921848)
+and its Azure and DbUp job logs. The last deployment verified from these records
+is `066e2fc06970962142c49525821e69aed3551197`, with active OneDeploy
+`831baedd-1eaa-48ac-a4da-a8078d5eea78` at deployment and zero pending DbUp
+scripts at that time. Fresh production probes returned 200 from both health
+endpoints and the expected 401 Bearer responses from session, account, family
+V1/V2 snapshots, sleep/feed snapshot and AI job capabilities. The SCM read needed
+an authenticated session and Chrome automation timed out. Current per-instance
+SHA and authenticated production reads and writes were therefore unverified.
+
+A fresh run of the frozen `066e2fc` API against disposable Docker SQL passed 63
+tests with zero failures/skips. Coverage included V1 feed submission and retry,
+V1/V2 conditional snapshots, grant reauthorization, record collaboration, and
+durable AI jobs. The local-only multi-child implementation has no backend routes,
+DbUp scripts or release dependency. Keep the deployed package as the compatibility
+baseline. The working tree has unrelated AI and diagnostics differences from
+that package, so it is not a frozen multi-child backend candidate.
+
+### Multi-child backend implementation on 19 November 2026
+
+The family backend candidate is the existing production revision `066e2fc`
+plus the child-scoped API and DbUp `0015_FamilyChildren.sql`. The isolated
+worktree is `work/family-children-backend-066e2fc`. Deploy the additive SQL
+script before replacing the API, confirm catalog validation and zero pending
+scripts, then verify the serving package and signed-in V1/V2 and V3 reads on an
+isolated fixture. The script changes no existing table or row. The original
+profile, records and idempotency receipts stay in their original tables.
+
+Azure App Service → Settings → Environment variables → App settings uses
+`FamilyChildren__AllowAdditionalChildren=false` for the initial rollout. This
+defaults to false even if the setting is absent. `FamilyChildren__MaxChildren`
+defaults to 5 (range 2–10, including original and archived children). After
+deployment, authenticated `GET /v3/capabilities` should report
+`multiChildSchemaVersion: 1` and `canAddChild: false`. Test the legacy endpoint
+response shapes and child directory before raising the gate. Enabling creation
+requires all serving instances and account/family cleanup workers to be on a
+child-compatible backend. If creation is later disabled, keep serving existing
+children and their pending writes.
+
+Isolated Docker SQL verification passed 954 API and 159 migrator tests with
+zero failures or skips. The previous `066e2fc` runtime also passed 37 focused
+HTTP, full history, sleep/feed and deletion tests with 0015 applied in its
+disposable test fixture. The migration suite verifies a 14-to-15 upgrade,
+unchanged legacy rowversion/tombstone fingerprints, old writes after upgrade,
+trusted composite child keys and a verified no-op replay. Logs and frozen
+source hashes are under `work/family-children-backend-verification/`.
+The original workspace's pre-existing AI source drift caused 13 AI failures
+in its separate run. It is excluded from the isolated candidate. This task
+did not deploy or change production settings.
+
+### Multi-child backend release checkpoint
+
+The reviewed 15-file backend delta was published on the trusted release
+branch as `055c8692c34e44d8ab9f256712a8dc51d57e1823` over
+`066e2fc06970962142c49525821e69aed3551197`. The remote branch and Git tree
+`cba29c45d9abe490597249e8fbc8074f85972ce1` were verified. Source and branch
+receipts are under `work/family-children-prod-release/`.
+[Push CI 44404043240](https://github.com/github4me/my-little-days/actions/runs/44404043240)
+is separate from the manual production workflow. Its first attempt passed all
+1,113 API and SQL tests. The isolated family demo browser test failed while
+editing a milk amount (`135` expected, `1` received). The release commit changes
+only `server/` files. The isolated preview passed all nine browser scenarios
+locally at that revision. Both jobs in CI attempt 2 were verified successful.
+The manual workflow calls the same CI suite and requires it to pass before
+SQL migration.
+
+The manual workflow still uses `feature/family-invitations`,
+`database_bootstrapped=true` and `adopt_ef=false`. Initial operations were
+blocked by the signed-out GitHub browser session. Read-only production
+preflight found both health routes at 200, the legacy session route at 401
+and the new capability route at 404 before deployment. These responses were
+confirmed again while awaiting GitHub login on 19 November 2026 Melbourne
+time. After sign-in, GitHub showed that `family-database` and `family-pilot`
+each allowed only `feature/family-invitations`, had their deployment flag set
+to `true`, and named the expected production SQL and API. The existing
+protection settings were left in place. The manual workflow was dispatched
+as [run 40](https://github.com/github4me/my-little-days/actions/runs/44406955097)
+with the inputs above. Its validation job resolved the intended `055c869` SHA.
+
+Production deployment completed at 09:08 Melbourne time on 19 November 2026.
+The release workflow passed 954 API tests, 159 database migrator tests, and
+the TypeScript/browser checks. On `little-days-family` it found exactly one
+pending script, `0015_FamilyChildren.sql`, applied it, and verified the live
+catalog and journal with `Pending database scripts: 0`. The workflow confirmed
+removal of its own temporary SQL firewall rule. The migration creates the two
+child tables and their indexes and grants without rewriting existing records.
+
+App Service OneDeploy `da2f51a0-3765-4098-b977-a4eae172e607` returned status 4,
+`complete: true`, and `active: true`, with no build errors or warnings. It used
+the API artifact `14476555655` (GitHub ZIP SHA256
+`5eddc7583cb9f43d577c145270fc73951c7c326dfb3a36a81a42ef39227513c0`).
+At 09:09 Melbourne time both public health routes returned 200. The legacy
+session, account and V2 snapshot routes returned 401 with Bearer and no-store
+for anonymous requests, as did both tested V3 routes. `/v3/capabilities`
+returned 404 before this deploy. Sanitized HTTP and screenshot receipts are in
+`work/family-children-prod-release/`.
+
+This release uses the default-disabled additional-child configuration. No
+App Service settings were changed. The Azure portal connection interrupted
+independent readback of that setting, and a production synthetic account was
+unavailable for authenticated capability and two-device sync checks. The
+previous API's 37 compatibility tests passed against the new schema in
+disposable SQL. Production probes do not establish authenticated legacy sync.
+
+### Shared sleep first-save release on 19 November 2026
+
+Backend candidate `66dbd8d0d7b8f0051d4f5b442e88092a8b5f8507` is the reviewed
+14-file server-only change over production `055c869`. GitHub and the isolated
+checkout agreed on tree `eeb009eb2b03ba5f996b14a8cf0c3b280f60196b`. The only
+new migration is DbUp `0016_SleepStartControl.sql` (SHA-256
+`03fa95ec6028395e47a9d2ce27c6d582631b0e610e9103848f012973fda6685d`), which
+adds nullable `SleepStartId` columns to `dbo.Families` and `dbo.FamilyChildren`.
+It contains no data update, backfill, record deletion or privilege change.
+
+Disposable SQL passed all 956 candidate API and 159 migrator tests. The exact
+published `055c869` runtime also passed 50 selected HTTP, legacy full history,
+scoped refresh, timer and child tests. Its modified test fixture applied the
+published 15 scripts, checked that `0016` was the sole pending script, applied
+it, verified zero pending scripts and replayed it. That exercise changed only
+the test fixture and embedded migration for the legacy run.
+
+Production uses [deployment run 41](https://github.com/github4me/my-little-days/actions/runs/44424423746)
+on `feature/family-invitations`, `database_bootstrapped=true`, `adopt_ef=false`.
+The existing `family-database` and `family-pilot` jobs apply the SQL migration
+before deploying the frozen API package. Read back the migration journal,
+temporary firewall cleanup, deployed package and production readiness after
+the run finishes. No new environment setting is needed. For a backend package
+rollback during this release, retain the two additive database columns.
+
+Run 41 completed successfully. The production migrator saw only `0016`,
+finished with `Pending database scripts: 0`, and reported that its temporary
+SQL firewall rule was removed. App Service OneDeploy
+`8b61ffe3-5b81-45da-9d9b-5d9fc2a55933` activated API artifact `14484035917`
+(GitHub ZIP SHA-256 `91246cbabd06157c03262b75ebc6dba2e1dc55ce3f34733f052e2905777602e3`).
+At 11:00:57 AEDT both health routes returned HTTP 200 after transient restart
+502s. The public V1 session and account, V2 snapshots and V3 routes still
+returned authenticated-route HTTP 401 with Bearer and no-store for anonymous
+requests. These probes do not establish signed-in SQL-backed device sync.
+
+The iOS candidate is 0.2.14 (105), based on the released 104 source with only
+the sleep concurrency change and build metadata. Its frozen tree is
+`d49f1aeb6345f4991ab839e507e2dd24af4c0292`. Resolved EAS production API and
+Entra configuration matched the five expected public values, including demo
+`0`. The frozen App passed 1,394 checks. Operation evidence is under
+`work/sleep-timer-production/`. The TestFlight upload follows backend readiness.
+The two-device acceptance test uses a dedicated test family before App Review.
+
+Local signing and Apple validation passed for IPA SHA-256
+`918e9683dc9c73bf7f12c4ea635af8c6a06ed453ec4f154a5e700353857a6bf7`.
+All three targets carry 0.2.14 (105). Their executable UUIDs match the retained
+symbols. The signed Hermes bundle has the production API and tenant settings,
+the sleep concurrency fields, and disabled demo and OTA. The local Swift
+Watch and Widget packages passed 35 and 41 tests. Temporary signing copies
+were removed after archive export.
+
+Apple accepted upload `6f7dd13f-2935-4751-a0cc-189bde387e83` for build 105.
+Readback at 11:10 AEDT confirmed delivery `COMPLETE`, build `VALID` and
+`IN_BETA_TESTING` in the existing internal **Team (Expo)** and **Early Birds**
+groups. Test notes were saved and reread in English (Australia) and Simplified
+Chinese. The connected iPhone 14 Pro Max and iPhone 11 had builds 104 and 82
+at the pre-acceptance check. Dual-device acceptance with build 105 and a
+dedicated family remains open. Build 105 has no App Review submission.
+
+### Combined multi-child release preparation
+
+Personal and shared-family child management are planned for the same TestFlight
+release. The staged `0017_PrimaryChildArchive.sql` adds nullable lifecycle fields
+to `dbo.Families`, preserving primary IDs, rowversions, existing record rows and
+the migration journal. Before enabling additional-child creation, validate the
+frozen API revision, apply `0017` with the trusted `feature/family-invitations`
+workflow and confirm zero pending scripts plus the schema catalog checks. Keep
+`adopt_ef=false` and use the established production OIDC environments.
+
+After an original profile has been archived, keep serving an API that respects
+that state. Older API binaries can read the additive schema, but their writes do
+not enforce original-profile archiving. Check that the serving API retains the
+V2 original child and history, rejects new V2 writes while it is archived, and
+accepts original-child writes after restoration. Verify V3 old-epoch writes and
+successful receipt replay separately. Keep additional-child creation gated
+during the compatible deployment. Enable it with per-child AI once Apple
+accepts the combined internal TestFlight build, before signed-in device tests.
+Complete the device tests before submitting that build for App Review.
+
+On the same candidate, verify a signed-in V2 full snapshot returns
+`childDirectorySchemaVersion: 1` and an ETag for that representation. This lets
+the new app discover the V3 child directory during an existing family refresh.
+Verify the full snapshot still contains only the original child's records.
+
+For per-child AI, include additive `0018_SleepAiChildScope.sql` in the same
+production DbUp path and verify zero pending scripts. The catalog check requires
+nullable `dbo.SleepAiJobs.ChildId` and `ChildEpoch`, and a trusted
+`CK_SleepAiJobs_ChildScope`. Legacy AI jobs keep both fields null.
+
+On the verified production API App Service in the target tenant and resource
+group listed above, keep Configuration → Application settings →
+`SleepAi__ChildScopesEnabled=false` during the compatible API deployment. Once
+every serving API and worker has the new revision, set that field to `true` when
+activating the combined release. Verify a signed-in
+`GET /v2/sleep-prediction-jobs/capabilities` returns `childScopeVersion: 1`
+alongside the existing AI status. Exercise two isolated test profiles, check
+that jobs are independent and verify that an archived child's prior job cannot
+publish. Keep the compatible worker and API through expiry of any scoped jobs
+when rolling back the capability. The setting gates new scoped submissions;
+authorization and expiry of already accepted jobs continue.
+
+The local combined backend candidate is based on recorded production revision
+`66dbd8d`. Its source and manifest are in
+`work/multi-child-candidate.KcezeL/`. It retains metadata-only AI diagnostics
+and the existing worker/authorization locking policy. The staged source passed
+66 focused API tests and three migrator tests against disposable SQL. The
+app passed 1,407 checks, the isolated browser suites, 76 Swift model tests and
+the iOS bundle/export and native project generation checks. The user confirmed
+both reachable iPhones use live family data. Record-writing acceptance requires
+a dedicated family. See the production deployment below. Activation and
+TestFlight remain pending.
+
+Against disposable SQL, the staged API passed 53 focused family, record,
+timer and HTTP tests and the migrator passed 3 focused family-schema tests.
+The previous `66dbd8d` API binary also passed 52 compatibility tests
+on a database upgraded through `0017`, before exercising the new archive
+behavior. The mobile verification suite passed with V3 URL, timeout and
+conditional-read coverage. Nothing in this checkpoint activates the new feature.
+
+### 19 November 2026 — combined multi-child backend in production
 
 [Deployment run 42](https://github.com/github4me/my-little-days/actions/runs/44456277771)
 used commit `1d68acaeb5c8767d65b1da5f07161aaa22287337` on
@@ -5150,7 +11412,30 @@ legacy session and V2 snapshot requests, the V3 child capabilities route, and
 V2 AI capabilities returned HTTP 401 with Bearer and no-store. The initial
 deployment left both rollout flags disabled.
 
-Later that day, after internal TestFlight build 0.2.15 (106) finished Apple processing, both capabilities were enabled in one save in Azure
+### 19 November 2026 — combined multi-child internal TestFlight 106
+
+Build `0.2.15 (106)` uses frozen tree `9bc4f4bfc17b47f5b5774fec5bcffe853b966dad`
+over the signed build 105 source. It includes personal and shared child
+management, per-child AI, selected-child iPhone widgets and Lock Screen
+recording. The Watch retains its original-child scope. The app includes no
+batch multi-child import flow.
+
+The local App Store archive passed 1,410 app checks, isolated browser suites,
+35 Watch tests and 42 widget and Lock Screen tests. The signed phone, Watch
+and widget targets matched the production bundle IDs, profiles and dSYMs.
+The Hermes bundle contains the verified production Expo settings, with demo
+and OTA disabled. Temporary signing material was removed. The signed
+IPA SHA-256 is `d8c37605c6de2342b834f85accabbaa7ed7f43a07deb7d959dca22b104355621`.
+The source manifest, signed inspection and Apple receipts are retained under
+`work/multi-child-testflight-106/` and `artifacts/`.
+
+Apple delivery `99c32203-3aec-4091-b2da-2d7628d9a2a1` completed. At 15:42 AEDT,
+App Store Connect reported build 106 `VALID` and `IN_BETA_TESTING` for the
+internal **Team (Expo)** and **Early Birds** groups. English (Australia) and
+Simplified Chinese beta notes were written and read back. The 0.2.14 App
+Review submission remained in its existing state.
+
+After Apple processing, both capabilities were enabled in one save in Azure
 Portal → `reticle.com.au` → `my-little-days-pilot-rg` →
 `little-days-api-522fpstfbtds2` → **Settings → Environment variables → App settings**.
 The saved and refreshed values were `FamilyChildren__AllowAdditionalChildren=true`
@@ -5159,6 +11444,94 @@ After the save, production liveness and readiness returned HTTP 200, and
 anonymous requests to legacy session, V3 child capabilities and V2 AI
 capabilities returned HTTP 401 with Bearer and no-store. Verify signed-in
 capabilities and two-device sync in a dedicated test family before App Review.
+
+### 19 November 2026 — child management and Today picker in TestFlight 107
+
+Build `0.2.15 (107)` uses frozen source tree
+`2bb33e7ddfc516336851808866e8306a8549ee7b` over build 106. The changes cover
+individual child profiles in More → Manage children, hide and show again,
+the Add a child action above the profile list, and the staggered Today
+avatar picker with name badges and a photo fallback. The build uses the
+existing production backend and feature settings.
+
+The frozen app passed 1,411 checks, the primary browser suite, the child
+management flow, six accessibility browser scenarios and 77 Swift model
+tests. The legacy browser UI review also passed after its test harness used
+stable tab IDs. The family UI demo account-deletion test timed out at the
+same assertion on 106 and 107. Signed-in native device acceptance remains open.
+
+The three signed targets and matching dSYMs were verified, including the
+production API and identity settings, demo off, and OTA disabled. Temporary
+signing material was cleaned up. The signed IPA SHA-256 is
+`b6abe6b0a52fb059190189ce025b370502e6358aa519d457e7f39957e2dbbe0f`.
+Release receipts are retained in `work/multi-child-testflight-107/`.
+
+Apple delivery `9909ada6-26d7-49e3-9842-2cd2ef66db63` completed. At 16:59 AEDT,
+App Store Connect reported build 107 `VALID` and `IN_BETA_TESTING` for the
+internal **Team (Expo)** and **Early Birds** groups. English (Australia)
+and Simplified Chinese beta notes were written and read back.
+
+### 19 November 2026 — App Review, multi-child 0.2.15 (107)
+
+Public iOS 0.2.14 (104) was ready for sale and no review submission was
+active at preflight. Existing TestFlight build
+`9909ada6-26d7-49e3-9842-2cd2ef66db63` was valid and App Store eligible.
+It was linked to new iOS version `185f4cd2-535a-4bc7-a4c1-9c47864d5105`
+with the previous `AFTER_APPROVAL` release setting.
+
+In App Store Connect → My Little Days (`6809826484`) → Distribution →
+iOS 0.2.15 → English (Australia), added Multiple Child Profiles to the
+description and updated What's New. Review instructions show how to
+exercise the local picker without sign-in. Existing support details,
+keywords, promotional text and private review contact were preserved.
+
+The lead 6.7-inch iPhone screenshot (`APP_IPHONE_67`) is a 1290 × 2796
+native capture of Today with the avatar picker open. It uses fictional
+profiles, generated avatars and one name-and-initial fallback. Screenshot
+`96400019-5e5b-84b4-803c-8073060d68a1` was `COMPLETE` and first in the
+draft set on readback. All twelve existing iPhone, iPad and Watch assets
+retained their previous relative order. No backend deployment was required.
+
+The native picker opened and switched from Ava to Leo in the App Group-enabled
+simulator test. The unsigned simulator build could render the picker but lacked
+the App Group needed to suspend the sleep control during a selection change.
+The existing store IPA already has the App Group for the phone and widget.
+Signed-in two-device family acceptance remains open.
+
+Apple accepted App Review submission `c431d208-a0a7-49f4-962a-4d5945a4dba7`
+at 06:25:59 UTC / 17:25:59 AEDT on 19 November. Readback confirmed
+`WAITING_FOR_REVIEW` for both the submission and the iOS 0.2.15 version,
+with build 107 linked. Public iOS 0.2.14 (104) was still ready for sale.
+The metadata, capture, simulator logs and Apple receipts are in
+`work/multi-child-review107/`.
+
+### 19 November 2026 — Android 0.2.15 (3) private app signing
+
+The direct-install Android release is
+`artifacts/My-Little-Days-0.2.15-3-Android-Release.apk`. The package remains
+`com.littledays.babylog`. Its non-signature ZIP entries match the verified
+production-configured release build byte for byte. The signed APK SHA-256 is
+`291ab3ce1101fdf2e970ec9969abb09e62e99482be56fc04ee434d304465526a`.
+`apksigner` verified one signer and APK Signature Scheme v2. The release
+certificate SHA-256 is
+`99bc42777b974441958ad663e13aa89218936856fabbe1e2d11838be2153f92b`.
+16 KiB ZIP alignment passed. The receipt is in `work/android-prod-0.2.15-3/`.
+
+The encrypted app-signing keystore lives in the Mac user's
+`~/Library/Application Support/My Little Days/Android Signing/` directory.
+Its alias is `my-little-days-release`. Its password is held in the user's
+macOS login Keychain under service `My Little Days Android app signing` and
+account `com.littledays.babylog`. Keep a recoverable owner-controlled backup
+of the keystore and its credential before relying on direct distribution.
+Use this same app-signing identity for future direct-install updates and
+verify the certificate fingerprint each time. This key is for app signing.
+A future Play setup that must update direct installs needs the same app-signing
+identity and a separate Play upload key.
+
+The Redmi has the older test-signed install and contains local app data.
+The different signing identity prevents an in-place update from that APK.
+Preserve the existing install until a data migration or fresh-device plan
+is agreed. The production-signed APK has no device acceptance yet.
 
 ## Child deletion planned rollout 2026-11-26
 
@@ -5295,6 +11668,291 @@ GitHub, deployed or changed in Azure at this checkpoint.
 - **Still to do, each with its own approval:** publish through the GitHub
   plugin and record the SHA, CI on that SHA, steps 2 and 3 above, the 0.2.16
   app release, enabling deletion, and the signed-in test-family checks.
+
+This local copy also gained three sections on 27 November 2026 that had
+existed only on GitHub: the 14 October 2026 prompt candidate, the 19 October
+2026 capture activation candidate and the completed 29 October 2026 refresh
+release.
+
+**Published on 27 November 2026:** commit
+`3646069f731b015e4a33c656e704010dcf6724e6`, parent `1d68aca` and tree
+`3e7321f3430edfafc6a25679acccfacc2de13c68`, identical to the tested clean copy.
+It was pushed to `feature/family-invitations` at about 08:50 UTC (19:50 AEDT)
+with a one-off command-line `git push`, which the owner approved because the
+GitHub plugin was not available in that session. Git used the configured
+GitHub CLI credential helper, so no sign-in window opened. GitHub moved the
+branch from `1d68aca` to `3646069` as a fast-forward, and a fetch read it back.
+[Family sharing CI run 45968778970](https://github.com/github4me/my-little-days/actions/runs/45968778970)
+passed both jobs between 08:50 and 08:55 UTC: 975 API and 161 migrator tests
+with none skipped, and 7 Node infrastructure tests. Nothing was deployed and no
+Azure setting changed; production still runs `1d68aca`. Next is step 2 above,
+on exactly this commit.
+
+**Deployed on 27 November 2026:**
+[Deploy family API and database run 43](https://github.com/github4me/my-little-days/actions/runs/45970153597)
+was dispatched at 09:00:47 UTC (20:00 AEDT) on `feature/family-invitations`
+with `database_bootstrapped=true` and `adopt_ef=false`. A readback just before
+showed the branch at `3646069`, both production environments limited to that
+branch with no required reviewers, the expected repository and environment
+variables, `FAMILY_INFRA_ENABLED=false` and no other run in progress. All jobs
+succeeded by 09:12:04 UTC. The in-run CI passed 975 API and 161 migrator tests
+with none skipped. DbUp found only `0019_FamilyChildDeletion.sql` pending,
+applied it, reported `Database migration completed successfully.` and then
+`Pending database scripts: 0` from its post-migration schema check, and removed
+its temporary SQL firewall rule. App Service OneDeploy
+`25b54a46-a163-4437-80c5-5364a1992f0b` reported no build errors or warnings.
+Startup took about five minutes: the workflow liveness check saw timeouts and
+two 502 responses before `{"status":"ok"}`, with no restart or setting change.
+
+Before the deployment, at 09:00:33 UTC, liveness and readiness returned 200,
+anonymous `GET /v3/capabilities` returned 401 with Bearer and no-store, and
+anonymous `POST /v3/families` returned 404. After it, at 09:12:56 UTC, liveness
+and readiness returned 200. Anonymous legacy session, V2 snapshot, V2 AI
+capabilities and V3 capabilities requests returned 401 with Bearer and
+no-store. Anonymous `POST /v3/families` and the new child delete route returned
+401, which shows the new build is serving. None of these are signed-in checks.
+
+Still open after the deployment: the App Service settings were not read back,
+because the Azure CLI is not installed on this Mac.
+`FamilyChildren__AllowAdditionalChildren` should still be `true` from
+19 November 2026 and `FamilyChildren__AllowChildDeletion` should be absent, so
+deletion is off. A signed-in phone on 0.2.15 still has to confirm that reading,
+writing and sync work. Rolling back stays safe until an original child has
+been deleted.
+
+**Owner phone check on 27 November 2026:** at about 20:28 AEDT (09:28 UTC)
+the owner confirmed that a signed-in phone on 0.2.15 still loads records,
+saves a new record and syncs after the deployment. This closes the stage 3
+phone check. The App Service settings readback is still open.
+
+### TestFlight 0.2.16 (108), 27 November 2026
+
+Built locally on 27 November 2026 at the owner’s request, with no EAS cloud
+build. Frozen source tree `c8a6a551760052808b9678764e9ec6994fc1824e` is the build
+107 tree `2bb33e7` plus 31 reviewed files: 28 app source and test files copied
+from the working copy, and `app.json`, `package.json` and `package-lock.json`
+derived from build 107’s copies. Those add version 0.2.16, the `expo-system-ui`
+57.0.4 package and two Android-only settings (`allowBackup=false` and a blocked
+`SYSTEM_ALERT_WINDOW` permission). The Android scripts and their test were left
+out. The working copy’s `app.json` still says 0.2.3 (73) and was not used.
+Receipts are in `work/child-deletion-testflight-108/`.
+
+On the frozen source, a fresh `npm ci` and `npm run verify` passed 1,433 checks
+with none failed or skipped. The web export, primary browser suite, sleep chart,
+personal children flow and six Apple guidance scenarios passed. The legacy UI
+review again needed build 107’s copy that selects tabs by ID, and that copy
+passed all five scenarios. The family UI demo test failed at the same
+account-deletion wording assertion as on 106 and 107. Swift model tests were not
+rerun, because no Watch, widget or native module source changed since 107.
+
+`eas-cli` 24.8.0 built the IPA locally with Xcode 26.5 between 09:39 and 09:47
+UTC. Before it started, a read-only check confirmed the Expo production variables
+(HTTPS API URL, Entra tenant, client and scope, demo `0`) and that Apple’s latest
+build was 107. The inspection confirmed the frozen source in the builder, store
+signing for the phone, Watch and widget at 0.2.16 (108) with the existing
+profiles (expiring 6 September 2027), matching dSYMs, OTA off, demo off,
+automatic appearance, the native `ExpoSystemUI` module and the new deletion
+markers. The signed IPA SHA-256 is
+`0f34bd53263496550b7e4bf460ebe3bdbdf7507c484e2467fb968cab0d8647bc`. The build’s
+temporary keychain, three profiles and three certificate copies were removed;
+the managed Expo credentials did not change.
+
+Apple validation passed with the known iOS 27 SDK warning (90725). One upload
+succeeded at 09:51:17 UTC (20:51 AEDT), delivery
+`1252a762-5143-412d-9f38-cdd5d28f69ea`. At 09:56:15 UTC App Store Connect
+reported build 108 `VALID` and `IN_BETA_TESTING` for the internal **Team (Expo)**
+and **Early Birds** groups only. English (Australia) and Simplified Chinese
+tester notes were written and read back. Public 0.2.15 (107) is still ready for
+sale, and no App Review submission was created.
+
+Not yet done: installing 108 from TestFlight on the iPhone 11 and checking light
+and dark appearance, enabling `FamilyChildren__AllowChildDeletion` (step 5
+above) and the signed-in test-family checks.
+
+On 28 November 2026 the owner installed 108 on the iPhone 11 and reported no
+Remove button in their family. That was expected: with the switch off, the
+service reports `canDeleteChild: false` to every member, and the app then hides
+Remove for shared children.
+
+### Child deletion switched on, 28 November 2026
+
+At the owner's request, `FamilyChildren__AllowChildDeletion` was added with the
+value `true` to `little-days-api-522fpstfbtds2` (tenant `reticle.com.au`,
+resource group `my-little-days-pilot-rg`) at 01:18:24 UTC on 28 November 2026
+(12:18 AEDT). This is step 5 of the planned rollout above. Receipts are in
+`work/child-deletion-enable-20261128/`.
+
+- **How:** the Azure CLI is not installed on this Mac and the in-app browser
+  could not be signed in, so `enable-deletion.cjs` signed in with a Microsoft
+  device code that the owner approved in their own browser. The approval page
+  names "Microsoft Azure CLI", the public sign-in client the script uses. The
+  access token stayed in the script's memory and was not saved. A first code
+  expired unapproved at 22:49 UTC on 27 November 2026, before any Azure call.
+- **Change:** the script read the 30 app settings through Azure Resource
+  Manager, wrote them back with only the new setting added, then read them
+  again: 31 settings, with every other name and value unchanged. Only the three
+  `FamilyChildren` values were printed or recorded.
+- **Read back before the change:** `FamilyChildren__AllowAdditionalChildren` is
+  `true`. `FamilyChildren__MaxChildren` is not set, so the default of 5 from
+  `appsettings.json` applies, counting hidden children.
+  `FamilyChildren__AllowChildDeletion` was not set, so it was `false`.
+- **Restart:** `health-watch.cjs` checked liveness then readiness every 10
+  seconds, one request at a time, from 01:18:24 to 01:30:19 UTC. All 71 rounds
+  returned 200, so no outage was seen and the switch to the new settings could
+  not be observed from outside. Anonymous `GET /v3/capabilities` still returned
+  401 with `WWW-Authenticate: Bearer`. Only a signed-in admin's phone can
+  confirm `canDeleteChild: true`.
+- **Phone:** at about 12:40 AEDT on 28 November 2026 (01:40 UTC) the owner
+  confirmed that Remove now appears in Manage children on the iPhone 11,
+  running 0.2.16 (108) and signed in as their family's admin. Nothing was
+  removed. Light and dark appearance on 108 had not been confirmed yet.
+- **Exposure:** Remove now works for the admin of any family on 0.2.16 (108),
+  which only the internal TestFlight groups have. Public 0.2.15 has no Remove.
+  Do not test it on a real family; the dedicated test-family checks in step 5
+  are still outstanding.
+- **To stop new deletions:** set the value to `false` or delete the setting on
+  the App settings page from step 3, then apply and confirm the restart.
+  Deletions already made cannot be undone. Do not roll the API back past commit
+  `3646069` once an original child has been deleted.
+
+### App Review submission for 0.2.16 (108), 28 November 2026
+
+Submitted at the owner's request with automatic release after approval
+(`AFTER_APPROVAL`, as for 0.2.15). The owner chose to submit before the
+dedicated test-family checks, so signed-in family removal and its sync to a
+second member still have no device acceptance. Receipts, the What's New text and
+the review notes are in `work/child-deletion-review108/`; `operator.cjs` is the
+0.2.15 operator adapted to this build.
+
+- **Preflight, read-only:** build `1252a762-5143-412d-9f38-cdd5d28f69ea` was
+  `VALID`, App Store eligible, declared no non-exempt encryption and was the
+  newest upload. Public 0.2.15 (107) was ready for sale with `AFTER_APPROVAL`,
+  and no review submission was active.
+- **Version:** new iOS version `66faba02-7949-4506-9431-19250421692d` (0.2.16)
+  links build 108. The English (Australia) description, keywords, promotional
+  text, support and marketing URLs and all 13 screenshots were kept from 0.2.15
+  and matched on readback. Only What's New and the review notes changed. The
+  private review contact was copied unchanged, with no demo account.
+- **Review notes:** they show how to test Remove without signing in: add a
+  sample child, remove it, then hide a sample child and remove it from Hidden
+  children. They also state the family rules: admin only, and at least one
+  child kept.
+- **Submitted:** Apple accepted review submission
+  `580c2468-5461-4b1c-a448-14b292867806` at 02:02:54 UTC on 28 November 2026
+  (13:02:54 AEDT). Readback confirmed `WAITING_FOR_REVIEW` for the submission
+  and the 0.2.16 version, with build 108 linked, while public 0.2.15 (107)
+  stayed ready for sale.
+- **Check progress:** App Store Connect → My Little Days (`6809826484`) → App
+  Review. Once Apple approves it, 0.2.16 is released automatically. Deletion is
+  already switched on, so a family admin on 0.2.16 can remove shared children
+  as soon as it is public.
+- **To hold it back:** before approval, remove the submission from review in
+  App Store Connect. To stop family removal at any time, set
+  `FamilyChildren__AllowChildDeletion` to `false` as described above; removing
+  a child that is not in a family is unaffected.
+
+## Sleep Live Activity device build, 29 November 2026
+
+Local development build for the owner's USB iPhone 11 only. No EAS, TestFlight,
+App Store Connect, Azure or GitHub change. Design, limits and acceptance steps
+are in [IOS-TODAY-WIDGET.md](IOS-TODAY-WIDGET.md); evidence is in
+`work/sleep-live-activity-device-20261129/`.
+
+- **What it is:** 0.2.16 (108.1). The source is the build 108 archive (tree
+  `c8a6a551760052808b9678764e9ec6994fc1824e`) plus 17 files for the sleep Live
+  Activity and the moon control symbol, listed in `overlay.txt`. A file-by-file
+  comparison found no other app difference from the working tree.
+- **Configuration:** Release, production API and Entra values (the same local
+  record as the 26 November 2026 device build, not rechecked against Expo
+  today), demo off, OTA off. Development signing with the existing Xcode-managed
+  team profile, which already contains the iPhone 11. No profile was created.
+  `aps-environment` is `development`, so production pushes may not reach it.
+- **Manual setup needed:** none. Local Live Activities need no capability,
+  entitlement or App ID change. The phone had to be unlocked for the install.
+- **Result:** installed over the existing app (not uninstalled) and read back
+  from the phone as 0.2.16 (108.1). It launched, and the app and widget
+  extension were still running about 12 seconds later.
+- **Failed attempts:** `xcodebuild` with the phone as destination timed out
+  while the phone was locked, so the build used `generic/platform=iOS`. The
+  first install was refused for the same reason.
+- **Not verified:** nothing has been checked on the phone's screen. The Live
+  Activity, the Woke up button on a locked phone, the new control symbol, sync
+  of a Stop to a second member, and light and dark appearance are outstanding.
+- **Afterwards:** the next TestFlight build installs over this one. Public
+  0.2.16 (108), waiting for App Review, does not contain these changes.
+
+## Single-counter Lock Screen widgets device build, 29 November 2026
+
+- **What:** 0.2.16 (108.2), a development-signed Release build for the iPhone 11
+  only. It is the 108.1 build above plus two new Lock Screen widgets, Feed and
+  Sleep. Design and limits are in
+  [IOS-TODAY-WIDGET.md](IOS-TODAY-WIDGET.md#single-counter-lock-screen-widgets-29-november-2026-local-unreleased).
+- **How:** local `xcodebuild` in the kept 108.1 stage folder, with the 20 files
+  in `work/lock-metric-widgets-device-20261129/overlay.txt` copied in and the
+  build number changed from 108.1 to 108.2. No EAS build, no provisioning
+  change, no backend, Azure, GitHub, Expo or App Store Connect change.
+- **Result:** BUILD SUCCEEDED. Installed over 108.1 without uninstalling, read
+  back from the phone as `com.littledays.babylog 0.2.16 108.2`, launched, app
+  and widget extension still running about 12 seconds later.
+- **Manual step on the phone (owner):** touch and hold the Lock Screen,
+  Customise, Lock Screen, remove the existing My Little Days widget, tap the
+  widget row, choose My Little Days, add **Feed** and **Sleep**, Done.
+  Expected: the two sit side by side and fill the row, each with a label line
+  and a large duration.
+- **Not verified:** nothing has been seen on the phone's screen. The gallery
+  entries, real size, re-layout near ten hours and VoiceOver are outstanding.
+  Environment values were reused from the 108.1 build and not rechecked against
+  Expo. Public 0.2.16 (108) does not contain this change.
+- **Records:** `work/lock-metric-widgets-device-20261129/` and
+  `work/lock-metric-widgets-20261129/`, on this Mac only.
+
+## TestFlight 0.2.17 (109) and App Review submission, 29 November 2026
+
+Owner request on 29 November 2026: send the sleep Live Activity, the moon
+control symbol and the Feed and Sleep Lock Screen widgets to Apple for review.
+
+- **Public baseline (read from Apple at 09:22 UTC):** 0.2.16 (108) is
+  READY_FOR_SALE, so the 0.2.16 train is closed and this release is 0.2.17.
+- **Source:** tree `84438ce772e3ef1dd3070eb6d709c2b95cad3b7d`. It is the released
+  108 tree `c8a6a551760052808b9678764e9ec6994fc1824e` plus 31 native widget,
+  bridge and plugin files and the three version files (34 changed, 582 files).
+  No JS, backend, schema, entitlement, App ID or profile change. Archive:
+  `work/live-activity-testflight-109/app-109-source.tar.gz`.
+- **Tested (frozen source, after `npm ci`):** `npm run verify` 1,435 tests,
+  0 failed, 0 skipped; widget tests 20 passed; Swift bridge tests 53 passed.
+  Browser regression was not rerun because no JS or web file changed.
+- **Built:** local `eas build --local` on this Mac with the existing managed
+  App Store credentials. No EAS cloud build. IPA
+  `artifacts/MyLittleDays-0.2.17-109.ipa`, SHA-256
+  `783a1b836dd1821688000eccbddb42b65ede640f52f4d36bbce215986adbffc0`.
+- **Inspected before upload:** three targets at 0.2.17 (109), store signed with
+  the same profiles, entitlements identical to the released 108 IPA,
+  production API, tenant, client and scope embedded, demo off, OTA off,
+  `NSSupportsLiveActivities` true on the phone only, the Stop intent registered
+  in the phone app, both new widget kinds in the phone and widget binaries, no
+  custom symbol catalog in the widget. Temporary signing copies removed.
+- **Uploaded:** Apple validation passed (one notice: from April 2027 uploads
+  need the iOS 27 SDK). Upload delivery and build ID
+  `f968c3b9-31ce-4148-a7d6-f615a91fd840`.
+- **Apple processed:** VALID, IN_BETA_TESTING in the two existing internal
+  groups (Early Birds, Team (Expo)). Tester notes written in en-AU and zh-Hans.
+- **App Review:** version `dd929d36-cb1f-499e-9b32-615710595d3c`, submission
+  `8b76c9a1-bd3e-4ff8-8fc7-5ec8e4646420`, submitted 09:42:51 UTC
+  (20:42 Melbourne), state WAITING_FOR_REVIEW, release type AFTER_APPROVAL
+  (automatic, as for 0.2.16). Listing, screenshots and review contacts are
+  copied from 0.2.16; only What's New and the review notes changed
+  (`work/live-activity-review109/`).
+- **Device verified:** the development build 0.2.16 (108.2) with the same native
+  code installs and launches on the iPhone 11, and the owner's Lock Screen
+  photo shows the moon control symbol. Nothing else.
+- **Outstanding:** the Live Activity on a real Lock Screen, Woke up on a locked
+  phone, family sync of that Stop, the two new widgets on a real Lock Screen,
+  the ten-hour re-layout, VoiceOver, and installing 109 itself from TestFlight.
+  Apple's review result is pending. To withdraw before review, remove the
+  submission in App Store Connect, My Little Days, version 0.2.17.
+- **Not done:** nothing committed or pushed to GitHub. The frozen build folder
+  under the macOS temporary directory (`little-days-testflight-109-qn4PPN`) and
+  the earlier device stage folder are kept.
 
 ## Directory admission read cache, 30 November 2026
 
@@ -5435,3 +12093,47 @@ nothing verified on a phone, in either appearance, with VoiceOver or at large
 text sizes; the non-primary child path (V3 child snapshots) still downloads a
 child's complete history on change; widgets, the Lock Screen and a closed app
 still update only when the app is opened.
+
+**Published and deployed on 30 November 2026:**
+
+- **Published:** commit `6a91c22fb1320b6d81865f5945edc3c517462506`, parent
+  `3646069`, tree `e7e4f7c966c696b035e1d405242c0a8fd37a2cd9`: the API change,
+  its tests and these documents only. Pushed to `feature/family-invitations`
+  at 04:25 UTC (15:25 AEDT) as a fast-forward with a one-off command-line
+  `git push`, because the GitHub plugin is listed in the catalog but was not
+  enabled in that session; Git used the GitHub CLI credential helper and no
+  sign-in window opened. The owner asked for the publication.
+  [Family sharing CI run 46353135938](https://github.com/github4me/my-little-days/actions/runs/46353135938)
+  passed both jobs.
+- **Not published:** the app half (change-set client, faster Today check,
+  freshness line) and all 0.2.17 app work remain only on the owner's Mac.
+- **Deployed:** [release run 46353653315](https://github.com/github4me/my-little-days/actions/runs/46353653315),
+  `database_bootstrapped=true`, `adopt_ef=false`. DbUp reported
+  `Pending database scripts: 0`; OneDeploy succeeded at 04:53 UTC (15:53 AEDT).
+  No Azure setting, variable or environment rule was changed.
+- **Two failed attempts before it ran:** the pre-deployment job
+  "verify / TypeScript and browser" failed twice at
+  `npm run test:family-demo-browser` (`tests/family-demo-browser.mjs:203`, the
+  demo amount field read "1" after `fill("135")`), so migrate and deploy were
+  skipped and nothing changed in production. No app or browser-test file
+  differs from the 27 November release; the same step passed on this commit
+  in CI minutes earlier, passed locally (also with the clock set to the exact
+  failing times) and passed on the third attempt of the same job. No check was
+  removed or bypassed. This intermittent race in the demo test is still
+  unexplained and should be fixed in the test or the demo editor.
+- **Live verification, unauthenticated only:** the new build began answering
+  at about 04:55 UTC (15:55 AEDT), roughly 100 seconds after OneDeploy. Before
+  it, `GET /v2/families/{id}/changes?after=0` returned 404 and responses were
+  not compressed; after it, the route returns 401 `unauthorized`, `/health/live`
+  and `/health/ready` return 200, `/v1/me` and the snapshot routes return 401,
+  responses carry `Content-Encoding: gzip` and `Vary: Accept-Encoding` when
+  gzip is offered and are uncompressed when it is not or only Brotli is
+  offered, and `Cache-Control: no-store` is unchanged. A second check 30
+  seconds later matched.
+- **Outstanding after deployment:** no signed-in request was observed, so SQL
+  readiness, the cursor header, the 60-second directory reuse and gzip decoding
+  in the installed iOS apps are not confirmed on a phone. No production timing
+  was measured. `Admission__ReadCacheSeconds` was not set, so the default of 60
+  seconds applies; set it to `0` (steps above) to turn the reuse off. Rollback
+  is a redeploy of `3646069`.
+

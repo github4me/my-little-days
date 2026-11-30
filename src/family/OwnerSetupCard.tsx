@@ -56,10 +56,24 @@ export function OwnerSeedCountsView({
   );
 }
 
+// Another child profile on this device that is uploaded with the family.
+// Counts are present once the data has been prepared for review.
+export type OwnerOtherChild = {
+  key: string;
+  name: string;
+  birthDate: string;
+  hidden: boolean;
+  total?: number;
+  reminders?: number;
+  playCheckins?: number;
+  hasPhoto?: boolean;
+};
+
 export type OwnerSetupCardProps = {
   mode: "demo" | "local-only" | "full";
   profile: State["profile"];
   summary: OwnerSeedSummary;
+  otherChildren?: OwnerOtherChild[];
   pending?: OwnerSeedDraft | null;
   pendingInvitationCount?: number;
   onPrepare: (emailsText: string) => Promise<OwnerSeedDraft>;
@@ -73,6 +87,7 @@ export default function OwnerSetupCard({
   mode,
   profile,
   summary,
+  otherChildren = [],
   pending,
   pendingInvitationCount = 0,
   onPrepare,
@@ -87,8 +102,21 @@ export default function OwnerSetupCard({
       : familyMessage(locale, key);
   const [expanded, setExpanded] = useState(false);
   const createsFamily = mode === "full" || mode === "demo";
+  const childCount = otherChildren.length + 1;
   const consentLabel =
-    m("ownerConsent") + (createsFamily ? ` ${m("ownerDeclineConsent")}` : "");
+    m("ownerConsent") +
+    (otherChildren.length
+      ? " " +
+        text(
+          "我确认这台设备上的全部 {count} 个孩子档案都会上传。",
+          "I confirm that all {count} child profiles on this device are uploaded.",
+          { count: childCount },
+        )
+      : "") +
+    (createsFamily ? ` ${m("ownerDeclineConsent")}` : "");
+  const otherChildLabel = (child: OwnerOtherChild) =>
+    (child.name.trim() || text("宝宝", "Baby")) +
+    (child.hidden ? text("（已隐藏）", " (hidden)") : "");
   const [emails, setEmails] = useState(
     () => pending?.inviteeEmails.join("\n") ?? "",
   );
@@ -130,21 +158,32 @@ export default function OwnerSetupCard({
               ? "ownerExtraReadError"
               : code === "owner_active_timer"
                 ? "ownerTimerError"
-                : [
-                      "owner_source_changed",
-                      "owner_data_changed",
-                      "owner_setup_changed",
-                    ].includes(code)
-                  ? "ownerChangedError"
-                  : [
-                        "owner_invalid_email",
-                        "owner_self_invite",
-                        "owner_recipient_limit",
-                      ].includes(code)
-                    ? "ownerEmailError"
-                    : code === "invitation_decline_consent_required"
-                      ? "errorDeclineConsent"
-                      : "ownerGenericError",
+                : code === "personal_child_archived"
+                  ? "ownerNoVisibleChildError"
+                  : code === "personal_child_removed"
+                    ? "ownerNoChildError"
+                    : code === "multi_child_family_unsupported" ||
+                        code === "child_creation_disabled"
+                      ? "ownerChildrenUnsupportedError"
+                      : code === "child_limit"
+                        ? "ownerChildLimitError"
+                        : code === "owner_data_too_large"
+                          ? "ownerDataTooLargeError"
+                          : [
+                                "owner_source_changed",
+                                "owner_data_changed",
+                                "owner_setup_changed",
+                              ].includes(code)
+                            ? "ownerChangedError"
+                            : [
+                                  "owner_invalid_email",
+                                  "owner_self_invite",
+                                  "owner_recipient_limit",
+                                ].includes(code)
+                              ? "ownerEmailError"
+                              : code === "invitation_decline_consent_required"
+                                ? "errorDeclineConsent"
+                                : "ownerGenericError",
         );
     } finally {
       lock.current = false;
@@ -235,6 +274,29 @@ export default function OwnerSetupCard({
             >
               {m("ownerTimerError")}
             </T>
+          ) : null}
+          {otherChildren.length ? (
+            <View style={[styles.notice, { backgroundColor: c.soft }]}>
+              <T raw style={{ fontWeight: "600" }}>
+                {text(
+                  "这台设备上的全部 {count} 个孩子档案都会上传并与家人共享",
+                  "All {count} child profiles on this device are uploaded and shared with your family",
+                  { count: childCount },
+                )}
+              </T>
+              {body(
+                [
+                  profile.name.trim() || text("宝宝", "Baby"),
+                  ...otherChildren.map(otherChildLabel),
+                ].join(text("、", ", ")),
+              )}
+              {body(
+                text(
+                  "已隐藏的孩子上传后仍保持隐藏。请先结束每个孩子正在计时的喂养或睡眠。",
+                  "A hidden child stays hidden after upload. Finish any running feeding or sleep timer for every child first.",
+                ),
+              )}
+            </View>
           ) : null}
           <View style={{ gap: 6 }}>
             <T raw style={{ fontWeight: "600" }}>
@@ -451,6 +513,48 @@ export default function OwnerSetupCard({
                             </T>
                           ) : null,
                         )}
+                      </View>
+                    ) : null}
+                    {otherChildren.length ? (
+                      <View style={{ gap: 10 }}>
+                        <T
+                          raw
+                          accessibilityRole="header"
+                          style={{ fontWeight: "600" }}
+                        >
+                          {text(
+                            "同时上传的其他孩子（{count} 个）",
+                            "Other children uploaded too ({count})",
+                            { count: otherChildren.length },
+                          )}
+                        </T>
+                        {otherChildren.map((child) => (
+                          <View key={child.key} style={{ gap: 2 }}>
+                            <T raw style={{ fontWeight: "600", fontSize: 17 }}>
+                              {otherChildLabel(child)}
+                            </T>
+                            <T raw style={{ color: c.muted, fontSize: 13 }}>
+                              {child.birthDate || m("noBirthDate")}
+                            </T>
+                            {child.total === undefined
+                              ? null
+                              : body(
+                                  familyMessage(locale, "ownerTotalRecords", {
+                                    count: child.total,
+                                  }) +
+                                    " · " +
+                                    text(
+                                      "宝宝头像 {avatar} 张 · 提醒 {reminders} 条 · 早教打卡 {playCheckins} 条",
+                                      "{avatar} baby photo · {reminders} reminders · {playCheckins} play check-ins",
+                                      {
+                                        avatar: child.hasPhoto ? 1 : 0,
+                                        reminders: child.reminders ?? 0,
+                                        playCheckins: child.playCheckins ?? 0,
+                                      },
+                                    ),
+                                )}
+                          </View>
+                        ))}
                       </View>
                     ) : null}
                     <View style={{ gap: 4 }}>

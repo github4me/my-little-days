@@ -183,28 +183,103 @@ try {
         /recorded|changes/,
       );
     }
-    await page.getByRole("tab").nth(2).click();
+    // Tab order is Today, Records, Care, Growth, Me (src/AppNavigation.tsx).
+    await page.getByRole("tab").nth(1).click();
+    if (language === "en") {
+      assert.deepEqual(
+        (
+          await page
+            .getByTestId("record-kind-options")
+            .getByRole("button")
+            .allTextContents()
+        ).map((label) => label.trim()),
+        ["Feed", "Sleep", "Diaper"],
+      );
+    }
+    const overview = page.getByTestId("record-overview-toggle");
+    assert.equal(await overview.getAttribute("aria-expanded"), "false");
+    assert.equal(await page.getByTestId("record-range-options").count(), 0);
+    const todayCard = await page.getByTestId("record-today").boundingBox();
+    const historySummary = await page
+      .getByTestId("record-history-summary")
+      .boundingBox();
+    assert.ok(
+      todayCard &&
+        historySummary &&
+        historySummary.y + historySummary.height < todayCard.y,
+      `${name}: collapsed overview should appear before today's records`,
+    );
+    const todayTimes = page
+      .getByTestId("record-today")
+      .getByTestId("record-day-times-toggle");
+    assert.equal(await todayTimes.getAttribute("aria-expanded"), "false");
+    await page
+      .getByTestId("record-today")
+      .getByTestId("record-bars-plot")
+      .waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: /^Edit Feed · / }).count(),
+      0,
+    );
+    await page.screenshot({
+      path: path.join(output, `records-collapsed-${name}.png`),
+    });
+    await overview.click();
     const range = page.getByTestId("record-range-options");
     await range.waitFor();
-    assert.equal(await range.getByRole("button").count(), 6);
+    assert.equal(await range.getByRole("button").count(), 4);
+    const rangeButtons = await range.getByRole("button").all();
+    const firstRangeBox = await rangeButtons[0].boundingBox();
     for (const option of await range.getByRole("button").all()) {
+      await option.scrollIntoViewIfNeeded();
       const box = await option.boundingBox();
       assert.ok(
         box && box.x >= 0 && box.x + box.width <= width + 1 && box.height >= 44,
         `${name}: all ranges visible, ${JSON.stringify(box)}`,
       );
+      assert.ok(
+        firstRangeBox && box && Math.abs(box.y - firstRangeBox.y) < 1,
+        `${name}: range choices stay in one row`,
+      );
+    }
+    const fixedAxis = page
+      .getByTestId("record-history-summary")
+      .getByTestId("record-bars-fixed-axis");
+    assert.equal(await fixedAxis.getByTestId("record-bars-y-label").count(), 3);
+    const axisBefore = await fixedAxis.boundingBox();
+    const chartScroll = page
+      .getByTestId("record-history-summary")
+      .getByTestId("record-bars-scroll");
+    const scrollResult = await chartScroll.evaluate((node) => {
+      const maxScroll = node.scrollWidth - node.clientWidth;
+      node.scrollLeft = Math.min(120, maxScroll);
+      return { maxScroll, offset: node.scrollLeft };
+    });
+    if (width < 768) {
+      assert.ok(scrollResult.maxScroll > 0 && scrollResult.offset > 0, name);
+      const axisAfter = await fixedAxis.boundingBox();
+      assert.ok(
+        axisBefore && axisAfter && Math.abs(axisBefore.x - axisAfter.x) < 1,
+        `${name}: Y-axis must stay visible when chart scrolls`,
+      );
+      await page.screenshot({
+        path: path.join(output, `records-fixed-axis-${name}.png`),
+      });
     }
     await range.getByRole("button").last().click();
     assert.equal(
       await range.getByRole("button").last().getAttribute("aria-selected"),
       "true",
     );
-    const recordsPlot = page.getByTestId("record-bars-plot").first();
+    const recordsPlot = page
+      .getByTestId("record-history-summary")
+      .getByTestId("record-bars-plot");
     await recordsPlot.waitFor();
     async function inspectPlot(plot) {
       const geometry = await plot.evaluate((svg) => {
         const box = svg.viewBox.baseVal;
         return {
+          x: box.x,
           width: box.width,
           height: box.height,
           labels: [...svg.querySelectorAll("text")].map((text) => {
@@ -226,8 +301,8 @@ try {
           `${name}: system chart font`,
         );
         assert.ok(
-          label.left >= -1 &&
-            label.right <= geometry.width + 1 &&
+          label.left >= geometry.x - 1 &&
+            label.right <= geometry.x + geometry.width + 1 &&
             label.top >= -1 &&
             label.bottom <= geometry.height + 1,
           `${name}: unclipped ${JSON.stringify(label)}`,
@@ -276,6 +351,7 @@ try {
       ),
     );
     if (language !== "de") {
+      await todayTimes.click();
       const edit = page.getByRole("button", {
         name: language === "en" ? /^Edit Feed · / : /^编辑喂奶 · /,
       });
@@ -286,6 +362,30 @@ try {
       assert.equal(new Set(names).size, 2);
     }
     await page.screenshot({ path: path.join(output, `records-${name}.png`) });
+    if (language === "en") {
+      await page
+        .getByTestId("record-kind-options")
+        .getByRole("button")
+        .nth(1)
+        .click();
+      const sleepToday = await page.getByTestId("record-today").boundingBox();
+      const sleepHistory = await page
+        .getByTestId("record-history-summary")
+        .boundingBox();
+      assert.ok(
+        sleepToday &&
+          sleepHistory &&
+          sleepHistory.y + sleepHistory.height < sleepToday.y,
+        `${name}: sleep overview should appear before today's records`,
+      );
+      assert.equal(
+        await page
+          .getByTestId("record-today")
+          .getByTestId("sleep-chart-plot")
+          .count(),
+        1,
+      );
+    }
     await page.getByRole("tab").nth(3).click();
     const plots = page.getByTestId("growth-chart-plot");
     await plots.first().waitFor();

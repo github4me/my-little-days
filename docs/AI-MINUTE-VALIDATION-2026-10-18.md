@@ -121,11 +121,18 @@ not backfilled; new field persistence is proven by disposable SQL tests, not by
 inducing a live-family failure. Signed-in runtime SQL/device acceptance and
 restricted readback of a naturally occurring new eligible failure remain separate.
 
-Matching app changes remain local and were not included in this backend release.
+Matching client0.2.4(76) was subsequently built locally and uploaded to TestFlight
+at09:01:48 UTC on18 October, separately from this backend release. Apple delivery
+`acc77345-a045-439c-8480-157dbcb92517` is COMPLETE at09:05:16 UTC with no issues;
+build76 is VALID/IN_BETA_TESTING for the existing Team (Expo) and Early Birds
+internal groups. Physical-device acceptance remains pending. See the
+[client release receipt](AI-MINUTE-TESTFLIGHT-2026-10-18.md) for frozen source,
+1,166 full/209 focused test passes, synthetic browser checks and signed-artifact
+verification. Public0.2.3(75) is unchanged; no App Review submission occurred.
 Older installed apps still enforce exact anchors and may reject minute-rounded
-AI results even when the new API accepts them. Publish a matching client build
-and verify on a physical phone. Do not change request hashes/raw record times or
-silently bypass the old client validation to work around that limitation.
+AI results even when the API accepts them. Verify a preserving TestFlight update
+on a physical phone. Do not change request hashes/raw record times or silently
+bypass validation; the currently connected MyPhone is unavailable.
 
 The model, Fast setting, quotas, concurrency, polling, consent and retention
 configuration were not changed. No universal operational-exception capture is

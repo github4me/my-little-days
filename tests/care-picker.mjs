@@ -190,10 +190,13 @@ function fixture(platform = "ios", overrides = {}) {
       nodes.find(
         (node) => node.type === "Pressable" && content(node) === label,
       ),
+    button: (label) =>
+      nodes.find(
+        (node) => node.type === "Button" && node.props.label === label,
+      ),
     save: () =>
       nodes.find(
-        (node) =>
-          node.type === "Button" && node.props.label === "Save care record",
+        (node) => node.type === "Button" && node.props.label === "Save record",
       ),
     keyboardDismissals: () => keyboardDismissals,
   };
@@ -262,7 +265,7 @@ test("every care category opens themed native wheels without saving the draft", 
   ]) {
     screen.control(kind).props.onPress();
     screen.render();
-    screen.control("Care time").props.onPress();
+    screen.control("Time").props.onPress();
     screen.render();
     assert.equal(screen.picker().props.mode, "time");
     assert.equal(screen.picker().props.display, "spinner");
@@ -271,17 +274,11 @@ test("every care category opens themed native wheels without saving the draft", 
       .picker()
       .props.onChange({ type: "set" }, new Date(2026, 8, 18, 9, 15));
     screen.render();
-    assert.equal(
-      screen.control("Care time").props.accessibilityValue.text,
-      "10:04",
-    );
+    assert.equal(screen.control("Time").props.accessibilityValue.text, "10:04");
     screen.action("Cancel").props.onPress();
     screen.render();
     assert.equal(screen.picker(), undefined);
-    assert.equal(
-      screen.control("Care time").props.accessibilityValue.text,
-      "10:04",
-    );
+    assert.equal(screen.control("Time").props.accessibilityValue.text, "10:04");
   }
   assert.equal(screen.keyboardDismissals(), 6);
 });
@@ -333,13 +330,13 @@ test("supplements support multiple explicit choices, custom text and editing", a
 
 test("Done commits the draft while reopening after cancellation uses the unchanged time", () => {
   const screen = fixture();
-  screen.control("Care time").props.onPress();
+  screen.control("Time").props.onPress();
   screen.render();
   screen.picker().props.onChange({ type: "set" }, new Date(2026, 8, 18, 9, 15));
   screen.render();
   screen.action("Cancel").props.onPress();
   screen.render();
-  screen.control("Care time").props.onPress();
+  screen.control("Time").props.onPress();
   screen.render();
   assert.equal(screen.picker().props.value.getHours(), 10);
   assert.equal(screen.picker().props.value.getMinutes(), 4);
@@ -348,36 +345,27 @@ test("Done commits the draft while reopening after cancellation uses the unchang
   screen.action("Done").props.onPress();
   screen.render();
   assert.equal(screen.picker(), undefined);
-  assert.equal(
-    screen.control("Care time").props.accessibilityValue.text,
-    "09:20",
-  );
+  assert.equal(screen.control("Time").props.accessibilityValue.text, "09:20");
 });
 
 test("Android dismiss ignores its date value, and set commits with current-minute limits", () => {
   const screen = fixture("android");
-  screen.control("Care time").props.onPress();
+  screen.control("Time").props.onPress();
   screen.render();
   screen
     .picker()
     .props.onChange({ type: "dismissed" }, new Date(2026, 8, 18, 9, 15));
   screen.render();
   assert.equal(screen.picker(), undefined);
-  assert.equal(
-    screen.control("Care time").props.accessibilityValue.text,
-    "10:04",
-  );
-  screen.control("Care time").props.onPress();
+  assert.equal(screen.control("Time").props.accessibilityValue.text, "10:04");
+  screen.control("Time").props.onPress();
   screen.render();
   screen
     .picker()
     .props.onChange({ type: "set" }, new Date(2026, 8, 18, 14, 30));
   screen.render();
   assert.equal(screen.picker(), undefined);
-  assert.equal(
-    screen.control("Care time").props.accessibilityValue.text,
-    "10:04",
-  );
+  assert.equal(screen.control("Time").props.accessibilityValue.text, "10:04");
 });
 
 test("editing preserves the historical day and category changes reset the picker", () => {
@@ -395,7 +383,7 @@ test("editing preserves the historical day and category changes reset the picker
   });
   screen.control("Edit care record").props.onPress();
   screen.render();
-  screen.control("Care time").props.onPress();
+  screen.control("Time").props.onPress();
   screen.render();
   screen
     .picker()
@@ -404,42 +392,68 @@ test("editing preserves the historical day and category changes reset the picker
   screen.action("Done").props.onPress();
   screen.render();
   assert.equal(
-    screen.control("Care date").props.accessibilityValue.text,
+    screen.control("Date").props.accessibilityValue.text,
     "2026-08-12",
   );
-  assert.equal(
-    screen.control("Care time").props.accessibilityValue.text,
-    "14:30",
-  );
-  screen.control("Care date").props.onPress();
+  assert.equal(screen.control("Time").props.accessibilityValue.text, "14:30");
+  screen.control("Date").props.onPress();
   screen.render();
   screen.control("Bath").props.onPress();
   screen.render();
   assert.equal(screen.picker(), undefined);
   assert.equal(
-    screen.control("Care date").props.accessibilityValue.text,
+    screen.control("Date").props.accessibilityValue.text,
     "2026-09-18",
   );
-  assert.equal(
-    screen.control("Care time").props.accessibilityValue.text,
-    "10:04",
-  );
+  assert.equal(screen.control("Time").props.accessibilityValue.text, "10:04");
 });
 
 test("web retains labelled editable fields and validation input rather than native wheels", () => {
   const screen = fixture("web");
-  screen.field("Care date").props.onChange("2026-08-12");
-  screen.field("Care time").props.onChange("09:15");
+  screen.field("Date").props.onChange("2026-08-12");
+  screen.field("Time").props.onChange("09:15");
   screen.render();
-  assert.equal(screen.field("Care date").props.value, "2026-08-12");
-  assert.equal(screen.field("Care time").props.value, "09:15");
-  assert.equal(screen.control("Care time"), undefined);
+  assert.equal(screen.field("Date").props.value, "2026-08-12");
+  assert.equal(screen.field("Time").props.value, "09:15");
+  assert.equal(screen.control("Time"), undefined);
   assert.equal(screen.picker(), undefined);
+});
+
+test("care collaborator deletion uses its own permission and retains the reviewed version", async () => {
+  const deleted = [];
+  const screen = fixture("ios", {
+    sharedMode: true,
+    records: [
+      {
+        id: "shared-care",
+        kind: "temperature",
+        temperature: 36.5,
+        method: "ear",
+        time: "2026-09-18T00:00:00Z",
+        note: "",
+      },
+    ],
+    versions: { "shared-care": "reviewed-version" },
+    canEdit: () => false,
+    canDelete: () => true,
+    onDelete: async (...args) => deleted.push(args),
+  });
+  assert.equal(screen.control("Edit care record").props.disabled, true);
+  assert.equal(screen.control("Delete care record").props.disabled, false);
+  screen.control("Delete care record").props.onPress();
+  screen.render();
+  assert.deepEqual(deleted, [], "opening confirmation does not delete");
+  screen.button("Confirm care deletion").props.onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(deleted, [["shared-care", "reviewed-version"]]);
+  screen.props.canDelete = () => false;
+  screen.render();
+  assert.equal(screen.control("Delete care record").props.disabled, true);
 });
 
 test("app clock ticks do not reopen Android's dialog and confirmation uses current bounds", () => {
   const screen = fixture("android");
-  screen.control("Care time").props.onPress();
+  screen.control("Time").props.onPress();
   screen.render();
   const onChange = screen.picker().props.onChange;
   const openedAt = screen.picker().props.value.getTime();
@@ -449,15 +463,12 @@ test("app clock ticks do not reopen Android's dialog and confirmation uses curre
   assert.equal(screen.picker().props.value.getTime(), openedAt);
   onChange({ type: "set" }, new Date(2026, 8, 18, 10, 5));
   screen.render();
-  assert.equal(
-    screen.control("Care time").props.accessibilityValue.text,
-    "10:05",
-  );
+  assert.equal(screen.control("Time").props.accessibilityValue.text, "10:05");
 });
 
 test("confirmation rechecks a changed birth boundary while a date draft is open", () => {
   const screen = fixture();
-  screen.control("Care date").props.onPress();
+  screen.control("Date").props.onPress();
   screen.render();
   screen.picker().props.onChange({ type: "set" }, new Date(2026, 7, 12));
   screen.render();
@@ -470,7 +481,7 @@ test("confirmation rechecks a changed birth boundary while a date draft is open"
   screen.action("Done").props.onPress();
   screen.render();
   assert.equal(
-    screen.control("Care date").props.accessibilityValue.text,
+    screen.control("Date").props.accessibilityValue.text,
     "2026-09-10",
   );
 });

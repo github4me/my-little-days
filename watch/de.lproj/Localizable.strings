@@ -2,7 +2,9 @@
 "summary.today" = "Heute";
 "summary.milk" = "Milch: %lld mL";
 "summary.nappies" = "Windeln: %lld";
-"summary.sleep" = "Schlaf: %lld Min.";
+"summary.sleep" = "Schlaf: %@";
+"milk.decrease" = "Um 5 ml verringern";
+"milk.increase" = "Um 5 ml erhöhen";
 "summary.includes_watch_pending" = "Enthält noch nicht synchronisierte Watch-Einträge";
 "summary.iphone_pending" = "Die heutigen iPhone-Summen warten auf Synchronisierung";
 "summary.phone_updated" = "iPhone aktualisiert: %@";
@@ -13,6 +15,7 @@
 "action.awake" = "Aufgewacht";
 "action.try_again" = "Erneut versuchen";
 "action.dismiss" = "Schließen";
+"action.cancel" = "Abbrechen";
 "timer.manage_on_iphone" = "Verwalte den ausstehenden oder eingeschränkten Timer auf dem iPhone.";
 "setup.open_iphone.title" = "iPhone-App öffnen";
 "setup.open_iphone.body" = "Öffne Little Days auf dem gekoppelten iPhone, um den Zugriff zu prüfen und diese Watch zu aktualisieren.";
@@ -34,7 +37,12 @@
 "milk.none_running" = "Keine Fütterung läuft.";
 "milk.consumed" = "Tatsächlich getrunken · mL";
 "milk.confirm_finish" = "Bestätigen und beenden";
-"milk.end_time_note" = "Die Endzeit wurde beim Öffnen dieser Ansicht erfasst.";
+"milk.finish_save" = "Beenden & sichern";
+"milk.adjust_amount" = "Milchmenge anpassen";
+"milk.discard" = "Eintrag verwerfen";
+"milk.discard_title" = "Diese Fütterung verwerfen?";
+"milk.discard_message" = "Der Timer und dieser Fütterungseintrag werden entfernt. Dies kann nicht rückgängig gemacht werden.";
+"milk.end_time_note" = "Die Endzeit wird beim Tippen auf „Beenden & sichern“ erfasst.";
 "nappy.wet" = "Nass";
 "nappy.dirty" = "Stuhl";
 "nappy.mixed" = "Beides";
@@ -58,6 +66,9 @@
 "error.storage_full" = "Der Watch-Speicher ist voll. Öffne zuerst die iPhone-App zum Synchronisieren.";
 "error.timer_requires_iphone" = "Dieser Timer benötigt die iPhone-App, bevor du ihn hier ändern kannst.";
 "notice.saved" = "Auf der Watch gespeichert";
+"notice.feed_discarded" = "Abbruch auf der Watch gespeichert. Synchronisierung ausstehend.";
+"error.feed_changed" = "Dieser Timer wurde geändert. Prüfe ihn und versuche es erneut.";
+"error.discard_failed" = "Verwerfen fehlgeschlagen. Der Timer bleibt erhalten. Versuche es erneut.";
 "error.save_failed" = "Sichern fehlgeschlagen. Der Eintrag wurde nicht hinzugefügt. Versuche es erneut.";
 "error.watch_clock" = "Prüfe die Uhrzeit deiner Watch und versuche es erneut.";
 "notice.short_sleep_cancelled" = "Unter einer Minute: Schlaf abgebrochen; es wird kein abgeschlossener Schlaf gespeichert.";

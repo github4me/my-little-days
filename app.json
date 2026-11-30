@@ -13,20 +13,20 @@
       },
       "zh-Hans": {
         "ios": {
-          "CFBundleDisplayName": "小日子",
-          "NSPhotoLibraryUsageDescription": "允许小日子访问您选择的照片，用作宝宝头像。"
+          "CFBundleDisplayName": "成长小记",
+          "NSPhotoLibraryUsageDescription": "允许成长小记访问您选择的照片，用作宝宝头像。"
         },
         "android": {
-          "app_name": "小日子"
+          "app_name": "成长小记"
         }
       },
       "zh-Hant": {
         "ios": {
-          "CFBundleDisplayName": "小日子",
-          "NSPhotoLibraryUsageDescription": "允許小日子取用您選擇的照片，作為寶寶頭像。"
+          "CFBundleDisplayName": "成長小記",
+          "NSPhotoLibraryUsageDescription": "允許成長小記取用您選擇的照片，作為寶寶頭像。"
         },
         "android": {
-          "app_name": "小日子"
+          "app_name": "成長小記"
         }
       },
       "fr": {
@@ -112,7 +112,7 @@
       }
     },
     "slug": "little-days",
-    "version": "0.2.1",
+    "version": "0.2.3",
     "scheme": "mylittledays",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -126,7 +126,7 @@
       "supportsTablet": true,
       "appleTeamId": "A9974KXQ4G",
       "bundleIdentifier": "com.littledays.babylog",
-      "buildNumber": "47",
+      "buildNumber": "73",
       "runtimeVersion": {
         "policy": "appVersion"
       },
@@ -138,6 +138,10 @@
     },
     "android": {
       "package": "com.littledays.babylog",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F4F9FD"

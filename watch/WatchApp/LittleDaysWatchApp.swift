@@ -88,37 +88,28 @@ private struct WatchHome: View {
     NavigationStack {
       TimelineView(.periodic(from: .now, by: 30)) { timeline in
         List {
-          if let context = store.disk.context, context.isValid(at: timeline.date), let profile = context.profile {
+          if let context = store.disk.context, context.isValid(at: timeline.date), context.profile != nil {
             Section {
-              Text(profile.name).font(.headline).accessibilityAddTraits(.isHeader)
               if let summary = store.disk.summary(at: timeline.date) {
                 VStack(alignment: .leading, spacing: 8) {
-                  Text(store.text("summary.today")).font(.headline)
+                  HStack {
+                    Text(store.text("summary.today")).font(.headline)
+                    if summary.includesLocalChanges || summary.needsPhoneUpdate {
+                      Image(systemName: "clock")
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(store.text("sync.status"))
+                    }
+                  }
                   WatchCareLabel(title: store.text("summary.milk", Int64(summary.totals.feedMl)), kind: .feed)
                   WatchCareLabel(title: store.text("summary.nappies", Int64(summary.totals.diaperCount)), kind: .nappy)
-                  Label(store.text("summary.sleep", Int64(summary.totals.sleepMinutes)), systemImage: "moon.fill")
-                  if summary.includesLocalChanges {
-                    Text(store.text("summary.includes_watch_pending"))
-                      .foregroundStyle(.secondary)
-                  }
-                  if summary.needsPhoneUpdate {
-                    Text(store.text("summary.iphone_pending"))
-                      .foregroundStyle(.secondary)
-                  }
-                  if let date = summary.phoneUpdatedAt.flatMap(WatchClock.date) {
-                    PhoneUpdateLabel(date: date)
-                  }
+                  Label(store.text("summary.sleep", WatchDuration.text(minutes: summary.totals.sleepMinutes, locale: store.locale)), systemImage: "moon.fill")
                 }.font(.caption).fixedSize(horizontal: false, vertical: true)
               }
             }
             Section {
               if let feed = store.activeFeed {
-                NavigationLink(value: WatchRoute.finishMilk) {
-                  VStack(alignment: .leading) {
-                    WatchCareLabel(title: store.text("action.finish_milk"), kind: .feed)
-                    elapsed(feed, now: timeline.date)
-                  }
-                }.disabled(feed.canControl == false)
+                ActiveMilkActions(feed: feed, context: store.disk.context, now: timeline.date)
+                  .id("\(store.disk.context?.bridgeId ?? ""):\(store.disk.context?.workspaceKey ?? ""):\(store.disk.context?.generation ?? 0):\(feed.id)")
               } else {
                 NavigationLink(value: WatchRoute.milk) { WatchCareLabel(title: store.text("action.milk"), kind: .feed) }
               }
@@ -177,8 +168,91 @@ private struct WatchHome: View {
     }
   }
   private func elapsed(_ entry: WatchEntry, now: Date) -> some View {
-    Text(store.text("elapsed.minutes", Int64(max(0, Int(now.timeIntervalSince(entry.startedAt) / 60)))))
+    Text(WatchDuration.text(minutes: now.timeIntervalSince(entry.startedAt) / 60, locale: store.locale))
       .font(.caption).foregroundStyle(.secondary)
+  }
+}
+
+private struct ActiveMilkActions: View {
+  @EnvironmentObject private var store: WatchStore
+  let feed: WatchEntry
+  let context: WatchContext?
+  let now: Date
+  @State private var saving = false
+
+  var body: some View {
+    Button {
+      guard !saving else { return }
+      saving = true
+      if !store.finishFeed(feed, stoppedAt: Date(),
+                           amount: feed.isBottle ? Double(store.disk.initialMilkAmount(for: feed)) : nil,
+                           expectedContext: context) {
+        saving = false
+      }
+    } label: {
+      VStack(spacing: 4) {
+        WatchCareLabel(title: store.text("milk.finish_save"), kind: .feed)
+        Text(WatchDuration.text(minutes: now.timeIntervalSince(feed.startedAt) / 60, locale: store.locale))
+          .font(.caption)
+        if feed.isBottle {
+          Text("\(store.disk.initialMilkAmount(for: feed).formatted(.number.locale(store.locale))) mL")
+            .font(.caption).monospacedDigit()
+        }
+      }
+      .frame(maxWidth: .infinity, minHeight: 44)
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .buttonStyle(.borderedProminent)
+    .accessibilityIdentifier("watch-feed-finish")
+    .disabled(!store.ready || feed.canControl == false || saving)
+    if feed.isBottle {
+      NavigationLink(value: WatchRoute.finishMilk) {
+        Text(store.text("milk.adjust_amount"))
+          .frame(minHeight: 44).fixedSize(horizontal: false, vertical: true)
+      }.disabled(feed.canControl == false || saving)
+    }
+    FeedDiscardButton(feed: feed, context: context)
+      .disabled(saving)
+  }
+}
+
+private struct FeedDiscardButton: View {
+  private struct Target {
+    let feed: WatchEntry
+    let context: WatchContext?
+  }
+  @EnvironmentObject private var store: WatchStore
+  @Environment(\.dismiss) private var dismiss
+  let feed: WatchEntry
+  let context: WatchContext?
+  @State private var target: Target?
+  @State private var saving = false
+
+  var body: some View {
+    if store.canDiscardFeed(feed) {
+      Button(role: .destructive) { target = Target(feed: feed, context: context) } label: {
+        Text(store.text("milk.discard"))
+          .frame(maxWidth: .infinity, minHeight: 44)
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .accessibilityIdentifier("watch-feed-discard")
+      .disabled(!store.ready || !store.recordingEnabled || saving)
+      .alert(store.text("milk.discard_title"), isPresented: Binding(
+        get: { target != nil }, set: { if !$0 { target = nil } }
+      ), presenting: target) { selected in
+        Button(store.text("milk.discard"), role: .destructive) {
+          guard !saving else { return }
+          saving = true
+          if store.discardFeed(selected.feed, expectedContext: selected.context) { dismiss() }
+          else { saving = false }
+        }
+        Button(store.text("action.cancel"), role: .cancel) { }
+      } message: { _ in
+        Text(store.text("milk.discard_message"))
+      }
+    }
   }
 }
 
@@ -213,22 +287,29 @@ private struct MilkEntryView: View {
       }
       if bottle {
         MilkAmountPicker(amount: $amount, title: store.text("milk.amount"))
-        Button(store.text("milk.save")) {
-          save(running: false)
-        }.buttonStyle(.borderedProminent)
-        Button(store.text("milk.start_timer")) {
-          save(running: true)
-        }
+        milkAction("milk.save", running: false)
+        milkAction("milk.start_timer", running: true)
       } else {
-        Button(store.text("milk.start_timer")) {
-          save(running: true)
-        }.buttonStyle(.borderedProminent)
+        milkAction("milk.start_timer", running: true)
       }
       if let notice = store.notice { Text(notice).font(.caption) }
     }
     .disabled(!store.ready || saving)
     .navigationTitle(store.text("action.milk"))
   }
+
+  private func milkAction(_ key: String, running: Bool) -> some View {
+    Button {
+      save(running: running)
+    } label: {
+      Text(store.text(key))
+        .frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .buttonStyle(.borderedProminent)
+  }
+
   private func save(running: Bool) {
     guard !saving else { return }
     saving = true
@@ -241,34 +322,73 @@ private struct MilkAmountPicker: View {
   @EnvironmentObject private var store: WatchStore
   @Binding var amount: Int
   let title: String
-  @State private var options: [Int]
-  @ScaledMetric(relativeTo: .body) private var pickerHeight: CGFloat = 110
+  @State private var crownTick = 0
+  @FocusState private var amountFocused: Bool
 
-  init(amount: Binding<Int>, title: String) {
-    _amount = amount
-    self.title = title
-    // Seed once so an exceptional legacy amount stays available while the crown scrolls.
-    _options = State(initialValue: WatchMilkAmountChoices.values(preserving: amount.wrappedValue))
+  private var crownBinding: Binding<Int> {
+    Binding(
+      get: { crownTick },
+      set: { nextTick in
+        let requestedSteps = nextTick - crownTick
+        guard requestedSteps != 0 else { return }
+        let nextAmount = WatchMilkAmountChoices.adjusted(amount, bySteps: requestedSteps)
+        // Keep the Crown at the endpoint when the value is clamped, so turning
+        // back changes the amount immediately rather than crossing dead ticks.
+        let appliedSteps = (abs(nextAmount - amount) + 4) / 5
+        crownTick += requestedSteps.signum() * appliedSteps
+        amount = nextAmount
+      }
+    )
   }
 
   var body: some View {
     Section {
-      Picker(title, selection: $amount) {
-        ForEach(options, id: \.self) { value in
-          Text("\(value) mL").monospacedDigit().tag(value)
-        }
+      HStack(spacing: 4) {
+        amountButton(increasing: false, symbol: "minus", label: store.text("milk.decrease"))
+        Text(amount.formatted(.number.locale(store.locale)))
+          .font(.title3.weight(.semibold)).monospacedDigit()
+          .frame(maxWidth: .infinity, minHeight: 44)
+          .lineLimit(1).minimumScaleFactor(0.75)
+          .accessibilityLabel(title)
+          .accessibilityValue("\(amount) mL")
+          .accessibilityHint(store.text("crown.hint"))
+          .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: adjust(increasing: true)
+            case .decrement: adjust(increasing: false)
+            @unknown default: break
+            }
+          }
+          .focusable()
+          .focused($amountFocused)
+          .digitalCrownRotation(detent: crownBinding, from: -4_000, through: 4_000, by: 1,
+                                sensitivity: .medium, isContinuous: false)
+        amountButton(increasing: true, symbol: "plus", label: store.text("milk.increase"))
       }
-      .pickerStyle(.wheel)
-      .labelsHidden()
-      .frame(height: pickerHeight)
-      .accessibilityLabel(title)
-      .accessibilityValue("\(amount) mL")
-      .accessibilityHint(store.text("crown.hint"))
+      .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+      .defaultFocus($amountFocused, true)
     } header: {
       Text(title)
-    } footer: {
-      Text(store.text("crown.footer"))
     }
+  }
+
+  private func adjust(increasing: Bool) {
+    amount = WatchMilkAmountChoices.adjusted(amount, increasing: increasing)
+  }
+
+  private func amountButton(increasing: Bool, symbol: String, label: String) -> some View {
+    Button {
+      adjust(increasing: increasing)
+      amountFocused = true
+    } label: {
+      Image(systemName: symbol)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.bordered)
+    .frame(width: 44, height: 44)
+    .disabled(increasing ? amount >= 2_000 : amount <= 0)
+    .accessibilityLabel(label)
   }
 }
 
@@ -277,7 +397,7 @@ private struct FinishMilkView: View {
   var body: some View {
     Group {
       if let feed = store.activeFeed {
-        FinishMilkForm(feed: feed, initialAmount: store.disk.initialMilkAmount(for: feed))
+        FinishMilkForm(feed: feed, context: store.disk.context, initialAmount: store.disk.initialMilkAmount(for: feed))
           .id("\(store.disk.context?.bridgeId ?? ""):\(store.disk.context?.workspaceKey ?? ""):\(store.disk.context?.generation ?? 0):\(feed.id)")
       } else {
         Text(store.text("milk.none_running"))
@@ -290,12 +410,14 @@ private struct FinishMilkForm: View {
   @EnvironmentObject private var store: WatchStore
   @Environment(\.dismiss) private var dismiss
   let feed: WatchEntry
-  @State private var stoppedAt = Date()
+  let context: WatchContext?
   @State private var amount: Int
   @State private var saving = false
 
-  init(feed: WatchEntry, initialAmount: Int) {
+  init(feed: WatchEntry, context: WatchContext?, initialAmount: Int) {
     self.feed = feed
+    self.context = context
+    // Intentionally seed this editing draft once; new workspace/timer gets a new view identity.
     _amount = State(initialValue: initialAmount)
   }
 
@@ -304,14 +426,15 @@ private struct FinishMilkForm: View {
       if feed.isBottle {
         MilkAmountPicker(amount: $amount, title: store.text("milk.consumed"))
       }
-      Button(store.text("milk.confirm_finish")) {
+      Button(store.text("milk.finish_save")) {
         guard !saving else { return }
         saving = true
-        if store.finishFeed(feed, stoppedAt: stoppedAt, amount: feed.isBottle ? Double(amount) : nil) { dismiss() }
+        if store.finishFeed(feed, stoppedAt: Date(), amount: feed.isBottle ? Double(amount) : nil, expectedContext: context) { dismiss() }
         else { saving = false }
       }.buttonStyle(.borderedProminent).disabled(!store.ready || feed.canControl == false || saving)
       Text(store.text("milk.end_time_note"))
         .font(.caption).foregroundStyle(.secondary)
+      FeedDiscardButton(feed: feed, context: context).disabled(saving)
       if let notice = store.notice { Text(notice).font(.caption) }
     }
   }
@@ -348,6 +471,16 @@ private struct SyncStatusView: View {
       }
       Section {
         Text(store.plural("sync.records_waiting", count: store.pendingCount))
+        if let summary = store.disk.summary(at: Date()) {
+          if summary.includesLocalChanges {
+            Text(store.text("summary.includes_watch_pending"))
+              .font(.caption).foregroundStyle(.secondary)
+          }
+          if summary.needsPhoneUpdate {
+            Text(store.text("summary.iphone_pending"))
+              .font(.caption).foregroundStyle(.secondary)
+          }
+        }
         if store.pendingCount > 0 {
           Text(store.text("sync.pending.detail"))
             .font(.caption).foregroundStyle(.secondary)
@@ -366,6 +499,8 @@ private struct SyncStatusView: View {
               VStack(alignment: .leading) {
                 if let date = WatchClock.date(item.command.createdAt) { Text(date, style: .time).font(.caption) }
                 Text(store.rejectionMessage(item.receipt?.error)).font(.caption)
+                Button(store.text("action.dismiss")) { store.dismissNotice(item) }
+                  .buttonStyle(.bordered).frame(minHeight: 44)
               }.fixedSize(horizontal: false, vertical: true)
             }
           }
@@ -433,10 +568,6 @@ private struct NotificationsView: View {
     List {
       Section(store.text("notifications.care.title")) {
         Text(store.text("notifications.care.body"))
-          .font(.caption).fixedSize(horizontal: false, vertical: true)
-      }
-      Section(store.text("notifications.family.title")) {
-        Text(store.text("notifications.family.body"))
           .font(.caption).fixedSize(horizontal: false, vertical: true)
       }
       Section(store.text("notifications.delivery.title")) {

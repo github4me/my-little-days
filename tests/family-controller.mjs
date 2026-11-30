@@ -102,8 +102,11 @@ function fixture() {
   };
 }
 
-function makeWorld({ offline = true, queued = false } = {}) {
-  const data = fixture();
+function makeWorld({ offline = true, queued = false, userId = "user-a" } = {}) {
+  const data =
+    userId === "user-a"
+      ? fixture()
+      : JSON.parse(JSON.stringify(fixture()).replaceAll("user-a", userId));
   if (queued)
     data.state.queue.push({
       status: "pending",
@@ -122,7 +125,7 @@ function makeWorld({ offline = true, queued = false } = {}) {
         },
       },
     });
-  const account = "https://pilot.example.invalid|tenant-a|user-a";
+  const account = `https://pilot.example.invalid|tenant-a|${userId}`;
   const world = {
     account,
     data,
@@ -151,14 +154,17 @@ function makeWorld({ offline = true, queued = false } = {}) {
     beforeIdentityLoad: async () => {},
     beforeIdentify: async () => {},
     beforeRecognize: async () => {},
+    beforeAiSleep: async () => {},
     tokenSession: null,
     tokenSessionError: null,
     beforeSnapshot: async () => {},
+    beforeSleepFeedSnapshot: async () => {},
     beforeMutation: async () => {},
     mutationReceipts: new Map(),
     deletionReceipt: null,
     beforeReceiptSave: async () => {},
     personalClears: 0,
+    additionalPersonalChildren: false,
     notificationCalls: [],
     notificationOptIn: new Map(),
     beforeNotificationEnable: async () => {},
@@ -171,6 +177,7 @@ function makeWorld({ offline = true, queued = false } = {}) {
     recordsSent: [],
     beforeRecord: async () => {},
     recordReceipts: new Map(),
+    recordTombstones: new Set(),
     personalSource: {
       schemaVersion: 1,
       profile: { name: "Baby", birthDate: "", sex: "unspecified" },
@@ -260,6 +267,22 @@ function makeWorld({ offline = true, queued = false } = {}) {
       world.disk.delete(key);
     },
   };
+  const personalSiblings = () =>
+    world.personalSiblings ??
+    (world.additionalPersonalChildren
+      ? [
+          {
+            id: "b1000000-0000-4000-8000-000000000001",
+            state: {
+              schemaVersion: 1,
+              profile: { name: "Sibling", birthDate: "", sex: "unspecified" },
+              entries: [],
+            },
+            archived: false,
+            extras: [],
+          },
+        ]
+      : []);
   const overrides = {
     "./familyPush": { prepareFamilyPushLogout: async () => {} },
     "../watchBridge": {
@@ -273,9 +296,44 @@ function makeWorld({ offline = true, queued = false } = {}) {
     },
     "./storageProtection": { protectFamilyStorage: async () => {} },
     storage: {
-      clearPersonalForFamilyActivation: async () => {
+      ensureLegacyFamilyActivationSupported: async () => {
+        if (world.additionalPersonalChildren)
+          throw new Error("multi_child_family_unsupported");
+      },
+      clearPersonalForFamilyActivation: async (created = false) => {
         await world.beforePersonalClear();
         world.personalClears++;
+        (world.personalClearModes ??= []).push(created);
+      },
+      // Every child profile on this device. `additionalPersonalChildren` is the
+      // older boolean switch; `personalSiblings` holds real sibling data.
+      listPersonalChildren: async () => [
+        ...(world.personalOriginalRemoved
+          ? []
+          : [
+              {
+                id: "primary",
+                ...structuredClone(world.personalSource.profile),
+                archived: world.personalOriginalHidden === true,
+              },
+            ]),
+        ...personalSiblings().map(({ id, state, archived }) => ({
+          id,
+          ...structuredClone(state.profile),
+          archived: archived === true,
+        })),
+      ],
+      loadPersonalChildForSeed: async (childId = "primary") => {
+        const sibling = personalSiblings().find(({ id }) => id === childId);
+        return sibling
+          ? {
+              state: structuredClone(sibling.state),
+              archived: sibling.archived === true,
+            }
+          : {
+              state: structuredClone(world.personalSource),
+              archived: world.personalOriginalHidden === true,
+            };
       },
       setPersonalStorageBlocked: (value) => {
         world.personalBlocked = value;
@@ -309,10 +367,11 @@ function makeWorld({ offline = true, queued = false } = {}) {
     },
     "expo-sqlite": { openDatabaseAsync: async () => database },
     "./personalExtras": {
-      loadPersonalExtras: async () => {
+      loadPersonalExtras: async (childId) => {
         if (world.personalCaptureError)
           throw new Error(world.personalCaptureError);
-        return structuredClone(world.personalExtras);
+        const sibling = personalSiblings().find(({ id }) => id === childId);
+        return structuredClone(sibling ? sibling.extras : world.personalExtras);
       },
     },
     "../personalWrites": {
@@ -326,11 +385,18 @@ function makeWorld({ offline = true, queued = false } = {}) {
         await world.beforeNotificationEnable();
         world.notificationOptIn.set(origin, enabled);
       },
-      syncFamilyReminders: async (origin, records) => {
+      syncFamilyReminders: async (
+        origin,
+        records,
+        _entries,
+        _locale,
+        children = [],
+      ) => {
         world.notificationCalls.push({
           kind: "sync",
           origin,
           records: structuredClone(records),
+          children: structuredClone(children),
         });
       },
       suspendFamilyReminders: async () => {
@@ -407,9 +473,68 @@ function makeWorld({ offline = true, queued = false } = {}) {
     },
     api: {
       PilotApiError,
-      familyRequest: async (url, operation, signal) => {
-        world.http.push({ url, operation });
+      familyConditionalRead: async (url, etag, signal) => {
+        const full = url.endsWith("/snapshot");
+        let responseEtag = full
+          ? (world.fullEtag ?? null)
+          : world.sleepFeedEtag === undefined
+            ? `"scope-${world.server.revision}"`
+            : world.sleepFeedEtag;
+        const requestIndex = world.http.length;
+        const pending = overrides.api.familyRequest(url, undefined, signal);
+        world.http[requestIndex].etag = etag;
+        const value = await pending;
+        if (url.startsWith("/v3/"))
+          responseEtag = `"${url}:${value.child?.revision ?? value.revision}"`;
+        const override = full
+          ? world.fullConditionalResponse
+          : world.sleepFeedConditionalResponse;
+        if (override) return structuredClone(override);
+        return etag !== null && etag === responseEtag
+          ? { status: "not_modified", etag: responseEtag }
+          : { status: "modified", value, etag: responseEtag };
+      },
+      familyRequest: async (url, operation, signal, method, reason) => {
+        world.http.push({ url, operation, ...(reason ? { reason } : {}) });
         if (world.offline) throw new PilotApiError("network_unavailable");
+        if (url === "/v3/capabilities" && operation === undefined)
+          return structuredClone(
+            world.childCapabilities ?? {
+              multiChildSchemaVersion: 1,
+              canAddChild: true,
+              maxChildren: 5,
+              canDeleteChild: false,
+              canImportChildren: true,
+            },
+          );
+        if (
+          url.startsWith("/v3/") &&
+          url !== "/v3/families" &&
+          world.childRequest
+        )
+          return world.childRequest(url, operation, PilotApiError);
+        if (url.startsWith("/v2/sleep-prediction-jobs") && world.aiJobRequest)
+          return world.aiJobRequest(url, operation);
+        if (url.startsWith("/v2/sleep-predictions")) {
+          await world.beforeAiSleep(signal);
+          if (world.aiFailure) {
+            if (world.aiFailure.typed)
+              throw new PilotApiError(
+                world.aiFailure.code,
+                world.aiFailure.status,
+              );
+            throw Object.assign(
+              new Error("private arbitrary server detail"),
+              world.aiFailure,
+            );
+          }
+          return {
+            enabled: false,
+            consentVersion: "sleep-ai-v1",
+            provider: "OpenAI",
+            requiresSignIn: true,
+          };
+        }
         if (url === "/v1/session") {
           await world.beforeRecognize(signal);
           if (world.tokenSessionError)
@@ -470,14 +595,41 @@ function makeWorld({ offline = true, queued = false } = {}) {
           const found = world.server[collection].find(
             (r) => r[field].id === operation.recordId,
           );
+          const tombstoneKey = `${operation.collection}:${operation.recordId}`;
+          if (
+            !found &&
+            operation.kind === "delete" &&
+            operation.editPolicy === "first-delete-wins-v1" &&
+            world.server.collaborativeEditingEnabled === true &&
+            world.recordTombstones.has(tombstoneKey)
+          ) {
+            const receipt = {
+              operationId: operation.operationId,
+              historyId: world.server.historyId,
+              revision: world.server.revision,
+            };
+            world.recordReceipts.set(operation.operationId, receipt);
+            await world.beforeRecord(operation);
+            return receipt;
+          }
           if (
             operation.kind !== "create" &&
-            found?.version !== operation.baseVersion
+            (!found ||
+              (found.version !== operation.baseVersion &&
+                !(
+                  ((operation.kind === "update" &&
+                    operation.editPolicy === "last-server-save-wins-v1") ||
+                    (operation.kind === "delete" &&
+                      operation.editPolicy === "first-delete-wins-v1")) &&
+                  world.server.collaborativeEditingEnabled === true
+                )))
           )
             throw new PilotApiError("record_changed", 412);
           world.server[collection] = world.server[collection].filter(
             (r) => r[field].id !== operation.recordId,
           );
+          if (operation.kind === "delete")
+            world.recordTombstones.add(tombstoneKey);
           world.server.revision = String(Number(world.server.revision) + 1);
           if (operation.kind !== "delete")
             world.server[collection].push({
@@ -506,11 +658,45 @@ function makeWorld({ offline = true, queued = false } = {}) {
           await world.beforeRecord(operation);
           return receipt;
         }
+        if (url.endsWith("/sleep-feed-snapshot")) {
+          const result = structuredClone(
+            world.sleepFeedResponse ?? {
+              schemaVersion: 1,
+              familyId: world.server.family.id,
+              userId: world.identity.user.id,
+              membershipId: world.server.family.membershipId,
+              historyId: world.server.historyId,
+              role: world.server.family.role,
+              revision: world.server.revision,
+              entries: world.server.entries.filter(
+                ({ entry }) => entry.type === "sleep" || entry.type === "feed",
+              ),
+            },
+          );
+          await world.beforeSleepFeedSnapshot(signal);
+          if (world.sleepFeedError)
+            throw new PilotApiError(
+              world.sleepFeedError.code,
+              world.sleepFeedError.status ?? 0,
+            );
+          return result;
+        }
         if (url.endsWith("/snapshot")) {
           await world.beforeSnapshot(signal);
+          if (world.snapshotError)
+            throw new PilotApiError(
+              world.snapshotError.code,
+              world.snapshotError.status,
+            );
           if (world.snapshotOffline)
             throw new PilotApiError("network_unavailable");
           if (world.snapshotDenied) throw new PilotApiError("forbidden", 403);
+          if (
+            !world.identity.families.some(
+              (family) => url === `/v2/families/${family.id}/snapshot`,
+            )
+          )
+            throw new PilotApiError("membership_revoked", 403);
           if (world.snapshotUnsupported)
             throw new PilotApiError("family_schema_unsupported", 409);
           return structuredClone(world.server);
@@ -562,8 +748,21 @@ function makeWorld({ offline = true, queued = false } = {}) {
             url.startsWith("/v1/invitations/")
           ) {
             world.identity.families = [structuredClone(world.server.family)];
-          } else if (url === "/v2/families") {
-            world.server.extraRecords = (operation.seed.extraRecords ?? []).map(
+          } else if (url === "/v2/families" || url === "/v3/families") {
+            // V3 creates the same original child plus every additional seed.
+            const seed = operation.seed ?? operation.primarySeed;
+            if (url === "/v3/families")
+              world.importedChildren = operation.additionalSeeds.map(
+                (item, index) => ({
+                  localChildId: item.localChildId,
+                  childId:
+                    "c1000000-0000-4000-8000-" +
+                    String(index + 1).padStart(12, "0"),
+                  archived: item.archived === true,
+                  seed: structuredClone(item.seed),
+                }),
+              );
+            world.server.extraRecords = (seed.extraRecords ?? []).map(
               (record) => ({
                 record: structuredClone(record),
                 version: "1",
@@ -571,25 +770,21 @@ function makeWorld({ offline = true, queued = false } = {}) {
                 lastEditedBy: "user-a",
               }),
             );
-            world.server.profile = structuredClone(
-              operation.seed.source.profile,
-            );
-            world.server.entries = operation.seed.source.entries.map(
-              (entry) => ({
-                entry: structuredClone(entry),
+            world.server.profile = structuredClone(seed.source.profile);
+            world.server.entries = seed.source.entries.map((entry) => ({
+              entry: structuredClone(entry),
+              version: "1",
+              recordedBy: "user-a",
+              lastEditedBy: "user-a",
+            }));
+            world.server.careRecords = (seed.source.careRecords ?? []).map(
+              (record) => ({
+                record: structuredClone(record),
                 version: "1",
                 recordedBy: "user-a",
                 lastEditedBy: "user-a",
               }),
             );
-            world.server.careRecords = (
-              operation.seed.source.careRecords ?? []
-            ).map((record) => ({
-              record: structuredClone(record),
-              version: "1",
-              recordedBy: "user-a",
-              lastEditedBy: "user-a",
-            }));
             world.identity.families = [structuredClone(world.server.family)];
           } else if (url === "/v1/account/delete") {
             world.identity.families = [];
@@ -615,11 +810,36 @@ function makeWorld({ offline = true, queued = false } = {}) {
                       .digest("hex"),
                     snapshot: structuredClone(world.server),
                   }
-                : url.startsWith("/v1/invitations/") && url.endsWith("/accept")
-                  ? structuredClone(world.server.family)
-                  : { ok: true };
+                : url === "/v3/families"
+                  ? {
+                      primary: {
+                        operationId: operation.operationId,
+                        familyId: world.server.family.id,
+                        membershipId: world.server.family.membershipId,
+                        historyId: world.server.historyId,
+                        seedDigest: createHash("sha256")
+                          .update(JSON.stringify(operation.primarySeed))
+                          .digest("hex"),
+                        snapshot: structuredClone(world.server),
+                      },
+                      additionalChildren: world.importedChildren.map(
+                        ({ localChildId, childId, seed }) => ({
+                          localChildId,
+                          childId,
+                          seedDigest: createHash("sha256")
+                            .update(JSON.stringify(seed))
+                            .digest("hex"),
+                        }),
+                      ),
+                    }
+                  : url.startsWith("/v1/invitations/") &&
+                      url.endsWith("/accept")
+                    ? structuredClone(world.server.family)
+                    : { ok: true };
           world.mutationReceipts.set(operation.operationId, receipt);
           await world.beforeMutation(url, operation);
+          if (world.tamperMutationResponse)
+            return world.tamperMutationResponse(structuredClone(receipt));
           return world.corruptMutationResponse ? {} : receipt;
         }
         throw new Error(`Unexpected request ${url}`);
@@ -661,7 +881,14 @@ function makeWorld({ offline = true, queued = false } = {}) {
         module,
         exports: module.exports,
         require,
-        Date,
+        Date: class extends Date {
+          constructor(...args) {
+            super(...(args.length ? args : [world.now ?? Date.now()]));
+          }
+          static now() {
+            return world.now ?? Date.now();
+          }
+        },
         Map,
         Set,
         BigInt,
@@ -754,7 +981,7 @@ function makeWorld({ offline = true, queued = false } = {}) {
     function result() {
       cursor = 0;
       activeReact = react;
-      const value = useFamilyPilot();
+      const value = useFamilyPilot(undefined, world.familyScreenVisible);
       activeReact = undefined;
       return value;
     }
@@ -1046,6 +1273,12 @@ test("an older API without session recognition safely waits for authoritative si
     me.resolve();
     await login;
     assert.equal(controller.result().authStatus, "authenticated");
+    assert.deepEqual(
+      world.http
+        .filter(({ url }) => url === "/v1/me")
+        .map(({ reason }) => reason),
+      ["sign_in"],
+    );
   } finally {
     me.resolve();
     controller.unmount();
@@ -1118,6 +1351,64 @@ test("healthy foreground recognition preserves verified account controls while t
     controller.unmount();
   }
 });
+
+for (const denial of [null, 401, 403])
+  test(`repeated foreground returns coalesce the same pending token probe${denial ? ` and preserve its ${denial} denial` : " without losing authenticated controls"}`, async () => {
+    const world = recognitionWorld();
+    const c = await signedOutController(world);
+    const gate = deferred();
+    try {
+      await c.result().signIn();
+      await until(() => !c.result().syncing, "initial account verification");
+      world.http.length = 0;
+      world.beforeRecognize = () => gate.promise;
+      world.beforeIdentify = () => gate.promise;
+      if (denial)
+        world.tokenSessionError = {
+          status: denial,
+          code: denial === 401 ? "sign_in_required" : "forbidden",
+        };
+      world.changeAppState("background");
+      world.changeAppState("active");
+      await until(
+        () => world.http.some(({ url }) => url === "/v1/session"),
+        "one pending foreground token probe",
+      );
+      world.changeAppState("background");
+      world.changeAppState("active");
+      world.changeAppState("background");
+      world.changeAppState("active");
+      await tick();
+      assert.equal(
+        world.http.filter(({ url }) => url === "/v1/session").length,
+        1,
+        "one matching epoch, account and request signal must share one in-flight probe",
+      );
+      gate.resolve();
+      await until(
+        () =>
+          !c.result().syncing &&
+          (!denial || c.result().error === world.tokenSessionError.code),
+        "coalesced token probe completes",
+      );
+      if (denial) {
+        assert.equal(c.result().error, world.tokenSessionError.code);
+        assert.equal(c.result().tokenRecognized, false);
+        assert.equal(c.result().ready, false);
+        assert.equal(c.result().sharedState, null);
+      } else {
+        assert.equal(c.result().error, null);
+        assert.equal(c.result().authStatus, "authenticated");
+        assert.equal(c.result().tokenRecognized, true);
+        assert.equal(c.result().user.id, recognizedUserId);
+      }
+      assert.equal(world.authSignOutCalls, 0);
+      assert.equal(world.recordsSent.length, 0);
+    } finally {
+      gate.resolve();
+      c.unmount();
+    }
+  });
 
 test("saved credentials remain recoverable when session recognition and account services are temporarily unavailable", async () => {
   const world = recognitionWorld();
@@ -1459,6 +1750,406 @@ for (const status of [401, 403])
     }
   });
 
+test("AI sleep access requires authoritative identity and binds requests to the current family grant", async () => {
+  const offline = makeWorld();
+  const cold = await boot(offline);
+  assert.equal(
+    cold.result().aiSleepAccess,
+    null,
+    "cached identity is not cloud authorization",
+  );
+  cold.unmount();
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    const access = c.result().aiSleepAccess;
+    assert.ok(access);
+    assert.equal(access.scope.familyId, "family-a");
+    const count = world.http.length;
+    await assert.rejects(
+      access.predict(
+        { ...access.scope, membershipId: "other-grant" },
+        new AbortController().signal,
+      ),
+      /session_changed/,
+    );
+    assert.equal(
+      world.http.length,
+      count,
+      "wrong scope never sends a record payload",
+    );
+    const response = await access.capabilities(new AbortController().signal);
+    assert.equal(response.enabled, false);
+    assert.equal(world.http.at(-1).url, "/v2/sleep-predictions/capabilities");
+    assert.equal(world.http.at(-1).operation, undefined);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("explicit status refresh renews the AI availability key only after verified recovery", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    const initial = c.result().aiSleepAccess;
+    await c.result().refresh();
+    const refreshed = c.result().aiSleepAccess;
+    assert.notEqual(refreshed.authorityKey, initial.authorityKey);
+    assert.equal(refreshed.consentScope, initial.consentScope);
+    world.identityError = { code: "network_unavailable", status: 0 };
+    await c.result().refresh();
+    assert.equal(c.result().aiSleepAccess, null);
+    world.identityError = null;
+    await c.result().refresh();
+    assert.ok(c.result().aiSleepAccess);
+    assert.notEqual(
+      c.result().aiSleepAccess.authorityKey,
+      refreshed.authorityKey,
+    );
+    assert.equal(c.result().aiSleepAccess.consentScope, initial.consentScope);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("status refresh waiting on a failed sync performs a fresh identity check even without queued writes", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const gate = deferred();
+  let calls = 0;
+  world.beforeIdentify = async () => {
+    if (++calls === 1) {
+      await gate.promise;
+      throw new Error("network_unavailable");
+    }
+  };
+  try {
+    const earlier = c.result().refresh();
+    await until(() => calls === 1, "earlier sync waiting for network");
+    const explicit = c.result().refresh();
+    gate.resolve();
+    await Promise.all([earlier, explicit]);
+    assert.equal(calls, 2);
+    assert.equal(c.result().authStatus, "authenticated");
+    assert.ok(c.result().aiSleepAccess);
+    assert.equal(c.result().error, null);
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+for (const failure of [
+  { code: "network_unavailable", status: 0 },
+  { code: "identity_unavailable", status: 503 },
+])
+  test(`AI sleep reconnecting retains only presentation scope after ${failure.code}`, async () => {
+    const world = makeWorld({ offline: false });
+    const c = await boot(world);
+    try {
+      const access = c.result().aiSleepAccess;
+      const expected = JSON.parse(
+        JSON.stringify(c.result().aiSleepReconnecting),
+      );
+      assert.deepEqual(expected, {
+        consentScope: access.consentScope,
+        scope: {
+          familyId: "family-a",
+          membershipId: "grant-a",
+          historyId: "history-a",
+        },
+      });
+      world.identityError = failure;
+      await c.result().refresh();
+      assert.equal(c.result().aiSleepAccess, null);
+      assert.deepEqual(
+        JSON.parse(JSON.stringify(c.result().aiSleepReconnecting)),
+        expected,
+      );
+      assert.deepEqual(Object.keys(c.result().aiSleepReconnecting).sort(), [
+        "consentScope",
+        "scope",
+      ]);
+      const requests = world.http.length;
+      await assert.rejects(
+        access.capabilities(new AbortController().signal),
+        /session_changed/,
+      );
+      assert.equal(
+        world.http.length,
+        requests,
+        "presentation continuity grants no API access",
+      );
+      world.identityError = null;
+      await c.result().refresh();
+      assert.equal(
+        c.result().aiSleepAccess.consentScope,
+        expected.consentScope,
+      );
+      assert.deepEqual(
+        JSON.parse(JSON.stringify(c.result().aiSleepReconnecting)),
+        expected,
+      );
+    } finally {
+      c.unmount();
+    }
+  });
+
+test("AI sleep reconnecting is absent for an unrecognized offline cache", async () => {
+  const c = await boot(makeWorld());
+  try {
+    assert.equal(
+      c.result().user.id,
+      "user-a",
+      "fixture exposes same-account cached UI",
+    );
+    assert.equal(c.result().tokenRecognized, false);
+    assert.equal(c.result().aiSleepAccess, null);
+    assert.equal(c.result().aiSleepReconnecting, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("AI sleep reconnecting clears on true signout and stays cleared after refresh", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    assert.equal(c.result().aiSleepReconnecting.scope.membershipId, "grant-a");
+    await c.result().signOut();
+    assert.equal(c.result().authStatus, "signed_out");
+    assert.equal(c.result().aiSleepReconnecting, null);
+    assert.equal(c.result().aiSleepAccess, null);
+    const requests = world.http.length;
+    await c.result().refresh();
+    assert.equal(c.result().aiSleepReconnecting, null);
+    assert.equal(world.http.length, requests);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("AI sleep reconnecting rejects a different verified account without retaining its old scope", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    assert.equal(c.result().aiSleepReconnecting.scope.familyId, "family-a");
+    world.identity.user.id = "user-b";
+    await c.result().refresh();
+    assert.equal(c.result().authStatus, "signed_out");
+    assert.equal(c.result().aiSleepReconnecting, null);
+    assert.equal(c.result().aiSleepAccess, null);
+    assert.equal(c.result().sharedState, null);
+    assert.equal(world.recordsSent.length, 0);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("AI sleep reconnecting clears an old grant before the replacement snapshot arrives", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const gate = deferred();
+  let awaitingSnapshot = false;
+  try {
+    const previousScope = c.result().aiSleepReconnecting.consentScope;
+    world.identity.families[0].membershipId = "grant-b";
+    world.server.family.membershipId = "grant-b";
+    world.server.members[0].membershipId = "grant-b";
+    world.beforeSnapshot = () => {
+      awaitingSnapshot = true;
+      return gate.promise;
+    };
+    const refresh = c.result().refresh();
+    await until(() => awaitingSnapshot, "replacement grant snapshot");
+    assert.equal(c.result().aiSleepReconnecting, null);
+    assert.equal(c.result().aiSleepAccess, null);
+    gate.resolve();
+    await refresh;
+    assert.equal(c.result().aiSleepReconnecting.scope.membershipId, "grant-b");
+    assert.notEqual(c.result().aiSleepReconnecting.consentScope, previousScope);
+    assert.equal(c.result().aiSleepAccess.scope.membershipId, "grant-b");
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+for (const failure of [
+  { code: "unauthorized", status: 401, expected: "sign_in_required" },
+  { code: "membership_revoked", status: 403, expected: "membership_revoked" },
+  { code: "account_deleted", status: 410, expected: "account_deleted" },
+])
+  test(`AI sleep reconnecting clears after authoritative ${failure.code} denial`, async () => {
+    const world = makeWorld({ offline: false });
+    const c = await boot(world);
+    try {
+      assert.equal(
+        c.result().aiSleepReconnecting.scope.membershipId,
+        "grant-a",
+      );
+      world.identityError = failure;
+      await c.result().refresh();
+      assert.equal(c.result().error, failure.expected);
+      assert.equal(c.result().aiSleepAccess, null);
+      assert.equal(c.result().aiSleepReconnecting, null);
+      assert.equal(world.recordsSent.length, 0);
+      if (failure.status === 410) {
+        world.identityError = { code: "network_unavailable", status: 0 };
+        await c.result().refresh();
+        assert.equal(
+          c.result().aiSleepReconnecting,
+          null,
+          "a later network error cannot erase an authoritative denial",
+        );
+        world.identityError = null;
+        await c.result().refresh();
+        assert.equal(
+          c.result().aiSleepReconnecting.scope.membershipId,
+          "grant-a",
+          "only fresh exact-account verification restores the presentation scope",
+        );
+        assert.equal(c.result().aiSleepAccess.scope.membershipId, "grant-a");
+      }
+    } finally {
+      c.unmount();
+    }
+  });
+
+test("AI sleep reconnecting clears throughout a pending family lifecycle transition", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const gate = deferred();
+  world.beforeMutation = () => gate.promise;
+  try {
+    assert.equal(c.result().aiSleepReconnecting.scope.familyId, "family-a");
+    const closing = c.result().closeFamily();
+    await until(
+      () => world.http.some((request) => request.url.endsWith("/close")),
+      "pending family closure",
+    );
+    assert.equal(c.result().transitionPending, true);
+    assert.equal(c.result().aiSleepReconnecting, null);
+    assert.equal(c.result().aiSleepAccess, null);
+    assert.equal(
+      world.read().transition.kind,
+      "close",
+      "transition is durably pending, not completed optimistically",
+    );
+    gate.resolve();
+    await closing;
+    assert.equal(c.result().transitionPending, false);
+    assert.equal(c.result().snapshot, null);
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+test("AI sleep reconnecting clears a confirmed account deletion before identity persistence finishes", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const gate = deferred();
+  let savingIdentity = false;
+  try {
+    assert.equal(c.result().aiSleepReconnecting.scope.familyId, "family-a");
+    world.identity.accountDeletion = {
+      status: "pending",
+      requestedAt: "2026-10-14T00:00:00Z",
+    };
+    world.beforeIdentitySave = () => {
+      savingIdentity = true;
+      return gate.promise;
+    };
+    const refresh = c.result().refresh();
+    await until(() => savingIdentity, "account deletion identity persistence");
+    assert.equal(c.result().aiSleepReconnecting, null);
+    assert.equal(c.result().aiSleepAccess, null);
+    assert.equal(c.result().accountDeletion.status, "pending");
+    gate.resolve();
+    await refresh;
+    assert.equal(c.result().aiSleepReconnecting, null);
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+test("AI sleep access discards late responses after logout and denies reuse of the captured port", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const gate = deferred();
+  try {
+    const access = c.result().aiSleepAccess;
+    assert.ok(access);
+    let aborted = false;
+    world.beforeAiSleep = (signal) => {
+      signal.addEventListener("abort", () => {
+        aborted = true;
+      });
+      return gate.promise;
+    };
+    const pending = access.capabilities(new AbortController().signal);
+    const rejected = assert.rejects(pending, /session_changed/);
+    await c.result().signOut();
+    assert.equal(c.result().aiSleepAccess, null);
+    gate.resolve();
+    await rejected;
+    assert.equal(aborted, true);
+    const count = world.http.length;
+    await assert.rejects(
+      access.predict(access.scope, new AbortController().signal),
+      /session_changed/,
+    );
+    assert.equal(world.http.length, count);
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+test("AI sleep debug class boundary translates only allowlisted PilotApiError code and status pairs", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    const access = c.result().aiSleepAccess;
+    for (const failure of [
+      { typed: true, code: "rate_limited", status: 429 },
+      { typed: true, code: "prediction_day_changed", status: 409 },
+      { typed: true, code: "invalid_input", status: 422 },
+    ]) {
+      world.aiFailure = failure;
+      await assert.rejects(
+        access.predict(access.scope, new AbortController().signal),
+        (error) => {
+          assert.equal(error.message, "ai_sleep_request_failed");
+          assert.deepEqual(JSON.parse(JSON.stringify(error.failure)), {
+            code: failure.code,
+            status: failure.status,
+          });
+          return true;
+        },
+      );
+    }
+    for (const failure of [
+      { typed: false, code: "rate_limited", status: 429 },
+      { typed: true, code: "private_provider_detail", status: 429 },
+      { typed: true, code: "rate_limited", status: 500 },
+    ]) {
+      world.aiFailure = failure;
+      await assert.rejects(
+        access.predict(access.scope, new AbortController().signal),
+        (error) => {
+          assert.equal(error.failure, undefined);
+          return true;
+        },
+      );
+    }
+  } finally {
+    c.unmount();
+  }
+});
+
 test("idle refresh downloads one snapshot and coalesces repeated refresh taps", async () => {
   const world = makeWorld({ offline: false });
   const c = await boot(world);
@@ -1483,6 +2174,2739 @@ test("idle refresh downloads one snapshot and coalesces repeated refresh taps", 
       world.http.filter((r) => r.url.endsWith("/snapshot")).length,
       1,
     );
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+for (const scope of ["all", "sleep-feed"])
+  test(`a ${scope} refresh waiting on a failed read retries instead of treating its valid cache as success`, async () => {
+    const world = makeWorld({ offline: false });
+    const c = await boot(world);
+    const gate = deferred();
+    const path = scope === "all" ? "/snapshot" : "/sleep-feed-snapshot";
+    const refresh = () =>
+      scope === "all" ? c.result().refresh() : c.result().refreshSleepFeed();
+    let reads = 0;
+    const beforeRead = async () => {
+      if (++reads === 1) {
+        await gate.promise;
+        throw new Error("network_unavailable");
+      }
+    };
+    if (scope === "all") world.beforeSnapshot = beforeRead;
+    else world.beforeSleepFeedSnapshot = beforeRead;
+    try {
+      world.http.length = 0;
+      const first = refresh();
+      await until(() => reads === 1, "first refresh is pending");
+      const waiting = refresh();
+      world.server.revision = "1";
+      world.server.entries = [
+        refreshSharedEntry(refreshEntry("recovered-feed", "feed")),
+      ];
+      gate.resolve();
+      await Promise.all([first, waiting]);
+      assert.equal(
+        world.http.filter(({ url }) => url.endsWith(path)).length,
+        2,
+        "the explicit waiting refresh must perform its own read after failure",
+      );
+      assert.equal(c.result().sharedState.entries[0].id, "recovered-feed");
+      assert.equal(c.result().error, null);
+      assert.equal(c.result().ready, true);
+      assert.equal(c.result().syncing, false);
+      assert.equal(world.recordsSent.length, 0);
+    } finally {
+      gate.resolve();
+      c.unmount();
+    }
+  });
+
+for (const failed of [false, true])
+  test(`a scoped refresh waiting on a ${failed ? "failed" : "successful"} full read ${failed ? "performs its own scoped read" : "reuses the covering read"}`, async () => {
+    const world = makeWorld({ offline: false });
+    const c = await boot(world);
+    const gate = deferred();
+    world.beforeSnapshot = async () => {
+      await gate.promise;
+      if (failed) throw new Error("network_unavailable");
+    };
+    try {
+      world.http.length = 0;
+      const full = c.result().refresh();
+      await until(
+        () => world.http.some(({ url }) => url.endsWith("/snapshot")),
+        "pending covering full read",
+      );
+      const scoped = c.result().refreshSleepFeed();
+      world.server.revision = "1";
+      world.server.entries = [
+        refreshSharedEntry(refreshEntry("covered-feed", "feed")),
+      ];
+      gate.resolve();
+      await Promise.all([full, scoped]);
+      assert.equal(
+        world.http.filter(({ url }) => url.endsWith("/snapshot")).length,
+        1,
+      );
+      assert.equal(
+        world.http.filter(({ url }) => url.endsWith("/sleep-feed-snapshot"))
+          .length,
+        failed ? 1 : 0,
+      );
+      assert.equal(world.http.filter(({ url }) => url === "/v1/me").length, 1);
+      assert.equal(c.result().sharedState.entries[0].id, "covered-feed");
+      assert.equal(c.result().error, null);
+      assert.equal(c.result().syncing, false);
+    } finally {
+      gate.resolve();
+      c.unmount();
+    }
+  });
+
+function refreshEntry(id, type, fields = {}) {
+  return {
+    id,
+    type,
+    start: "2026-09-01T01:00:00.000Z",
+    note: "",
+    ...(type === "feed" || type === "sleep"
+      ? { end: "2026-09-01T01:30:00.000Z" }
+      : {}),
+    ...(type === "feed" ? { feedKind: "expressed", amount: 90 } : {}),
+    ...(type === "diaper" ? { diaperKind: "wet" } : {}),
+    ...fields,
+  };
+}
+function refreshSharedEntry(entry, version = "1") {
+  return { entry, version, recordedBy: "user-a", lastEditedBy: "user-a" };
+}
+
+function childrenWorld() {
+  const world = makeWorld({ offline: false });
+  const primary = "a1000000-0000-4000-8000-000000000001";
+  const a = "a1000000-0000-4000-8000-000000000002";
+  const b = "a1000000-0000-4000-8000-000000000003";
+  const epoch = "a2000000-0000-4000-8000-000000000001";
+  const replaceId = (value) =>
+    JSON.parse(JSON.stringify(value).replaceAll("family-a", primary));
+  world.identity = replaceId(world.identity);
+  world.cachedIdentity = replaceId(world.cachedIdentity);
+  world.server = replaceId(world.server);
+  world.server.childDirectorySchemaVersion = 1;
+  world.disk.set(world.account, JSON.stringify(replaceId(world.data.state)));
+  const grant = {
+    schemaVersion: 1,
+    familyId: primary,
+    userId: "user-a",
+    membershipId: "grant-a",
+    historyId: "history-a",
+    role: "owner",
+  };
+  const child = (id, name) => ({
+    id,
+    epoch: id === primary ? id : epoch,
+    isPrimary: id === primary,
+    profile: { name, birthDate: "", sex: "unspecified" },
+    profileVersion: "1",
+    revision: "1",
+    archivedAt: null,
+  });
+  const directory = {
+    ...grant,
+    canAddChild: true,
+    canArchivePrimary: true,
+    maxChildren: 10,
+    children: [child(primary, "Original"), child(a, "A"), child(b, "B")],
+  };
+  const origin = `/v3/families/${primary}/children`;
+  const records = {
+    [a]: refreshSharedEntry(refreshEntry("same-feed", "feed", { amount: 90 })),
+    [b]: refreshSharedEntry(refreshEntry("same-feed", "feed", { amount: 150 })),
+  };
+  const deletions = {};
+  world.childRequest = async (url, envelope, ApiError) => {
+    if (url === origin) return structuredClone(directory);
+    const [id, route] = url.slice(origin.length + 1).split("/");
+    // A repeated deletion returns its stored receipt after the child is gone.
+    if (route === "delete" && deletions[envelope.operationId])
+      return structuredClone(deletions[envelope.operationId]);
+    const target = directory.children.find((item) => item.id === id);
+    assert.ok(target);
+    if (route === "delete") {
+      assert.deepEqual(Object.keys(envelope).sort(), [
+        "baseVersion",
+        "childEpoch",
+        "childId",
+        "historyId",
+        "membershipId",
+        "operationId",
+      ]);
+      assert.equal(envelope.childId, id);
+      assert.equal(envelope.childEpoch, target.epoch);
+      assert.equal(envelope.baseVersion, target.profileVersion);
+      assert.equal(
+        world.read().childWorkspace.management.operationId,
+        envelope.operationId,
+      );
+      await world.beforeChildDelete?.(envelope, ApiError);
+      // The service keeps one child profile in every family.
+      if (directory.children.filter((item) => !item.deletedAt).length <= 1)
+        throw new ApiError("last_child", 409);
+      const deletedAt = new Date().toISOString();
+      if (target.isPrimary) {
+        // The original profile remains as an archived, neutral placeholder.
+        target.archivedAt = target.deletedAt = deletedAt;
+        target.profile = { name: "Baby", birthDate: "", sex: "unspecified" };
+        target.epoch =
+          "a2000000-0000-4000-8000-" +
+          String(Number(target.revision) + 1).padStart(12, "0");
+        target.revision = target.profileVersion = String(
+          Number(target.revision) + 1,
+        );
+        world.server.entries = [];
+        world.server.revision = String(Number(world.server.revision) + 1);
+      } else {
+        directory.children.splice(directory.children.indexOf(target), 1);
+        directory.deletedChildIds = [...(directory.deletedChildIds ?? []), id];
+        delete records[id];
+      }
+      deletions[envelope.operationId] = { childId: id, deletedAt };
+      const result = structuredClone(deletions[envelope.operationId]);
+      await world.afterChildDelete?.(envelope, ApiError);
+      return result;
+    }
+    if (route === "snapshot")
+      return {
+        ...grant,
+        child: structuredClone(target),
+        entries: records[id] ? [structuredClone(records[id])] : [],
+        careRecords: [],
+        extraRecords: structuredClone(world.additionalChildExtras?.[id] ?? []),
+      };
+    if (route === "avatar")
+      return {
+        ...grant,
+        childId: id,
+        childEpoch: target.epoch,
+        avatar:
+          world.additionalChildExtras?.[id]?.find(
+            ({ record }) => record.kind === "avatar",
+          ) ?? null,
+      };
+    if (route === "sleep-feed-snapshot")
+      return {
+        ...grant,
+        childId: id,
+        childEpoch: epoch,
+        revision: target.revision,
+        entries: records[id] ? [structuredClone(records[id])] : [],
+      };
+    if (route === "profile") {
+      assert.equal(envelope.childId, id);
+      assert.equal(envelope.childEpoch, target.epoch);
+      assert.equal(envelope.baseVersion, target.profileVersion);
+      target.profile = structuredClone(envelope.profile);
+      target.revision = target.profileVersion = String(
+        Number(target.revision) + 1,
+      );
+      return structuredClone(target);
+    }
+    if (route === "archive") {
+      assert.equal(envelope.childId, id);
+      assert.equal(envelope.childEpoch, target.epoch);
+      assert.equal(envelope.baseVersion, target.profileVersion);
+      assert.equal(
+        world.read().childWorkspace.management.operationId,
+        envelope.operationId,
+      );
+      await world.beforeChildArchive?.();
+      target.archivedAt = envelope.archived ? new Date().toISOString() : null;
+      target.epoch =
+        "a2000000-0000-4000-8000-" +
+        String(Number(target.revision) + 1).padStart(12, "0");
+      target.revision = target.profileVersion = String(
+        Number(target.revision) + 1,
+      );
+      return structuredClone(target);
+    }
+    assert.equal(route, "record-operations");
+    assert.equal(envelope.childId, id);
+    assert.equal(envelope.childEpoch, epoch);
+    const pending = world.read().childWorkspace.views[`${id}:${epoch}`].records;
+    assert.ok(
+      pending.some(
+        (q) => q.operation.operationId === envelope.operation.operationId,
+      ),
+    );
+    if (world.beforeChildRecord) {
+      const result = await world.beforeChildRecord(envelope, ApiError);
+      if (result) return result;
+    }
+    target.revision = String(Number(target.revision) + 1);
+    if (envelope.operation.collection === "extra") {
+      world.additionalChildExtras ??= {};
+      world.additionalChildExtras[id] = [
+        {
+          record: structuredClone(envelope.operation.extraRecord),
+          version: target.revision,
+          recordedBy: "user-a",
+          lastEditedBy: "user-a",
+        },
+      ];
+    } else
+      records[id] = refreshSharedEntry(
+        envelope.operation.entry,
+        target.revision,
+      );
+    return {
+      childId: id,
+      childEpoch: epoch,
+      operationId: envelope.operation.operationId,
+      historyId: grant.historyId,
+      revision: target.revision,
+    };
+  };
+  return { world, primary, a, b, epoch, directory };
+}
+
+test("the settings editor saves a different child's profile and photo without switching the current child", async () => {
+  const { world, a, b, epoch } = childrenWorld();
+  const c = await boot(world);
+  try {
+    await until(
+      () => c.result().childDirectory?.children.length === 3,
+      "family child directory",
+    );
+    await c.result().selectFamilyChild(b);
+    const target = { id: a, epoch };
+    const profile = { name: "Renamed A", birthDate: "", sex: "female" };
+    await c.result().saveChildProfile(target, profile, "1");
+    assert.deepEqual(
+      {
+        ...c.result().childDirectory.children.find(({ id }) => id === a)
+          .profile,
+      },
+      profile,
+    );
+    const avatar = "data:image/jpeg;base64,/9j/AA==";
+    await c.result().saveChildAvatar(target, avatar);
+    await until(
+      () => world.additionalChildExtras?.[a]?.[0].record.dataUrl === avatar,
+      "A's photo write",
+    );
+    assert.equal(c.result().activeChild.id, b);
+    assert.equal(c.result().sharedState.profile.name, "B");
+    assert.equal(c.result().childAvatars[b], undefined);
+    assert.equal(world.read().snapshot.extraRecords.length, 0);
+    await assert.rejects(
+      c.result().saveChildAvatar({ id: a, epoch: b }, null),
+      /child_epoch_changed/,
+    );
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a shared child write stays durable and scoped when selecting a sibling during its response", async () => {
+  const { world, a, b, epoch } = childrenWorld();
+  let c = await boot(world);
+  const reply = deferred();
+  try {
+    await until(
+      () => c.result().childDirectory?.children.length === 3,
+      "automatic roster discovery",
+    );
+    await c.result().selectFamilyChild(a);
+    world.beforeChildRecord = () => reply.promise;
+    const old = c.result();
+    const entry = { ...old.sharedState.entries[0], amount: 120 };
+    await old.saveRecord("entry", entry, "1");
+    await until(
+      () => world.http.some(({ operation }) => operation?.childId === a),
+      "A's scoped write",
+    );
+    await c.result().selectFamilyChild(b);
+    assert.equal(c.result().sharedState.entries[0].amount, 150);
+    assert.equal(
+      world.read().childWorkspace.views[`${a}:${epoch}`].records[0].status,
+      "pending",
+    );
+    await assert.rejects(
+      () => old.saveRecord("entry", entry, "1"),
+      /child_epoch_changed/,
+    );
+    reply.resolve();
+    await until(
+      () =>
+        world.read().childWorkspace.views[`${a}:${epoch}`].records.length === 0,
+      "A's confirmed revision",
+    );
+    assert.equal(c.result().sharedState.entries[0].amount, 150);
+    assert.equal(
+      world.read().snapshot.entries.length,
+      0,
+      "Legacy primary was left intact",
+    );
+    assert.equal(
+      world.read().childWorkspace.views[`${a}:${epoch}`].snapshot.entries[0]
+        .entry.amount,
+      120,
+    );
+    c.unmount();
+    c = await boot(world);
+    assert.equal(c.result().activeChild?.id, b);
+    assert.equal(c.result().sharedState.entries[0].amount, 150);
+  } finally {
+    reply.resolve();
+    c.unmount();
+  }
+});
+
+test("a mismatched child receipt stays pending and a record-level denial does not revoke the family", async () => {
+  const { world, a, b, epoch } = childrenWorld();
+  const c = await boot(world);
+  try {
+    await c.result().openChildDirectory();
+    await c.result().selectFamilyChild(a);
+    world.beforeChildRecord = async ({ operation }) => ({
+      childId: b,
+      childEpoch: epoch,
+      operationId: operation.operationId,
+      historyId: "history-a",
+      revision: "2",
+    });
+    await c
+      .result()
+      .saveRecord(
+        "entry",
+        { ...c.result().sharedState.entries[0], amount: 110 },
+        "1",
+      );
+    await until(
+      () => c.result().error === "child_epoch_changed",
+      "a mismatched receipt is rejected",
+    );
+    const key = `${a}:${epoch}`;
+    const saved = world.read().childWorkspace.views[key].records[0];
+    assert.equal(saved.status, "pending");
+    world.beforeChildRecord = async (_, ApiError) => {
+      throw new ApiError("record_forbidden", 403);
+    };
+    await c.result().refreshSleepFeed();
+    await until(
+      () => c.result().recordConflicts.length === 1,
+      "record-level failure",
+    );
+    const failed = world.read().childWorkspace.views[key].records[0];
+    assert.equal(failed.operation.operationId, saved.operation.operationId);
+    assert.equal(failed.error, "record_forbidden");
+    assert.equal(c.result().ready, true);
+    assert.equal(c.result().activeChild?.id, a);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("the last shared child is hidden after archival is confirmed and is selectable after restoration", async () => {
+  const { world, primary, directory } = childrenWorld();
+  for (const child of directory.children.slice(1))
+    child.archivedAt = new Date().toISOString();
+  world.server.entries = [
+    refreshSharedEntry(refreshEntry("original-feed", "feed")),
+  ];
+  const c = await boot(world);
+  const archive = deferred();
+  try {
+    await until(() => c.result().childDirectory !== null, "the family roster");
+    assert.equal(c.result().activeChild?.id, primary);
+    const originalNativeWorkspace = c.result().getWatchState().workspaceKey;
+    world.beforeChildArchive = () => archive.promise;
+    const saving = c.result().archiveFamilyChild(primary, true);
+    await until(
+      () => world.http.some(({ url }) => url.endsWith("/archive")),
+      "archival request",
+    );
+    assert.equal(c.result().activeChild?.id, primary);
+    assert.equal(c.result().sharedState.entries[0].id, "original-feed");
+    archive.resolve();
+    await saving;
+    assert.equal(c.result().activeChild, null);
+    assert.equal(c.result().sharedState, null);
+    assert.equal(c.result().getWatchState().readableState, null);
+    assert.equal(world.read().snapshot.entries[0].entry.id, "original-feed");
+    await c.result().archiveFamilyChild(primary, false);
+    assert.equal(c.result().activeChild?.id, primary);
+    assert.equal(c.result().sharedState.entries[0].id, "original-feed");
+    assert.notEqual(
+      c.result().getWatchState().workspaceKey,
+      originalNativeWorkspace,
+    );
+  } finally {
+    archive.resolve();
+    c.unmount();
+  }
+});
+
+test("the family admin permanently removes a sibling only after the service confirms it", async () => {
+  const { world, primary, a, b, epoch, directory } = childrenWorld();
+  const c = await boot(world);
+  const confirm = deferred();
+  try {
+    await until(
+      () => c.result().childDirectory?.children.length === 3,
+      "family child directory",
+    );
+    // Without the advertised capability nothing is sent.
+    await assert.rejects(
+      c.result().deleteFamilyChild(a),
+      /child_deletion_disabled/,
+    );
+    assert.equal(
+      world.http.some(({ url }) => url.endsWith("/delete")),
+      false,
+    );
+    directory.canDeleteChild = true;
+    await c.result().openChildDirectory();
+    await c.result().selectFamilyChild(a);
+    assert.equal(c.result().sharedState.entries[0].amount, 90);
+    assert.ok(world.read().childWorkspace.views[`${a}:${epoch}`]);
+
+    world.beforeChildDelete = () => confirm.promise;
+    const removing = c.result().deleteFamilyChild(a);
+    await until(
+      () => world.http.some(({ url }) => url.endsWith(`/${a}/delete`)),
+      "deletion request",
+    );
+    // Not optimistic: the child and its cached history stay until confirmed.
+    assert.equal(c.result().activeChild?.id, a);
+    assert.ok(world.read().childWorkspace.views[`${a}:${epoch}`]);
+    assert.equal(c.result().childManagementPending, true);
+    confirm.resolve();
+    await removing;
+
+    assert.deepEqual(
+      c.result().childDirectory.children.map(({ id }) => id),
+      [primary, b],
+    );
+    assert.deepEqual(c.result().childDirectory.deletedChildIds, [a]);
+    assert.equal(c.result().activeChild?.id, primary);
+    assert.equal(c.result().childManagementPending, false);
+    const saved = world.read().childWorkspace;
+    assert.equal(saved.management, undefined);
+    assert.equal(
+      Object.keys(saved.views).some((key) => key.startsWith(a)),
+      false,
+    );
+    assert.deepEqual(saved.directory.deletedChildIds, [a]);
+    // The sibling and the original profile are untouched.
+    await c.result().selectFamilyChild(b);
+    assert.equal(c.result().sharedState.entries[0].amount, 150);
+    await assert.rejects(c.result().deleteFamilyChild(a), /child_unavailable/);
+  } finally {
+    confirm.resolve();
+    c.unmount();
+  }
+});
+
+test("a hidden shared child can be removed and an interrupted removal resumes with the same operation after a restart", async () => {
+  const { world, a, directory } = childrenWorld();
+  directory.canDeleteChild = true;
+  directory.children.find(({ id }) => id === a).archivedAt =
+    new Date().toISOString();
+  let c = await boot(world);
+  try {
+    await until(
+      () => c.result().childDirectory?.children.length === 3,
+      "family child directory",
+    );
+    // The service commits, but its reply never reaches this phone.
+    world.afterChildDelete = (_envelope, ApiError) => {
+      world.afterChildDelete = undefined;
+      throw new ApiError("network_unavailable");
+    };
+    await assert.rejects(
+      c.result().deleteFamilyChild(a),
+      /network_unavailable/,
+    );
+    const pending = world.read().childWorkspace.management;
+    assert.ok(pending.path.endsWith(`/${a}/delete`));
+    assert.deepEqual(Object.keys(pending.fields).sort(), [
+      "baseVersion",
+      "childEpoch",
+      "childId",
+    ]);
+    assert.equal(c.result().childManagementPending, true);
+    // The child is still listed locally because nothing was confirmed.
+    assert.equal(
+      c.result().childDirectory.children.some(({ id }) => id === a),
+      true,
+    );
+
+    // The saved intent survives an app restart and is the only way to resume.
+    c.unmount();
+    c = await boot(world);
+    await until(
+      () => c.result().childManagementPending === true,
+      "the restored removal intent",
+    );
+    await c.result().retryChildManagement();
+    const sent = world.http.filter(({ url }) => url.endsWith("/delete"));
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].operation.operationId, pending.operationId);
+    assert.equal(sent[1].operation.operationId, pending.operationId);
+    assert.equal(
+      c.result().childDirectory.children.some(({ id }) => id === a),
+      false,
+    );
+    assert.equal(world.read().childWorkspace.management, undefined);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("the admin cannot remove a family's last child, and a refusal from the service changes nothing", async () => {
+  const { world, primary, a, b, directory } = childrenWorld();
+  directory.canDeleteChild = true;
+  const c = await boot(world);
+  const deletes = () =>
+    world.http.filter(({ url }) => url.endsWith("/delete")).length;
+  try {
+    await until(
+      () => c.result().childDirectory?.children.length === 3,
+      "family child directory",
+    );
+    // The service is authoritative: another device may already have removed
+    // the siblings this phone still lists.
+    world.beforeChildDelete = (_envelope, ApiError) => {
+      world.beforeChildDelete = undefined;
+      throw new ApiError("last_child", 409);
+    };
+    await assert.rejects(c.result().deleteFamilyChild(a), /last_child/);
+    assert.equal(deletes(), 1);
+    assert.equal(world.read().childWorkspace.management, undefined);
+    assert.equal(c.result().childManagementPending, false);
+    assert.equal(c.result().childDirectory.children.length, 3);
+
+    await c.result().deleteFamilyChild(a);
+    await c.result().deleteFamilyChild(primary);
+    assert.equal(deletes(), 3);
+    // Only B is left. The deleted original's placeholder is not a child.
+    assert.equal(c.result().activeChild?.id, b);
+    await assert.rejects(c.result().deleteFamilyChild(b), /last_child/);
+    assert.equal(deletes(), 3);
+    assert.equal(world.read().childWorkspace.management, undefined);
+    assert.equal(
+      c.result().childDirectory.children.some(({ id }) => id === b),
+      true,
+    );
+    // The fake service enforces the same rule if a request does arrive.
+    assert.equal(
+      directory.children.filter((item) => !item.deletedAt).length,
+      1,
+    );
+  } finally {
+    c.unmount();
+  }
+});
+
+test("another member's device erases a removed sibling and its unsent records on the next directory read", async () => {
+  const { world, a, b, epoch, directory } = childrenWorld();
+  const c = await boot(world);
+  const held = deferred();
+  try {
+    await until(
+      () => c.result().childDirectory?.children.length === 3,
+      "family child directory",
+    );
+    await c.result().selectFamilyChild(a);
+    // Leave one write for A unsent on this device.
+    world.beforeChildRecord = (_envelope, ApiError) =>
+      held.promise.then(() => {
+        throw new ApiError("network_unavailable");
+      });
+    const entry = { ...c.result().sharedState.entries[0], amount: 120 };
+    await c.result().saveRecord("entry", entry, "1");
+    await until(
+      () => world.http.some(({ operation }) => operation?.childId === a),
+      "A's scoped write",
+    );
+    held.resolve();
+    await until(
+      () =>
+        world.read().childWorkspace.views[`${a}:${epoch}`]?.records?.length ===
+        1,
+      "A's queued record",
+    );
+    world.beforeChildRecord = undefined;
+
+    // The admin removes A from another phone.
+    directory.children.splice(
+      directory.children.findIndex(({ id }) => id === a),
+      1,
+    );
+    directory.deletedChildIds = [a];
+    await c.result().openChildDirectory();
+
+    assert.equal(
+      c.result().childDirectory.children.some(({ id }) => id === a),
+      false,
+    );
+    assert.notEqual(c.result().activeChild?.id, a);
+    assert.equal(
+      Object.keys(world.read().childWorkspace.views).some((key) =>
+        key.startsWith(a),
+      ),
+      false,
+    );
+    await c.result().selectFamilyChild(b);
+    assert.equal(c.result().sharedState.entries[0].amount, 150);
+    await assert.rejects(c.result().selectFamilyChild(a), /child_unavailable/);
+  } finally {
+    held.resolve();
+    c.unmount();
+  }
+});
+
+test("removing the original shared child keeps only a neutral placeholder and clears its history", async () => {
+  const { world, primary, a, directory } = childrenWorld();
+  directory.canDeleteChild = true;
+  world.server.entries = [
+    refreshSharedEntry(refreshEntry("original-feed", "feed")),
+  ];
+  const c = await boot(world);
+  try {
+    await until(() => c.result().childDirectory !== null, "the family roster");
+    assert.equal(c.result().activeChild?.id, primary);
+    assert.equal(c.result().sharedState.entries[0].id, "original-feed");
+
+    await c.result().deleteFamilyChild(primary);
+
+    const placeholder = c
+      .result()
+      .childDirectory.children.find(({ id }) => id === primary);
+    assert.ok(placeholder.deletedAt);
+    assert.ok(placeholder.archivedAt);
+    // A neutral default, never the removed child's name.
+    assert.equal(placeholder.profile.name, "Baby");
+    // Recording moves to a remaining sibling; the original is never offered.
+    assert.equal(c.result().activeChild?.id, a);
+    assert.equal(c.result().getWatchState().readableState, null);
+    await assert.rejects(
+      c.result().selectFamilyChild(primary),
+      /child_unavailable/,
+    );
+    await assert.rejects(
+      c.result().deleteFamilyChild(primary),
+      /child_unavailable/,
+    );
+    await until(
+      () => world.read().snapshot.entries.length === 0,
+      "the emptied original history",
+    );
+    assert.equal((world.read().records ?? []).length, 0);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("sibling portraits are available before opening their record histories", async () => {
+  const { world, a, b, directory } = childrenWorld();
+  const urls = {
+    [a]: "data:image/jpeg;base64,/9j/AA==",
+    [b]: "data:image/jpeg;base64,/9j/AQ==",
+  };
+  world.additionalChildExtras = Object.fromEntries(
+    [a, b].map((id) => [
+      id,
+      [
+        {
+          record: { kind: "avatar", id: "avatar", dataUrl: urls[id] },
+          version: "image-one",
+          recordedBy: "user-a",
+          lastEditedBy: "user-a",
+        },
+      ],
+    ]),
+  );
+  directory.children
+    .filter((child) => !child.isPrimary)
+    .forEach((child) => {
+      child.avatarVersion = "image-one";
+    });
+  const c = await boot(world);
+  try {
+    await until(
+      () =>
+        c.result().childAvatars[b] === urls[b] &&
+        c.result().childAvatars[a] === urls[a],
+      "both scoped portraits",
+    );
+    assert.equal(
+      world.http.filter(
+        ({ url }) => url.startsWith("/v3/") && url.endsWith("/snapshot"),
+      ).length,
+      0,
+    );
+    await c.result().openChildDirectory();
+    assert.equal(
+      world.http.filter(({ url }) => url.endsWith("/avatar")).length,
+      2,
+    );
+  } finally {
+    c.unmount();
+  }
+});
+
+test("the phone follows selection and drains a lock-screen tap into the captured sibling after switching", async () => {
+  const { world, a, b, epoch } = childrenWorld();
+  world.server.watchRecordingEnabled = true;
+  const c = await boot(world);
+  try {
+    await until(() => c.result().childDirectory !== null, "the family roster");
+    const watch = c.result().getWatchState().workspaceKey;
+    await c.result().selectFamilyChild(a);
+    const first = c.result().getPhoneCompanionState();
+    assert.equal(first.readableState.entries[0].amount, 90);
+    const timestamp = new Date().toISOString();
+    const command = {
+      schemaVersion: 1,
+      source: "sleep-control",
+      workspaceKey: first.workspaceKey,
+      commandId: "a3000000-0000-4000-8000-000000000010",
+      recordId: "sleep-for-a",
+      generation: 1,
+      createdAt: timestamp,
+      kind: "create",
+      entry: { id: "sleep-for-a", type: "sleep", start: timestamp, note: "" },
+    };
+    await c.result().selectFamilyChild(b);
+    assert.equal(
+      c.result().getPhoneCompanionState().readableState.entries[0].amount,
+      150,
+    );
+    assert.equal(c.result().getWatchState().workspaceKey, watch);
+    assert.notEqual(
+      c.result().getPhoneCompanionState().workspaceKey,
+      first.workspaceKey,
+    );
+    world.offline = true;
+    const receipt = await c.result().applyWatchCommand(command);
+    assert.equal(receipt.status, "pending");
+    assert.equal(receipt.source, "sleep-control");
+    assert.equal(
+      world.read().childWorkspace.views[`${a}:${epoch}`].records[0].operation
+        .recordId,
+      command.recordId,
+    );
+    assert.equal(
+      world.read().childWorkspace.views[`${b}:${epoch}`].records.length,
+      0,
+    );
+    assert.equal(
+      c
+        .result()
+        .sharedState.entries.some((entry) => entry.id === command.recordId),
+      false,
+    );
+    assert.equal(
+      c
+        .result()
+        .getCompanionReceipts()
+        .some((item) => item.commandId === command.commandId),
+      true,
+    );
+    await assert.rejects(
+      () => c.result().applyWatchCommand({ ...command, source: undefined }),
+      /membership_changed/,
+    );
+  } finally {
+    c.unmount();
+  }
+});
+
+test("device reminder opt-in loads unvisited children and archive removes only the archived rule", async () => {
+  const { world, a, b, directory } = childrenWorld();
+  world.additionalChildExtras = Object.fromEntries(
+    [a, b].map((id) => [
+      id,
+      [
+        {
+          record: {
+            id: "auto",
+            kind: "reminder",
+            settings: {
+              kind: "feed",
+              mode: "after-feed",
+              title: "Feed",
+              minutes: 30,
+              dailyTime: "",
+              silent: true,
+            },
+          },
+          version: "1",
+          recordedBy: "user-a",
+          lastEditedBy: "user-a",
+        },
+      ],
+    ]),
+  );
+  directory.children
+    .filter((child) => !child.isPrimary)
+    .forEach((child) => {
+      child.hasReminders = true;
+    });
+  const c = await boot(world);
+  try {
+    await until(() => c.result().childDirectory !== null, "the family roster");
+    await c.result().setNotificationsEnabled(true);
+    await until(
+      () => Object.keys(world.read().childWorkspace.views).length === 2,
+      "both reminder snapshots",
+    );
+    c.result();
+    c.flushEffects();
+    await until(
+      () => world.notificationCalls.some((call) => call.children?.length === 2),
+      "two-child delivery",
+    );
+    const delivered = world.notificationCalls
+      .filter((call) => call.kind === "sync")
+      .at(-1);
+    assert.deepEqual(
+      delivered.children.map((child) => child.entries[0].amount),
+      [90, 150],
+    );
+    await c.result().archiveFamilyChild(b, true);
+    c.result();
+    c.flushEffects();
+    await until(
+      () =>
+        world.notificationCalls.filter((call) => call.kind === "sync").at(-1)
+          ?.children.length === 1,
+      "delivery only for live child",
+    );
+    assert.equal(
+      world.notificationCalls.filter((call) => call.kind === "sync").at(-1)
+        .children[0].entries[0].amount,
+      90,
+    );
+  } finally {
+    c.unmount();
+  }
+});
+
+test("shared AI keeps each child's scope and ignores a job reply after switching siblings", async () => {
+  const { world, a, b, epoch } = childrenWorld();
+  const c = await boot(world);
+  const job = deferred();
+  const signal = new AbortController().signal;
+  const jobId = "a3000000-0000-4000-8000-000000000001";
+  let supportsChildScope = false;
+  world.aiJobRequest = async (url) => {
+    if (url.endsWith("/capabilities"))
+      return {
+        enabled: true,
+        ...(supportsChildScope ? { childScopeVersion: 1 } : {}),
+      };
+    return job.promise;
+  };
+  try {
+    await until(() => c.result().childDirectory !== null, "family roster");
+    assert.equal(c.result().aiSleepAccess.scope.childId, undefined);
+    await c.result().selectFamilyChild(a);
+    const first = c.result().aiSleepAccess;
+    assert.equal(first.scope.childId, a);
+    assert.equal(first.scope.childEpoch, epoch);
+    assert.equal((await first.jobs.capabilities(signal)).enabled, false);
+    supportsChildScope = true;
+    assert.equal((await first.jobs.capabilities(signal)).enabled, true);
+    const late = assert.rejects(
+      first.jobs.get(jobId, signal),
+      /session_changed/,
+    );
+    await until(
+      () => world.http.some(({ url }) => url.endsWith(jobId)),
+      "first child's pending job read",
+    );
+    await c.result().selectFamilyChild(b);
+    const second = c.result().aiSleepAccess;
+    assert.equal(second.scope.childId, b);
+    assert.notEqual(second.consentScope, first.consentScope);
+    await assert.rejects(
+      second.jobs.submit({ request: first.scope }, signal),
+      /session_changed/,
+    );
+    await assert.rejects(first.jobs.get(jobId, signal), /session_changed/);
+    job.resolve({ status: "completed" });
+    await late;
+    await c.result().selectFamilyChild(a);
+    assert.equal(c.result().aiSleepAccess.consentScope, first.consentScope);
+  } finally {
+    job.resolve();
+    c.unmount();
+  }
+});
+
+test("a cached family opens through its live token and full snapshot without an account lookup", async () => {
+  const world = makeWorld({ offline: false, userId: recognizedUserId });
+  world.tokenSession = {
+    status: "token_valid",
+    userId: recognizedUserId,
+    accountAccess: "pending",
+    familyAccess: "pending",
+  };
+  const token = deferred(),
+    family = deferred();
+  world.beforeRecognize = () => token.promise;
+  world.beforeSnapshot = () => family.promise;
+  const c = world.mount();
+  try {
+    await until(
+      () => world.http.some(({ url }) => url === "/v1/session"),
+      "token check after cache restore",
+    );
+    assert.ok(c.result().sharedState);
+    assert.equal(c.result().aiSleepAccess, null);
+    assert.deepEqual(
+      world.http.map(({ url }) => url),
+      ["/v1/session"],
+    );
+    token.resolve();
+    await until(
+      () => world.http.some(({ url }) => url.endsWith("/snapshot")),
+      "verified subject requests family",
+    );
+    assert.equal(c.result().aiSleepAccess, null);
+    family.resolve();
+    await until(() => !c.result().syncing, "authorized family read");
+    assert.equal(c.result().authStatus, "authenticated");
+    assert.ok(c.result().aiSleepAccess);
+    assert.deepEqual(
+      world.http.map(({ url }) => url),
+      ["/v1/session", "/v2/families/family-a/snapshot"],
+    );
+  } finally {
+    token.resolve();
+    family.resolve();
+    c.unmount();
+  }
+});
+
+test("cold restore discovers a replacement membership once and never sends the old outbox", async () => {
+  const world = makeWorld({
+    offline: false,
+    queued: true,
+    userId: recognizedUserId,
+  });
+  world.tokenSession = {
+    status: "token_valid",
+    userId: recognizedUserId,
+    accountAccess: "pending",
+    familyAccess: "pending",
+  };
+  world.identity.families[0].membershipId = "replacement";
+  world.server.family.membershipId = "replacement";
+  world.server.members[0].membershipId = "replacement";
+  const c = world.mount();
+  try {
+    await until(
+      () =>
+        c.result().fullSnapshot?.family.membershipId === "replacement" &&
+        !c.result().syncing,
+      "replacement family confirmed",
+    );
+    assert.deepEqual(
+      world.http.map(({ url, reason }) => reason ?? url),
+      [
+        "/v1/session",
+        "/v2/families/family-a/snapshot",
+        "recovery",
+        "/v2/families/family-a/snapshot",
+      ],
+    );
+    assert.equal(world.read().queue.length, 0);
+    assert.equal(world.feedsSent.length, 0);
+    assert.equal(c.result().authStatus, "authenticated");
+  } finally {
+    c.unmount();
+  }
+});
+
+test("opening Family Sharing checks invitations immediately and shares a pending account refresh", async () => {
+  const world = ownerWorld();
+  world.now = Date.now();
+  const c = await boot(world);
+  const gate = deferred();
+  try {
+    world.http.length = 0;
+    world.changeAppState("background");
+    world.changeAppState("active");
+    await tick();
+    assert.equal(world.http.filter(({ url }) => url === "/v1/me").length, 0);
+    world.beforeIdentify = () => gate.promise;
+    world.familyScreenVisible = true;
+    c.result();
+    c.flushEffects();
+    await until(
+      () => world.http.some(({ url }) => url === "/v1/me"),
+      "immediate invitation lookup",
+    );
+    const manual = c.result().refresh();
+    world.identity.pendingInvitations[0].id = "fresh-invite";
+    gate.resolve();
+    await manual;
+    assert.equal(c.result().inbox[0].id, "fresh-invite");
+    assert.deepEqual(
+      world.http
+        .filter(({ url }) => url === "/v1/me")
+        .map(({ reason }) => reason),
+      ["family_open"],
+    );
+    world.now += 30_000;
+    world.runIntervals();
+    await until(() => !c.result().syncing, "visible inbox poll");
+    assert.deepEqual(
+      world.http
+        .filter(({ url }) => url === "/v1/me")
+        .map(({ reason }) => reason),
+      ["family_open", "poll"],
+    );
+    world.familyScreenVisible = false;
+    c.result();
+    c.flushEffects();
+    world.http.length = 0;
+    world.now += 599_999;
+    world.runIntervals();
+    await tick();
+    assert.deepEqual(world.http, []);
+    world.now++;
+    world.runIntervals();
+    await until(() => !c.result().syncing, "ten minute check");
+    assert.deepEqual(
+      world.http.map(({ reason }) => reason),
+      ["poll"],
+    );
+    await c.result().refresh();
+    assert.deepEqual(
+      world.http.map(({ reason }) => reason),
+      ["poll", "manual"],
+    );
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+test("verified family polling uses one conditional request every thirty seconds and imports the complete workspace", async () => {
+  const world = makeWorld({ offline: false });
+  world.now = Date.now();
+  world.fullEtag = '"full-0"';
+  const c = await boot(world);
+  try {
+    assert.equal(world.http.filter(({ url }) => url === "/v1/me").length, 1);
+    world.http.length = 0;
+    world.server.revision = "1";
+    world.fullEtag = '"full-1"';
+    world.server.profile.name = "Updated shared profile";
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("partner-feed", "feed")),
+      refreshSharedEntry(refreshEntry("partner-sleep", "sleep")),
+      refreshSharedEntry(refreshEntry("partner-diaper", "diaper")),
+    ];
+    world.now += 29_999;
+    world.runIntervals();
+    await tick();
+    assert.equal(world.http.length, 0);
+    world.now++;
+    world.runIntervals();
+    world.runIntervals();
+    await until(() => !c.result().syncing, "one coalesced workspace poll");
+    assert.deepEqual(
+      world.http.map(({ url, etag }) => [url, etag]),
+      [["/v2/families/family-a/snapshot", '"full-0"']],
+    );
+    assert.equal(c.result().sharedState.profile.name, "Updated shared profile");
+    assert.deepEqual(
+      Array.from(c.result().sharedState.entries, ({ id }) => id).sort(),
+      ["partner-diaper", "partner-feed", "partner-sleep"],
+    );
+    const snapshot = c.result().fullSnapshot;
+    world.http.length = 0;
+    world.now += 30_000;
+    world.runIntervals();
+    await until(() => !c.result().syncing, "unchanged workspace poll");
+    assert.deepEqual(
+      world.http.map(({ url, etag }) => [url, etag]),
+      [["/v2/families/family-a/snapshot", '"full-1"']],
+    );
+    assert.equal(c.result().fullSnapshot, snapshot);
+    assert.equal(
+      world.read().watchVerifiedAt,
+      new Date(world.now).toISOString(),
+    );
+    assert.equal(c.result().ready, true);
+    assert.equal(c.result().error, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+for (const context of ["unverified", "no family"])
+  test(`family polling retains identity discovery for ${context} context`, async () => {
+    const world = context === "no family" ? ownerWorld() : makeWorld();
+    world.now = Date.now();
+    const c = await boot(world);
+    try {
+      world.offline = false;
+      if (context === "no family")
+        world.identity.pendingInvitations[0].id = "new-invitation";
+      world.http.length = 0;
+      world.now += 30_000;
+      world.runIntervals();
+      if (context === "no family") {
+        await tick();
+        assert.deepEqual(
+          world.http,
+          [],
+          "no invitation lookup after thirty seconds outside Family Sharing",
+        );
+        world.now += 570_000;
+        world.runIntervals();
+      }
+      await until(() => !c.result().syncing, "identity discovery poll");
+      assert.deepEqual(
+        world.http.map(({ url }) => url),
+        context === "no family"
+          ? ["/v1/me"]
+          : ["/v1/me", "/v2/families/family-a/snapshot"],
+      );
+      assert.equal(c.result().authStatus, "authenticated");
+      assert.equal(c.result().ready, true);
+      assert.equal(c.result().error, null);
+      if (context === "no family") {
+        assert.equal(c.result().snapshot, null);
+        assert.equal(c.result().inbox[0].id, "new-invitation");
+      } else assert.equal(c.result().fullSnapshot.family.id, "family-a");
+    } finally {
+      c.unmount();
+    }
+  });
+
+for (const trigger of ["manual refresh", "foreground return"])
+  test(`a ${trigger} waiting on family polling fetches only the outstanding data`, async () => {
+    const world = makeWorld({ offline: false });
+    world.now = Date.now();
+    const c = await boot(world);
+    const gate = deferred();
+    try {
+      world.http.length = 0;
+      world.now += 30_000;
+      world.beforeSnapshot = () => gate.promise;
+      world.runIntervals();
+      await until(() => c.result().syncing, "workspace poll is in flight");
+      world.identity.user.displayName = "Refreshed account name";
+      world.server.profile.name = "Partner update";
+      let refresh;
+      if (trigger === "manual refresh") refresh = c.result().refresh();
+      else {
+        world.changeAppState("background");
+        world.changeAppState("active");
+      }
+      await tick();
+      assert.deepEqual(
+        world.http.map(({ url }) => url),
+        ["/v2/families/family-a/snapshot"],
+      );
+      gate.resolve();
+      await refresh;
+      await until(
+        () =>
+          c.result().sharedState?.profile.name === "Partner update" &&
+          (trigger !== "manual refresh" ||
+            c.result().user.displayName === "Refreshed account name") &&
+          !c.result().syncing,
+        "full account refresh completes after polling",
+      );
+      assert.deepEqual(
+        world.http.map(({ url }) => url),
+        trigger === "foreground return"
+          ? ["/v2/families/family-a/snapshot"]
+          : [
+              "/v2/families/family-a/snapshot",
+              "/v1/me",
+              "/v2/families/family-a/snapshot",
+            ],
+      );
+      assert.equal(c.result().ready, true);
+      assert.equal(c.result().error, null);
+    } finally {
+      gate.resolve();
+      c.unmount();
+    }
+  });
+
+test("a manual account refresh still runs when foreground and manual both wait on a sleep/feed read", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const scoped = deferred();
+  const full = deferred();
+  try {
+    world.http.length = 0;
+    world.beforeSleepFeedSnapshot = () => scoped.promise;
+    world.beforeSnapshot = () => full.promise;
+    const pull = c.result().refreshSleepFeed();
+    await until(
+      () => world.http.some(({ url }) => url.endsWith("/sleep-feed-snapshot")),
+      "scoped read starts",
+    );
+    world.changeAppState("background");
+    world.changeAppState("active");
+    const manual = c.result().refresh();
+    world.identity.user.displayName = "New account name";
+    scoped.resolve();
+    await until(
+      () => world.http.some(({ url }) => url.endsWith("/snapshot")),
+      "foreground family read starts",
+    );
+    full.resolve();
+    await Promise.all([pull, manual]);
+    assert.deepEqual(
+      world.http
+        .filter(({ url }) => url === "/v1/me")
+        .map(({ reason }) => reason),
+      ["manual"],
+    );
+    assert.equal(c.result().user.displayName, "New account name");
+  } finally {
+    scoped.resolve();
+    full.resolve();
+    c.unmount();
+  }
+});
+
+test("a sleep-feed save arriving during family polling drains without another identity or preflight read", async () => {
+  const world = makeWorld({ offline: false });
+  world.now = Date.now();
+  const c = await boot(world);
+  const gate = deferred();
+  try {
+    world.http.length = 0;
+    world.now += 30_000;
+    world.beforeSnapshot = () => gate.promise;
+    world.runIntervals();
+    await until(() => c.result().syncing, "workspace poll is in flight");
+    const entry = refreshEntry("saved-during-poll", "feed");
+    await c.result().saveRecord("entry", entry);
+    const queued = structuredClone(world.read().records[0].operation);
+    assert.equal(world.recordsSent.length, 0);
+    gate.resolve();
+    await until(
+      () => !c.result().syncing && c.result().recordPending.length === 0,
+      "poll reconciles the durable save",
+    );
+    await tick();
+    assert.deepEqual(
+      world.http.map(({ url }) => url),
+      [
+        "/v2/families/family-a/snapshot",
+        "/v2/families/family-a/record-operations",
+        "/v2/families/family-a/snapshot",
+      ],
+    );
+    assert.deepEqual(world.recordsSent, [
+      { operation: queued, durablySaved: true },
+    ]);
+    assert.equal(c.result().sharedState.entries[0].id, entry.id);
+    assert.equal(c.result().error, null);
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+test("family polling applies a server role downgrade without relying on a separate identity response", async () => {
+  const world = makeWorld({ offline: false });
+  world.now = Date.now();
+  const c = await boot(world);
+  try {
+    world.http.length = 0;
+    world.server.revision = "1";
+    world.server.family.role = "caregiver";
+    world.server.members[0].role = "caregiver";
+    world.now += 30_000;
+    world.runIntervals();
+    await until(
+      () => !c.result().syncing,
+      "role downgrade from workspace poll",
+    );
+    assert.deepEqual(
+      world.http.map(({ url }) => url),
+      ["/v2/families/family-a/snapshot"],
+    );
+    assert.equal(c.result().fullSnapshot.family.role, "caregiver");
+    assert.equal(world.cachedIdentity.families[0].role, "caregiver");
+    assert.equal(world.read().snapshot.family.role, "caregiver");
+    assert.equal(c.result().ready, true);
+    assert.equal(c.result().error, null);
+    await assert.rejects(
+      c.result().createInvitation("new@example.invalid"),
+      /owner_required/,
+    );
+    assert.equal(
+      world.http.length,
+      1,
+      "downgraded role must not dispatch an owner operation",
+    );
+  } finally {
+    c.unmount();
+  }
+});
+
+for (const [status, code] of [
+  [401, "sign_in_required"],
+  [403, "membership_revoked"],
+  [410, "account_deleted"],
+])
+  test(`family polling honors ${status} ${code} before dispatching a queued write`, async () => {
+    const world = makeWorld({ offline: false });
+    world.now = Date.now();
+    const c = await boot(world);
+    const gate = deferred();
+    try {
+      world.http.length = 0;
+      world.now += 30_000;
+      world.beforeSnapshot = () => gate.promise;
+      world.snapshotError = { status, code };
+      world.runIntervals();
+      await until(() => c.result().syncing, "workspace poll is in flight");
+      await c
+        .result()
+        .saveRecord("entry", refreshEntry("must-not-send", "feed"));
+      gate.resolve();
+      await until(
+        () => !c.result().syncing && c.result().error === code,
+        "authoritative denial",
+      );
+      await tick();
+      assert.equal(c.result().ready, false);
+      assert.equal(c.result().sharedState, null);
+      assert.equal(c.result().aiSleepAccess, null);
+      assert.equal(world.recordsSent.length, 0);
+      assert.equal(world.feedsSent.length, 0);
+      assert.equal(world.authSignOutCalls, 0);
+      if (status === 401) {
+        const count = world.http.length;
+        world.now += 300_000;
+        world.runIntervals();
+        await tick();
+        assert.equal(
+          world.http.length,
+          count,
+          "401 must pause automatic retries",
+        );
+        assert.equal(
+          world.read().records[0].operation.recordId,
+          "must-not-send",
+        );
+      } else assert.equal(c.result().snapshot, null);
+    } finally {
+      gate.resolve();
+      c.unmount();
+    }
+  });
+
+test("an unchanged full refresh renews only complete-cache verification and permits timer preflight without merging a response body", async () => {
+  const world = makeWorld({ offline: false });
+  world.now = Date.now();
+  world.fullEtag = '"full-0"';
+  const c = await boot(world);
+  try {
+    const before = structuredClone(world.read());
+    const snapshot = c.result().fullSnapshot;
+    const revision = c.result().companionRevision;
+    world.now += 60_000;
+    world.http.length = 0;
+    const timer = await c.result().refreshActiveTimer("sleep");
+    assert.deepEqual(
+      world.http
+        .filter(({ url }) => url.endsWith("/snapshot"))
+        .map(({ etag }) => etag),
+      ['"full-0"'],
+    );
+    assert.equal(c.result().fullSnapshot, snapshot);
+    assert.notEqual(c.result().companionRevision, revision);
+    const after = world.read();
+    assert.equal(after.watchVerifiedAt, new Date(world.now).toISOString());
+    assert.deepEqual(
+      { ...after, watchVerifiedAt: before.watchVerifiedAt },
+      before,
+    );
+    assert.equal(timer.refreshed, true);
+    assert.equal(timer.activeId, null);
+    assert.equal(
+      c.result().watchExpiresAt,
+      new Date(world.now + 24 * 60 * 60 * 1000).toISOString(),
+    );
+    assert.equal(c.result().ready, true);
+    assert.equal(c.result().error, null);
+    await c.result().refresh();
+    assert.equal(world.http.at(-1).etag, '"full-0"');
+  } finally {
+    c.unmount();
+  }
+});
+
+test("an older server without full ETags still downloads a full response on each refresh", async () => {
+  const world = makeWorld({ offline: false });
+  world.fullEtag = null;
+  const c = await boot(world);
+  try {
+    world.http.length = 0;
+    await c.result().refresh();
+    world.server.revision = "1";
+    world.server.profile.name = "Fresh compatible profile";
+    await c.result().refresh();
+    assert.deepEqual(
+      world.http
+        .filter(({ url }) => url.endsWith("/snapshot"))
+        .map(({ etag }) => etag),
+      [null, null],
+    );
+    assert.equal(
+      c.result().sharedState.profile.name,
+      "Fresh compatible profile",
+    );
+    assert.equal(c.result().fullSnapshot.revision, "1");
+    assert.equal(c.result().error, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a scoped update invalidates the full validator and a stale full body cannot renew full-cache verification", async () => {
+  const world = makeWorld({ offline: false });
+  world.now = Date.now();
+  world.fullEtag = '"full-0"';
+  const c = await boot(world);
+  try {
+    const verifiedAt = world.read().watchVerifiedAt;
+    world.server.revision = "2";
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("scope-newer-feed", "feed"), "2"),
+    ];
+    await c.result().refreshSleepFeed();
+    assert.equal(world.read().acknowledgedRevision, "2");
+    world.server.revision = "1";
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("stale-full-feed", "feed"), "1"),
+    ];
+    world.fullEtag = '"full-1"';
+    world.now += 60_000;
+    world.http.length = 0;
+    const timer = await c.result().refreshActiveTimer("sleep");
+    assert.equal(world.http.at(-1).etag, null);
+    assert.equal(world.read().watchVerifiedAt, verifiedAt);
+    assert.equal(c.result().sharedState.entries[0].id, "scope-newer-feed");
+    assert.equal(world.read().acknowledgedRevision, "2");
+    assert.equal(timer.refreshed, false);
+    world.server.revision = "2";
+    world.fullEtag = '"full-2"';
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("scope-newer-feed", "feed"), "2"),
+    ];
+    await c.result().refresh();
+    assert.equal(
+      world.http.at(-1).etag,
+      null,
+      "a stale body must not install its validator for the newer local basis",
+    );
+    assert.equal(
+      world.read().watchVerifiedAt,
+      new Date(world.now).toISOString(),
+    );
+    await c.result().refresh();
+    assert.equal(world.http.at(-1).etag, '"full-2"');
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a full 304 without a verified basis retries once and never activates the cached workspace", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    world.fullConditionalResponse = {
+      status: "not_modified",
+      etag: '"unsolicited-full"',
+    };
+    const before = structuredClone(world.read());
+    world.http.length = 0;
+    await c.result().refresh();
+    assert.deepEqual(
+      world.http
+        .filter(({ url }) => url.endsWith("/snapshot"))
+        .map(({ etag }) => etag),
+      [null, null],
+    );
+    assert.deepEqual(world.read(), before);
+    assert.equal(c.result().ready, false);
+    assert.equal(c.result().error, "invalid_response");
+    assert.equal(c.result().aiSleepAccess, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+for (const action of ["create", "update", "delete", "care"])
+  test(`a local ${action} invalidates the full validator and its receipt requires an unconditional body`, async () => {
+    const world = makeWorld({ offline: false });
+    const entry = refreshEntry("full-validator-feed", "feed");
+    world.fullEtag = '"full-0"';
+    world.server.collaborativeEditingEnabled = true;
+    world.server.entries = [refreshSharedEntry(entry)];
+    const c = await boot(world);
+    try {
+      world.offline = true;
+      if (action === "create")
+        await c
+          .result()
+          .saveRecord("entry", refreshEntry("full-created-sleep", "sleep"));
+      else if (action === "update")
+        await c.result().saveRecord("entry", { ...entry, amount: 170 }, "1");
+      else if (action === "delete")
+        await c.result().deleteRecord("entry", entry.id, "1");
+      else
+        await c.result().saveRecord("care", {
+          id: "full-created-bath",
+          kind: "bath",
+          time: "2026-09-01T01:00:00.000Z",
+          note: "",
+        });
+      await until(() => !c.result().syncing, "offline operation stays durable");
+      const expected = structuredClone(world.read().records[0].operation);
+      world.offline = false;
+      world.http.length = 0;
+      await c.result().refresh();
+      assert.deepEqual(
+        world.http
+          .filter(({ url }) => url.endsWith("/snapshot"))
+          .map(({ etag }) => etag),
+        [null, null],
+      );
+      assert.deepEqual(
+        world.recordsSent.map(({ operation }) => operation),
+        [expected],
+      );
+      assert.equal(world.recordsSent[0].durablySaved, true);
+      assert.equal(world.read().records.length, 0);
+      assert.equal(c.result().error, null);
+      if (action === "delete") {
+        assert.equal(world.server.entries.length, 0);
+        assert.equal(expected.editPolicy, "first-delete-wins-v1");
+        assert.equal(world.recordTombstones.has(`entry:${entry.id}`), true);
+      } else if (action === "update") {
+        assert.equal(world.server.entries[0].entry.amount, 170);
+        assert.equal(expected.editPolicy, "last-server-save-wins-v1");
+      }
+    } finally {
+      c.unmount();
+    }
+  });
+
+test("a matching full 304 invalidated by a local write retries once before sending its unchanged durable operation", async () => {
+  const world = makeWorld({ offline: false });
+  world.fullEtag = '"full-0"';
+  const c = await boot(world);
+  const gate = deferred();
+  let reads = 0;
+  world.beforeSnapshot = () =>
+    ++reads === 1 ? gate.promise : Promise.resolve();
+  try {
+    world.http.length = 0;
+    const refresh = c.result().refresh();
+    await until(() => reads === 1, "full conditional request is pending");
+    await c
+      .result()
+      .saveRecord("entry", refreshEntry("full-race-diaper", "diaper"));
+    const operation = structuredClone(world.read().records[0].operation);
+    gate.resolve();
+    await refresh;
+    await until(() => !c.result().syncing, "full local-save race reconciles");
+    assert.deepEqual(
+      world.http
+        .filter(({ url }) => url.endsWith("/snapshot"))
+        .map(({ etag }) => etag),
+      ['"full-0"', null, null],
+    );
+    assert.deepEqual(
+      world.recordsSent.map(({ operation }) => operation),
+      [operation],
+    );
+    assert.equal(world.recordsSent[0].durablySaved, true);
+    assert.equal(world.read().records.length, 0);
+    assert.equal(c.result().sharedState.entries[0].id, "full-race-diaper");
+    assert.equal(c.result().error, null);
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+test("sleep/feed refresh replaces only its records and does not refresh AI or complete-cache authority", async () => {
+  const world = makeWorld({ offline: false });
+  const diaper = refreshSharedEntry(refreshEntry("diaper-kept", "diaper"));
+  world.server.entries = [
+    refreshSharedEntry(refreshEntry("old-feed", "feed")),
+    refreshSharedEntry(refreshEntry("old-sleep", "sleep")),
+    diaper,
+  ];
+  const c = await boot(world);
+  try {
+    const before = structuredClone(world.read());
+    const authority = c.result().aiSleepAccess.authorityKey;
+    const watchExpiry = c.result().watchExpiresAt;
+    world.http.length = 0;
+    world.server.revision = "8";
+    world.server.profile.name = "Not downloaded by this refresh";
+    world.server.entries = [
+      refreshSharedEntry(
+        refreshEntry("fresh-feed", "feed", { amount: 145 }),
+        "8",
+      ),
+      refreshSharedEntry(refreshEntry("fresh-sleep", "sleep"), "7"),
+      refreshSharedEntry(
+        refreshEntry("diaper-kept", "diaper", { note: "New unrelated edit" }),
+        "6",
+      ),
+      refreshSharedEntry(
+        refreshEntry("new-diaper-not-downloaded", "diaper"),
+        "5",
+      ),
+    ];
+    await c.result().refreshSleepFeed();
+    const after = world.read();
+    assert.deepEqual(after.snapshot.entries, [
+      diaper,
+      ...world.server.entries.slice(0, 2),
+    ]);
+    assert.deepEqual(
+      { ...after.snapshot, entries: before.snapshot.entries },
+      before.snapshot,
+      "unrelated collections, profile, membership and complete snapshot revision stay untouched",
+    );
+    assert.equal(after.acknowledgedRevision, "8");
+    assert.equal(after.watchVerifiedAt, before.watchVerifiedAt);
+    assert.equal(c.result().watchExpiresAt, watchExpiry);
+    assert.equal(c.result().aiSleepAccess.authorityKey, authority);
+    assert.deepEqual(
+      world.http.map(({ url, operation }) => ({ url, operation })),
+      [
+        {
+          url: "/v2/families/family-a/sleep-feed-snapshot",
+          operation: undefined,
+        },
+      ],
+    );
+    assert.equal(c.result().error, null);
+    assert.equal(c.result().syncing, false);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("unchanged sleep/feed refresh keeps AI authority and coalesces duplicate pulls into one scoped read", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const gate = deferred();
+  try {
+    const authority = c.result().aiSleepAccess.authorityKey;
+    const before = structuredClone(world.read());
+    world.http.length = 0;
+    world.beforeSleepFeedSnapshot = () => gate.promise;
+    const first = c.result().refreshSleepFeed();
+    await until(
+      () => world.http.some(({ url }) => url.endsWith("/sleep-feed-snapshot")),
+      "scoped refresh read",
+    );
+    const second = c.result().refreshSleepFeed();
+    const third = c.result().refreshSleepFeed();
+    assert.equal(c.result().syncing, true);
+    assert.ok(
+      c.result().sharedState,
+      "cached UI stays readable while the scoped request is pending",
+    );
+    gate.resolve();
+    await Promise.all([first, second, third]);
+    assert.deepEqual(
+      world.http.map(({ url }) => url),
+      ["/v2/families/family-a/sleep-feed-snapshot"],
+    );
+    assert.deepEqual(world.read().snapshot, before.snapshot);
+    assert.equal(world.read().watchVerifiedAt, before.watchVerifiedAt);
+    assert.equal(c.result().aiSleepAccess.authorityKey, authority);
+    assert.equal(c.result().syncing, false);
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+test("verified sleep/feed refresh reuses a matching 304 without identity, persistence or freshness side effects", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    await c.result().refreshSleepFeed();
+    const before = structuredClone(world.read());
+    const revision = c.result().companionRevision;
+    const authority = c.result().aiSleepAccess.authorityKey;
+    const transactions = world.transactions.length;
+    world.http.length = 0;
+    await c.result().refreshSleepFeed();
+    assert.deepEqual(
+      world.http.map(({ url, etag }) => ({ url, etag })),
+      [{ url: "/v2/families/family-a/sleep-feed-snapshot", etag: '"scope-0"' }],
+    );
+    assert.deepEqual(world.read(), before);
+    assert.equal(world.transactions.length, transactions);
+    assert.equal(c.result().companionRevision, revision);
+    assert.equal(c.result().aiSleepAccess.authorityKey, authority);
+    assert.equal(c.result().syncing, false);
+    assert.equal(c.result().error, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a nonempty reconciled Watch ledger retains the scoped validator and makes the next 304 side-effect free", async () => {
+  const world = makeWorld({ offline: false });
+  const command = {
+    schemaVersion: 1,
+    commandId: "71111111-1111-4111-8111-111111111111",
+    recordId: "watch-record-already-shared",
+    workspaceKey: `${world.account}|family-a|grant-a|history-a`,
+    generation: 1,
+    createdAt: new Date().toISOString(),
+    kind: "create",
+    entry: refreshEntry("watch-record-already-shared", "diaper"),
+  };
+  world.data.state.watchLedger = {
+    [command.commandId]: {
+      fingerprint: JSON.stringify(command),
+      receipt: {
+        schemaVersion: 1,
+        commandId: command.commandId,
+        recordId: command.recordId,
+        workspaceKey: command.workspaceKey,
+        generation: 1,
+        status: "shared",
+      },
+    },
+  };
+  world.disk.set(world.account, JSON.stringify(world.data.state));
+  const c = await boot(world);
+  try {
+    assert.equal(c.result().watchReceipts.length, 1);
+    await c.result().refreshSleepFeed();
+    const before = structuredClone(world.read());
+    assert.equal(Object.keys(before.watchLedger).length, 1);
+    const revision = c.result().companionRevision;
+    const authority = c.result().aiSleepAccess.authorityKey;
+    const transactions = world.transactions.length;
+    world.http.length = 0;
+    await c.result().refreshSleepFeed();
+    assert.deepEqual(
+      world.http.map(({ url, etag }) => ({ url, etag })),
+      [{ url: "/v2/families/family-a/sleep-feed-snapshot", etag: '"scope-0"' }],
+    );
+    assert.deepEqual(world.read(), before);
+    assert.equal(world.transactions.length, transactions);
+    assert.equal(c.result().companionRevision, revision);
+    assert.equal(c.result().aiSleepAccess.authorityKey, authority);
+    assert.equal(c.result().watchReceipts[0].status, "shared");
+    assert.equal(c.result().error, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a modified scoped response cannot arm a validator after a newer local state begins persisting", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const gate = deferred();
+  let saving;
+  try {
+    await c.result().refreshSleepFeed();
+    const verifiedAt = world.read().watchVerifiedAt;
+    const authority = c.result().aiSleepAccess.authorityKey;
+    world.server.revision = "1";
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("downloaded-before-local-save", "feed")),
+    ];
+    let commitHeld = false;
+    world.beforeCommit = async (transaction) => {
+      if (
+        !commitHeld &&
+        transaction.writes.some(
+          ([, payload]) => JSON.parse(payload).acknowledgedRevision === "1",
+        )
+      ) {
+        commitHeld = true;
+        await gate.promise;
+      }
+    };
+    world.http.length = 0;
+    const refresh = c.result().refreshSleepFeed();
+    await until(
+      () => commitHeld,
+      "modified response waits for durable persistence",
+    );
+    saving = c
+      .result()
+      .saveRecord("entry", refreshEntry("newer-local-feed", "feed"));
+    await until(
+      () =>
+        c
+          .result()
+          .recordPending.some(
+            ({ operation }) => operation.recordId === "newer-local-feed",
+          ),
+      "newer optimistic state supersedes the persisting response",
+    );
+    gate.resolve();
+    await Promise.all([refresh, saving]);
+    await until(
+      () =>
+        !c.result().syncing &&
+        world.recordsSent.length === 1 &&
+        world.read().records.length === 0,
+      "newer durable save reconciles after the modified read",
+    );
+    const reads = world.http.filter(({ url }) =>
+      url.endsWith("/sleep-feed-snapshot"),
+    );
+    assert.deepEqual(
+      reads.map(({ etag }) => etag),
+      ['"scope-0"', null, null],
+      "the modified response's validator cannot validate a newer locally changed cache basis",
+    );
+    assert.equal(world.recordsSent[0].operation.recordId, "newer-local-feed");
+    assert.equal(world.recordsSent[0].durablySaved, true);
+    assert.equal(world.read().watchVerifiedAt, verifiedAt);
+    assert.equal(c.result().aiSleepAccess.authorityKey, authority);
+    assert.equal(
+      c
+        .result()
+        .sharedState.entries.some(({ id }) => id === "newer-local-feed"),
+      true,
+    );
+  } finally {
+    gate.resolve();
+    await saving?.catch(() => {});
+    c.unmount();
+  }
+});
+
+test("a compatible server without ETags keeps scoped reads unconditional and never advances complete-cache authority", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    world.sleepFeedEtag = null;
+    world.http.length = 0;
+    const verifiedAt = world.read().watchVerifiedAt;
+    await c.result().refreshSleepFeed();
+    await c.result().refreshSleepFeed();
+    assert.deepEqual(
+      world.http.map(({ url, etag }) => ({ url, etag })),
+      [0, 1].map(() => ({
+        url: "/v2/families/family-a/sleep-feed-snapshot",
+        etag: null,
+      })),
+    );
+    assert.equal(world.read().watchVerifiedAt, verifiedAt);
+    assert.equal(c.result().error, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+for (const context of ["role", "membership", "history"])
+  test(`a verified full ${context} change clears the previous scoped validator`, async () => {
+    const world = makeWorld({ offline: false });
+    const c = await boot(world);
+    try {
+      await c.result().refreshSleepFeed();
+      if (context === "role") {
+        world.identity.families[0].role = "caregiver";
+        world.server.family.role = "caregiver";
+        world.server.members[0].role = "caregiver";
+      } else if (context === "membership") {
+        world.identity.families[0].membershipId = "grant-new";
+        world.server.family.membershipId = "grant-new";
+        world.server.members[0].membershipId = "grant-new";
+      } else world.server.historyId = "history-new";
+      await c.result().refresh();
+      assert.equal(c.result().ready, true);
+      world.http.length = 0;
+      await c.result().refreshSleepFeed();
+      assert.deepEqual(
+        world.http.map(({ url, etag }) => ({ url, etag })),
+        [{ url: "/v2/families/family-a/sleep-feed-snapshot", etag: null }],
+      );
+      assert.equal(c.result().error, null);
+    } finally {
+      c.unmount();
+    }
+  });
+
+test("a scoped 304 without a verified validator is retried once and never becomes a cache grant", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    const before = structuredClone(world.read());
+    world.sleepFeedConditionalResponse = {
+      status: "not_modified",
+      etag: '"unsolicited"',
+    };
+    world.http.length = 0;
+    await c.result().refreshSleepFeed();
+    assert.deepEqual(
+      world.http.map(({ etag }) => etag),
+      [null, null],
+    );
+    assert.deepEqual(world.read(), before);
+    assert.equal(c.result().error, "invalid_response");
+    assert.equal(c.result().ready, false);
+    assert.equal(c.result().syncing, false);
+    assert.equal(c.result().aiSleepAccess, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+for (const scope of ["full", "scoped"])
+  for (const status of [401, 403])
+    test(`a token ${status} denial outranks a late matching ${scope} 304`, async () => {
+      const world = makeWorld({ offline: false });
+      const replaceSubject = (value) =>
+        JSON.parse(
+          JSON.stringify(value).replaceAll("user-a", recognizedUserId),
+        );
+      world.identity = replaceSubject(world.identity);
+      world.cachedIdentity = replaceSubject(world.cachedIdentity);
+      world.server = replaceSubject(world.server);
+      const account = world.account.replace("user-a", recognizedUserId);
+      world.disk.set(account, JSON.stringify(replaceSubject(world.data.state)));
+      world.tokenSession = {
+        status: "token_valid",
+        userId: recognizedUserId,
+        accountAccess: "pending",
+        familyAccess: "pending",
+      };
+      world.fullEtag = '"full-0"';
+      const c = world.mount();
+      await until(
+        () =>
+          c.result().user?.id === recognizedUserId &&
+          c.result().ready &&
+          !c.result().syncing,
+        "verified recognized family before scoped request",
+      );
+      const gate = deferred();
+      try {
+        if (scope === "scoped") await c.result().refreshSleepFeed();
+        if (scope === "scoped")
+          world.beforeSleepFeedSnapshot = () => gate.promise;
+        else world.beforeSnapshot = () => gate.promise;
+        world.http.length = 0;
+        const pending =
+          scope === "scoped"
+            ? c.result().refreshSleepFeed()
+            : c.result().refresh();
+        await until(
+          () =>
+            world.http.some(
+              ({ etag }) =>
+                etag === (scope === "scoped" ? '"scope-0"' : '"full-0"'),
+            ),
+          "pending matching conditional request",
+        );
+        world.tokenSessionError = {
+          status,
+          code: status === 401 ? "sign_in_required" : "forbidden",
+        };
+        world.changeAppState("background");
+        world.changeAppState("active");
+        await until(
+          () => c.result().error === world.tokenSessionError.code,
+          "new token denial before old scoped result",
+        );
+        gate.resolve();
+        await pending;
+        await until(
+          () => !c.result().syncing,
+          "denied scoped response finishes",
+        );
+        assert.equal(c.result().ready, false);
+        assert.equal(c.result().sharedState, null);
+        assert.equal(c.result().aiSleepAccess, null);
+        assert.equal(c.result().error, world.tokenSessionError.code);
+        assert.equal(world.recordsSent.length, 0);
+      } finally {
+        gate.resolve();
+        c.unmount();
+      }
+    });
+
+for (const action of ["create", "update", "delete", "unrelated"])
+  test(`local ${action} invalidates the scoped validator before the next read and target receipts require an unconditional read`, async () => {
+    const world = makeWorld({ offline: false });
+    const entry = refreshEntry("validator-feed", "feed");
+    world.server.collaborativeEditingEnabled = true;
+    world.server.entries = [refreshSharedEntry(entry)];
+    const c = await boot(world);
+    try {
+      await c.result().refreshSleepFeed();
+      world.offline = true;
+      if (action === "create")
+        await c
+          .result()
+          .saveRecord("entry", refreshEntry("created-sleep", "sleep"));
+      else if (action === "update")
+        await c.result().saveRecord("entry", { ...entry, amount: 145 }, "1");
+      else if (action === "delete")
+        await c.result().deleteRecord("entry", entry.id, "1");
+      else
+        await c
+          .result()
+          .saveRecord("entry", refreshEntry("pending-diaper", "diaper"));
+      await until(
+        () => !c.result().syncing,
+        "offline local operation is durable",
+      );
+      const operations = structuredClone(world.read().records);
+      if (action === "update") {
+        world.server.revision = "2";
+        world.server.entries[0].version = "2";
+        world.server.entries[0].entry.amount = 175;
+        world.server.entries[0].recordedBy = "other-user";
+        world.server.entries[0].lastEditedBy = "other-user";
+      }
+      world.offline = false;
+      world.http.length = 0;
+      await c.result().refreshSleepFeed();
+      const reads = world.http.filter(({ url }) =>
+        url.endsWith("/sleep-feed-snapshot"),
+      );
+      assert.equal(
+        reads[0].etag,
+        null,
+        "no old validator may survive any changed record queue",
+      );
+      if (action === "unrelated") {
+        assert.equal(reads.length, 1);
+        assert.equal(world.recordsSent.length, 0);
+        assert.deepEqual(world.read().records, operations);
+      } else {
+        assert.equal(reads.length, 2);
+        assert.equal(
+          reads[1].etag,
+          null,
+          "a receipt invalidates the pre-write validator",
+        );
+        assert.deepEqual(
+          world.recordsSent.map(({ operation }) => operation),
+          operations.map(({ operation }) => operation),
+        );
+        assert.equal(world.read().records.length, 0);
+        if (action === "update") {
+          assert.equal(world.recordsSent[0].operation.baseVersion, "1");
+          assert.equal(
+            world.recordsSent[0].operation.editPolicy,
+            "last-server-save-wins-v1",
+          );
+          assert.equal(
+            world.server.entries[0].entry.amount,
+            145,
+            "the latest successful scoped save wins over the other member's newer prior version",
+          );
+          assert.equal(world.server.entries[0].recordedBy, "other-user");
+        }
+      }
+      assert.equal(c.result().error, null);
+    } finally {
+      c.unmount();
+    }
+  });
+
+for (const type of ["feed", "sleep"])
+  test(`an online ${type} save uses only scoped preflight and receipt reads while retaining an unrelated pending queue`, async () => {
+    const world = makeWorld({ offline: false });
+    const c = await boot(world);
+    try {
+      await c.result().refreshSleepFeed();
+      world.offline = true;
+      await c.result().saveRecord("care", {
+        id: "pending-bath",
+        kind: "bath",
+        time: "2026-09-01T01:00:00.000Z",
+        note: "",
+      });
+      await until(
+        () => !c.result().syncing,
+        "unrelated offline care queue is durable",
+      );
+      const unrelated = structuredClone(world.read().records);
+      world.offline = false;
+      // Restore the temporarily unavailable identity through the scoped path
+      // without draining the unrelated queue, then measure the verified save.
+      await c.result().refreshSleepFeed();
+      assert.deepEqual(world.read().records, unrelated);
+      world.http.length = 0;
+      const authority = c.result().aiSleepAccess.authorityKey;
+      await c
+        .result()
+        .saveRecord("entry", refreshEntry(`online-${type}`, type));
+      await until(
+        () => !c.result().syncing && world.recordsSent.length === 1,
+        "target save reconciles through scoped transport",
+      );
+      assert.deepEqual(
+        world.http.map(({ url }) => url),
+        [
+          "/v2/families/family-a/sleep-feed-snapshot",
+          "/v2/families/family-a/record-operations",
+          "/v2/families/family-a/sleep-feed-snapshot",
+        ],
+      );
+      assert.equal(world.recordsSent[0].operation.recordId, `online-${type}`);
+      assert.equal(world.recordsSent[0].durablySaved, true);
+      assert.deepEqual(world.read().records, unrelated);
+      assert.equal(c.result().aiSleepAccess.authorityKey, authority);
+      assert.equal(
+        world.http
+          .filter(({ url }) => url.endsWith("/sleep-feed-snapshot"))
+          .every(({ etag }) => etag === null),
+        true,
+      );
+    } finally {
+      c.unmount();
+    }
+  });
+
+test("a 304 arriving after a local write retries once unconditionally before sending the durable operation", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const gate = deferred();
+  try {
+    await c.result().refreshSleepFeed();
+    world.http.length = 0;
+    let reads = 0;
+    world.beforeSleepFeedSnapshot = () =>
+      ++reads === 1 ? gate.promise : Promise.resolve();
+    const refresh = c.result().refreshSleepFeed();
+    await until(() => reads === 1, "conditional read is pending");
+    await c
+      .result()
+      .saveRecord("entry", refreshEntry("saved-during-304", "feed"));
+    const operation = structuredClone(world.read().records[0].operation);
+    gate.resolve();
+    await refresh;
+    await until(
+      () => !c.result().syncing,
+      "conditional local-save reconciliation finishes",
+    );
+    assert.deepEqual(
+      world.http
+        .filter(({ url }) => url.endsWith("/sleep-feed-snapshot"))
+        .map(({ etag }) => etag),
+      ['"scope-0"', null, null],
+    );
+    assert.deepEqual(
+      world.recordsSent.map(({ operation }) => operation),
+      [operation],
+    );
+    assert.equal(world.recordsSent[0].durablySaved, true);
+    assert.equal(world.read().records.length, 0);
+    assert.equal(c.result().sharedState.entries[0].id, "saved-during-304");
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+for (const [status, code] of [
+  [401, "sign_in_required"],
+  [403, "membership_revoked"],
+  [410, "account_deleted"],
+])
+  test(`an authorized scoped ${status} ${code} cannot be accepted as cached success`, async () => {
+    const world = makeWorld({ offline: false });
+    const c = await boot(world);
+    try {
+      await c.result().refreshSleepFeed();
+      world.sleepFeedError = { status, code };
+      world.http.length = 0;
+      await c.result().refreshSleepFeed();
+      assert.equal(c.result().ready, false);
+      assert.equal(c.result().sharedState, null);
+      assert.equal(c.result().aiSleepAccess, null);
+      assert.equal(c.result().error, code);
+      assert.equal(c.result().syncing, false);
+      assert.equal(
+        world.http.some(({ url }) => url === "/v1/me"),
+        false,
+      );
+      if (status !== 401) assert.equal(world.read().snapshot, null);
+      if (status === 410) {
+        assert.equal(
+          world.deletionReceipt,
+          null,
+          "a denial is not proof of completed account deletion",
+        );
+        world.sleepFeedError = null;
+        await c.result().refresh();
+        assert.equal(
+          c.result().ready,
+          true,
+          "normal full authority verification can restore the still-existing account",
+        );
+      }
+    } finally {
+      c.unmount();
+    }
+  });
+
+test("sleep/feed refresh sends only target operations and preserves unrelated and legacy pending work", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    world.offline = true;
+    for (const entry of [
+      refreshEntry("queued-feed", "feed"),
+      refreshEntry("queued-sleep", "sleep"),
+      refreshEntry("queued-diaper", "diaper"),
+    ]) {
+      await c.result().saveRecord("entry", entry);
+      await until(() => !c.result().syncing, "offline record remains pending");
+    }
+    await c.result().saveRecord("care", {
+      id: "queued-care",
+      kind: "bath",
+      time: "2026-09-01T01:00:00.000Z",
+      note: "",
+    });
+    await until(() => !c.result().syncing, "offline care remains pending");
+    await c.result().saveRecord("extra", {
+      id: "play-selection",
+      kind: "play-selection",
+      selection: { included: ["face"], excluded: [] },
+    });
+    await until(() => !c.result().syncing, "offline extra remains pending");
+    await c.result().saveDraft();
+    await until(
+      () => !c.result().syncing,
+      "offline legacy feed remains pending",
+    );
+    const before = structuredClone(world.read());
+    const unrelatedPending = before.records.filter(
+      ({ operation }) =>
+        !["queued-feed", "queued-sleep"].includes(operation.recordId),
+    );
+    assert.deepEqual(
+      unrelatedPending.map(({ operation }) => operation.recordId),
+      ["queued-diaper", "queued-care", "play-selection"],
+    );
+    assert.equal(before.queue.length, 1);
+    world.http.length = 0;
+    world.offline = false;
+    await c.result().refreshSleepFeed();
+    assert.deepEqual(
+      world.recordsSent.map(({ operation }) => operation.recordId),
+      ["queued-feed", "queued-sleep"],
+    );
+    assert.ok(world.recordsSent.every(({ durablySaved }) => durablySaved));
+    assert.deepEqual(world.read().records, unrelatedPending);
+    assert.deepEqual(world.read().queue, before.queue);
+    assert.equal(world.feedsSent.length, 0);
+    assert.equal(
+      world.http.filter(({ url }) => url.endsWith("/snapshot")).length,
+      0,
+    );
+    assert.equal(
+      world.http.filter(({ url }) => url.endsWith("/sleep-feed-snapshot"))
+        .length,
+      2,
+      "pre-send authority and post-send receipt reconciliation are both scoped",
+    );
+    await c.result().refresh();
+    assert.deepEqual(
+      world.recordsSent.slice(2).map(({ operation }) => operation.recordId),
+      ["queued-diaper", "queued-care", "play-selection"],
+    );
+    assert.equal(
+      world.feedsSent.length,
+      1,
+      "explicit general sync still drains the legacy outbox",
+    );
+    assert.equal(world.read().records.length, 0);
+    assert.equal(world.read().queue.length, 0);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("failed sleep/feed refresh preserves the durable cache and can retry without renewing AI authority", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    const before = structuredClone(world.read());
+    const authority = c.result().aiSleepAccess.authorityKey;
+    world.sleepFeedError = { code: "network_unavailable" };
+    await c.result().refreshSleepFeed();
+    assert.deepEqual(world.read(), before);
+    assert.ok(c.result().sharedState);
+    assert.equal(c.result().error, "network_unavailable");
+    assert.equal(c.result().syncing, false);
+    assert.equal(c.result().aiSleepAccess.authorityKey, authority);
+    world.sleepFeedError = null;
+    world.server.revision = "1";
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("retried-feed", "feed")),
+    ];
+    await c.result().refreshSleepFeed();
+    assert.equal(c.result().sharedState.entries[0].id, "retried-feed");
+    assert.equal(c.result().error, null);
+    assert.equal(c.result().syncing, false);
+    assert.equal(c.result().aiSleepAccess.authorityKey, authority);
+  } finally {
+    c.unmount();
+  }
+});
+
+for (const accepted of [false, true]) {
+  test(`sleep/feed refresh reconciles ${accepted ? "accepted" : "pending first-delete-wins"} deletions omitted from its response without sending an unrelated deletion`, async () => {
+    const world = makeWorld({ offline: false });
+    world.server.collaborativeEditingEnabled = true;
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("deleted-feed", "feed")),
+      refreshSharedEntry(refreshEntry("deleted-sleep", "sleep")),
+      refreshSharedEntry(refreshEntry("pending-diaper-delete", "diaper")),
+    ];
+    const c = await boot(world);
+    try {
+      world.offline = true;
+      for (const id of [
+        "deleted-feed",
+        "deleted-sleep",
+        "pending-diaper-delete",
+      ]) {
+        await c.result().deleteRecord("entry", id, "1");
+        await until(
+          () => !c.result().syncing,
+          "offline deletion remains pending",
+        );
+      }
+      const before = structuredClone(world.read());
+      const targets = before.records
+        .slice(0, 2)
+        .map(({ operation }) => operation);
+      const unrelated = before.records[2];
+      assert.ok(
+        targets.every(
+          ({ editPolicy }) => editPolicy === "first-delete-wins-v1",
+        ),
+      );
+      world.offline = false;
+      if (accepted) {
+        let reads = 0;
+        world.beforeSleepFeedSnapshot = async () => {
+          if (++reads === 2) throw new Error("network_unavailable");
+        };
+        await c.result().refreshSleepFeed();
+        assert.deepEqual(
+          world.recordsSent.map(({ operation }) => operation),
+          targets,
+        );
+        assert.deepEqual(
+          world
+            .read()
+            .records.slice(0, 2)
+            .map(({ status }) => status),
+          ["accepted", "accepted"],
+        );
+        world.beforeSleepFeedSnapshot = async () => {};
+      } else {
+        world.server.entries = world.server.entries.filter(
+          ({ entry }) => entry.type === "diaper",
+        );
+        world.server.revision = "5";
+        world.recordTombstones.add("entry:deleted-feed");
+        world.recordTombstones.add("entry:deleted-sleep");
+      }
+      await c.result().refreshSleepFeed();
+      assert.deepEqual(
+        world.recordsSent.map(({ operation }) => operation),
+        targets,
+        "local scope metadata must not mutate or omit either immutable deletion request",
+      );
+      assert.ok(world.recordsSent.every(({ durablySaved }) => durablySaved));
+      assert.deepEqual(world.read().records, [unrelated]);
+      assert.deepEqual(
+        world.read().snapshot.entries.map(({ entry }) => entry.id),
+        ["pending-diaper-delete"],
+      );
+      assert.deepEqual(
+        Array.from(c.result().sharedState.entries),
+        [],
+        "the unrelated local deletion remains pending and deleted target records never reappear",
+      );
+      assert.deepEqual(
+        world.server.entries.map(({ entry }) => entry.id),
+        ["pending-diaper-delete"],
+      );
+      assert.equal(c.result().error, null);
+      assert.equal(world.feedsSent.length, 0);
+    } finally {
+      c.unmount();
+    }
+  });
+}
+
+test("a general refresh waiting on a scoped refresh still fetches the full family snapshot", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const gate = deferred();
+  try {
+    world.http.length = 0;
+    world.beforeSleepFeedSnapshot = () => gate.promise;
+    const scoped = c.result().refreshSleepFeed();
+    await until(
+      () => world.http.some(({ url }) => url.endsWith("/sleep-feed-snapshot")),
+      "in-flight scoped read",
+    );
+    const general = c.result().refresh();
+    world.server.profile.name = "Fresh full profile";
+    gate.resolve();
+    await Promise.all([scoped, general]);
+    assert.deepEqual(
+      world.http.map(({ url }) => url),
+      [
+        "/v2/families/family-a/sleep-feed-snapshot",
+        "/v1/me",
+        "/v2/families/family-a/snapshot",
+      ],
+    );
+    assert.equal(c.result().sharedState.profile.name, "Fresh full profile");
+    assert.equal(c.result().syncing, false);
+  } finally {
+    gate.resolve();
+    c.unmount();
+  }
+});
+
+test("an older scoped response cannot undo a newer sleep/feed refresh or its acknowledgement floor", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    world.server.revision = "8";
+    world.sleepFeedEtag = '"scope-eight"';
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("fresh-feed", "feed"), "8"),
+    ];
+    await c.result().refreshSleepFeed();
+    const before = structuredClone(world.read());
+    const authority = c.result().aiSleepAccess.authorityKey;
+    world.server.revision = "7";
+    world.sleepFeedEtag = '"scope-seven"';
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("stale-feed", "feed"), "7"),
+    ];
+    await c.result().refreshSleepFeed();
+    assert.deepEqual(world.read(), before);
+    assert.equal(c.result().sharedState.entries[0].id, "fresh-feed");
+    assert.equal(world.read().acknowledgedRevision, "8");
+    assert.equal(c.result().aiSleepAccess.authorityKey, authority);
+    assert.equal(c.result().error, null);
+    world.server.revision = "8";
+    world.sleepFeedEtag = '"scope-eight"';
+    world.server.entries = before.snapshot.entries;
+    await c.result().refreshSleepFeed();
+    assert.equal(
+      world.http.at(-1).etag,
+      null,
+      "a stale 200 must not install a validator for an older cache basis",
+    );
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a scoped response preserves records queued mid-flight and sends only new sleep/feed work before a general sync", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const scopedGate = deferred();
+  const generalGate = deferred();
+  try {
+    world.http.length = 0;
+    world.server.revision = "1";
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("downloaded-feed", "feed")),
+    ];
+    let scopedReads = 0;
+    world.beforeSleepFeedSnapshot = () =>
+      ++scopedReads === 1 ? scopedGate.promise : Promise.resolve();
+    world.beforeSnapshot = () => generalGate.promise;
+    const scoped = c.result().refreshSleepFeed();
+    await until(
+      () => scopedReads === 1,
+      "in-flight scoped response before local saves",
+    );
+    await c
+      .result()
+      .saveRecord("entry", refreshEntry("mid-flight-feed", "feed"));
+    await c
+      .result()
+      .saveRecord("entry", refreshEntry("mid-flight-diaper", "diaper"));
+    const queued = structuredClone(world.read().records);
+    const targetOperation = queued.find(
+      ({ operation }) => operation.recordId === "mid-flight-feed",
+    ).operation;
+    const unrelated = queued.find(
+      ({ operation }) => operation.recordId === "mid-flight-diaper",
+    );
+    scopedGate.resolve();
+    await scoped;
+    await until(
+      () => world.http.some(({ url }) => url.endsWith("/snapshot")),
+      "independent general sync waits for its full authority read",
+    );
+    assert.deepEqual(
+      world.recordsSent.map(({ operation }) => operation),
+      [targetOperation],
+    );
+    assert.equal(world.recordsSent[0].durablySaved, true);
+    assert.deepEqual(world.read().records, [unrelated]);
+    assert.deepEqual(
+      world
+        .read()
+        .snapshot.entries.map(({ entry }) => entry.id)
+        .sort(),
+      ["downloaded-feed", "mid-flight-feed"],
+    );
+    assert.equal(
+      c
+        .result()
+        .sharedState.entries.some(({ id }) => id === "mid-flight-diaper"),
+      true,
+      "the new unrelated optimistic record survives the scoped merge",
+    );
+    assert.equal(
+      world.server.entries.some(
+        ({ entry }) => entry.id === "mid-flight-diaper",
+      ),
+      false,
+      "the scoped phase never dispatches unrelated work",
+    );
+    generalGate.resolve();
+    await until(
+      () => !c.result().syncing && world.read().records.length === 0,
+      "independent general sync completes normally",
+    );
+    assert.equal(
+      world.recordsSent.at(-1).operation.recordId,
+      "mid-flight-diaper",
+    );
+  } finally {
+    scopedGate.resolve();
+    generalGate.resolve();
+    c.unmount();
+  }
+});
+
+for (const [field, value, expectedError] of [
+  ["userId", "other-user", "invalid_response"],
+  ["familyId", "other-family", "invalid_response"],
+  ["membershipId", "other-grant", "membership_changed"],
+  ["historyId", "other-history", "membership_changed"],
+  ["role", "caregiver", "membership_changed"],
+]) {
+  test(`sleep/feed refresh rejects a response for changed ${field} without importing its records`, async () => {
+    const world = makeWorld({ offline: false });
+    const c = await boot(world);
+    try {
+      world.sleepFeedResponse = {
+        schemaVersion: 1,
+        familyId: "family-a",
+        userId: "user-a",
+        membershipId: "grant-a",
+        historyId: "history-a",
+        role: "owner",
+        revision: "99",
+        entries: [
+          refreshSharedEntry(refreshEntry("wrong-context-feed", "feed"), "99"),
+        ],
+        [field]: value,
+      };
+      await c.result().refreshSleepFeed();
+      assert.equal(c.result().error, expectedError);
+      assert.equal(c.result().ready, false);
+      assert.equal(c.result().syncing, false);
+      assert.equal(
+        world
+          .read()
+          .snapshot?.entries.some(
+            ({ entry }) => entry.id === "wrong-context-feed",
+          ) ?? false,
+        false,
+      );
+      assert.equal(world.recordsSent.length, 0);
+      if (field === "membershipId" || field === "historyId") {
+        assert.equal(
+          world.read().snapshot,
+          null,
+          "obsolete grants/history cannot stay a writable family cache",
+        );
+        assert.equal(c.result().sharedState, null);
+      }
+    } finally {
+      c.unmount();
+    }
+  });
+}
+
+test("sleep/feed refresh discards a late response after account sign-out", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const gate = deferred();
+  try {
+    world.server.revision = "2";
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("late-feed", "feed"), "2"),
+    ];
+    let signal;
+    world.beforeSleepFeedSnapshot = (value) => {
+      signal = value;
+      return gate.promise;
+    };
+    const pending = c.result().refreshSleepFeed();
+    await until(() => signal, "pending scoped read before sign-out");
+    const signingOut = c.result().signOut();
+    await until(() => signal.aborted, "sign-out aborts scoped read");
+    assert.equal(signal.aborted, true);
+    gate.resolve();
+    await Promise.all([pending, signingOut]);
+    assert.equal(c.result().user, null);
+    assert.equal(c.result().sharedState, null);
+    assert.equal(c.result().aiSleepAccess, null);
+    assert.equal(
+      world.read(),
+      null,
+      "the old response must not recreate signed-out account storage",
+    );
+    assert.equal(c.result().syncing, false);
   } finally {
     gate.resolve();
     c.unmount();
@@ -1618,6 +5042,364 @@ test("a save included in an in-flight refresh does not schedule an empty second 
     c.unmount();
   }
 });
+
+test("a sleep/feed save arriving during receipt reconciliation drains under the same lock without another preflight", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const receiptRead = deferred();
+  let reads = 0;
+  world.beforeSleepFeedSnapshot = () =>
+    ++reads === 2 ? receiptRead.promise : Promise.resolve();
+  try {
+    world.http.length = 0;
+    await c
+      .result()
+      .saveRecord("entry", refreshEntry("first-in-drain", "feed"));
+    await until(() => reads === 2, "first receipt reconciliation is pending");
+    const first = structuredClone(world.recordsSent[0].operation);
+    assert.equal(world.read().records[0].status, "accepted");
+    await c
+      .result()
+      .saveRecord("entry", refreshEntry("second-in-drain", "sleep"));
+    const second = structuredClone(
+      world
+        .read()
+        .records.find(
+          ({ operation }) => operation.recordId === "second-in-drain",
+        ).operation,
+    );
+    assert.equal(world.recordsSent.length, 1);
+    receiptRead.resolve();
+    await until(
+      () => !c.result().syncing && world.read().records.length === 0,
+      "both durable writes reconcile without an interval tick",
+    );
+    assert.deepEqual(
+      world.http.map(({ url }) => url),
+      [
+        "/v2/families/family-a/sleep-feed-snapshot",
+        "/v2/families/family-a/record-operations",
+        "/v2/families/family-a/sleep-feed-snapshot",
+        "/v2/families/family-a/record-operations",
+        "/v2/families/family-a/sleep-feed-snapshot",
+      ],
+      "the confirmed first post-write read is already the authority for the next write",
+    );
+    assert.deepEqual(
+      world.recordsSent.map(({ operation }) => operation),
+      [first, second],
+    );
+    assert.ok(world.recordsSent.every(({ durablySaved }) => durablySaved));
+    assert.deepEqual(world.server.entries.map(({ entry }) => entry.id).sort(), [
+      "first-in-drain",
+      "second-in-drain",
+    ]);
+    assert.equal(c.result().error, null);
+  } finally {
+    receiptRead.resolve();
+    c.unmount();
+  }
+});
+
+test("a continuing stream of durable writes drains at most three passes before taking a fresh sync lock", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  let reads = 0;
+  world.beforeSnapshot = async () => {
+    const read = ++reads;
+    if (read >= 2 && read <= 4)
+      await c
+        .result()
+        .saveRecord("entry", refreshEntry(`bounded-drain-${read}`, "diaper"));
+  };
+  try {
+    world.http.length = 0;
+    await c
+      .result()
+      .saveRecord("entry", refreshEntry("bounded-drain-1", "diaper"));
+    await until(
+      () => world.recordsSent.length === 4 && !c.result().syncing,
+      "bounded first round and separately authorized residual work finish",
+    );
+    assert.deepEqual(
+      world.http.map(({ url }) => url),
+      [
+        "/v2/families/family-a/snapshot",
+        "/v2/families/family-a/record-operations",
+        "/v2/families/family-a/snapshot",
+        "/v2/families/family-a/record-operations",
+        "/v2/families/family-a/snapshot",
+        "/v2/families/family-a/record-operations",
+        "/v2/families/family-a/snapshot",
+        "/v2/families/family-a/snapshot",
+        "/v2/families/family-a/record-operations",
+        "/v2/families/family-a/snapshot",
+      ],
+      "a fourth newly queued write remains durable and starts a separately authorized round",
+    );
+    assert.deepEqual(
+      world.recordsSent.map(({ operation }) => operation.recordId),
+      [1, 2, 3, 4].map((n) => `bounded-drain-${n}`),
+    );
+    assert.equal(
+      new Set(world.recordsSent.map(({ operation }) => operation.operationId))
+        .size,
+      4,
+    );
+    assert.ok(world.recordsSent.every(({ durablySaved }) => durablySaved));
+    assert.equal(world.read().records.length, 0);
+    assert.equal(c.result().error, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a failed receipt reconciliation retains its accepted write and never retries it before an explicit fresh read", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  const receiptRead = deferred();
+  let reads = 0;
+  world.beforeSleepFeedSnapshot = async () => {
+    if (++reads === 2) {
+      await receiptRead.promise;
+      throw new Error("network_unavailable");
+    }
+  };
+  try {
+    await c
+      .result()
+      .saveRecord(
+        "entry",
+        refreshEntry("accepted-before-read-failure", "feed"),
+      );
+    await until(() => reads === 2, "accepted write awaits its snapshot");
+    const original = structuredClone(world.recordsSent[0].operation);
+    receiptRead.resolve();
+    await until(() => !c.result().syncing, "post-read failure is reported");
+    assert.equal(world.recordsSent.length, 1);
+    assert.deepEqual(world.recordsSent[0].operation, original);
+    assert.equal(world.read().records[0].status, "accepted");
+    assert.equal(c.result().error, "network_unavailable");
+    for (let i = 0; i < 5; i++) await tick();
+    assert.equal(reads, 2, "a failed post-read cannot start a retry loop");
+    world.beforeSleepFeedSnapshot = async () => {};
+    await c.result().refreshSleepFeed();
+    assert.equal(
+      world.recordsSent.length,
+      1,
+      "an accepted write is not resent",
+    );
+    assert.equal(world.read().records.length, 0);
+    assert.equal(c.result().error, null);
+  } finally {
+    receiptRead.resolve();
+    c.unmount();
+  }
+});
+
+for (const nextKind of ["record", "legacy feed"])
+  for (const status of [401, 403])
+    test(`a token ${status} during the first record POST prevents the next durable ${nextKind} from being sent`, async () => {
+      const world = makeWorld({
+        userId: recognizedUserId,
+        queued: nextKind === "legacy feed",
+      });
+      world.tokenSession = {
+        status: "token_valid",
+        userId: recognizedUserId,
+        accountAccess: "pending",
+        familyAccess: "pending",
+      };
+      const c = world.mount();
+      const firstReceipt = deferred();
+      try {
+        await until(
+          () => c.result().user?.id === recognizedUserId && !c.result().syncing,
+          "offline recognized-family cache is restored",
+        );
+        await c
+          .result()
+          .saveRecord("entry", refreshEntry("denied-drain-first", "feed"));
+        await until(
+          () => !c.result().syncing,
+          "first offline intent is durable",
+        );
+        if (nextKind === "record") {
+          await c
+            .result()
+            .saveRecord("entry", refreshEntry("denied-drain-second", "sleep"));
+          await until(
+            () => !c.result().syncing,
+            "second offline intent is durable",
+          );
+        }
+        const original = world
+          .read()
+          .records.map(({ operation }) => structuredClone(operation));
+        const legacy = structuredClone(world.read().queue);
+        world.beforeRecord = () => firstReceipt.promise;
+        world.offline = false;
+        const refresh = c.result().refresh();
+        await until(
+          () => world.recordsSent.length === 1,
+          "first POST is pending",
+        );
+        world.tokenSessionError = {
+          status,
+          code: status === 401 ? "sign_in_required" : "forbidden",
+        };
+        world.changeAppState("background");
+        world.changeAppState("active");
+        await until(
+          () => c.result().error === world.tokenSessionError.code,
+          "new token denial before the first receipt is returned",
+        );
+        firstReceipt.resolve();
+        await refresh;
+        await until(() => !c.result().syncing, "denied write drain stops");
+        assert.deepEqual(
+          world.recordsSent.map(({ operation }) => operation),
+          [original[0]],
+          "no record POST may start after the newer token denial",
+        );
+        assert.equal(world.recordsSent[0].durablySaved, true);
+        assert.equal(
+          world.feedsSent.length,
+          0,
+          "no legacy POST may start after token denial",
+        );
+        assert.equal(
+          world.server.entries.some(
+            ({ entry }) => entry.id === "denied-drain-second",
+          ),
+          false,
+        );
+        if (status === 401) {
+          assert.deepEqual(
+            world.read().records.map(({ operation }) => operation),
+            original,
+            "authentication expiry preserves both immutable intents for recovery",
+          );
+          if (nextKind === "record")
+            assert.equal(world.read().records[1].status, "pending");
+          assert.deepEqual(world.read().queue, legacy);
+        } else {
+          assert.equal(world.read().snapshot, null);
+          assert.equal(world.cacheGuard.reauthRequired, true);
+        }
+        assert.equal(c.result().ready, false);
+        assert.equal(c.result().sharedState, null);
+        assert.equal(c.result().error, world.tokenSessionError.code);
+      } finally {
+        firstReceipt.resolve();
+        c.unmount();
+      }
+    });
+
+for (const status of [401, 403])
+  test(`a token ${status} while a full response waits for the discard barrier prevents persisted freshness and body import`, async () => {
+    const world = makeWorld({ offline: false, userId: recognizedUserId });
+    world.now = Date.now();
+    world.tokenSession = {
+      status: "token_valid",
+      userId: recognizedUserId,
+      accountAccess: "pending",
+      familyAccess: "pending",
+    };
+    world.server.entries = [refreshSharedEntry(liveFeed)];
+    const c = world.mount();
+    const readGate = deferred();
+    const discardCommit = deferred();
+    let discardBlocked = false;
+    let originSaved = false;
+    try {
+      await until(
+        () => c.result().user?.id === recognizedUserId && !c.result().syncing,
+        "recognized family with a published feed is ready",
+      );
+      const verifiedAt = world.read().watchVerifiedAt;
+      const firstTransaction = world.transactions.length;
+      world.now += 60_000;
+      world.server.profile.name = "Late denied profile must not persist";
+      world.server.revision = "2";
+      world.beforeSnapshot = () => readGate.promise;
+      world.beforeCacheOriginSave = async () => {
+        originSaved = true;
+      };
+      world.beforeCommit = async (transaction) => {
+        if (
+          !discardBlocked &&
+          transaction.writes.some(([, payload]) =>
+            JSON.parse(payload).records?.some(
+              ({ operation }) =>
+                operation.recordId === liveFeed.id &&
+                operation.kind === "delete",
+            ),
+          )
+        ) {
+          discardBlocked = true;
+          await discardCommit.promise;
+        }
+      };
+      const refresh = c.result().refresh();
+      await until(
+        () => world.http.at(-1)?.url.endsWith("/snapshot"),
+        "full response is pending",
+      );
+      const discard = c.result().discardFeed(liveFeed.id, "1", liveFeed);
+      await until(() => discardBlocked, "durable discard commit is held");
+      readGate.resolve();
+      await until(
+        () => originSaved,
+        "full response reaches its persist barrier",
+      );
+      await tick();
+      world.tokenSessionError = {
+        status,
+        code: status === 401 ? "sign_in_required" : "forbidden",
+      };
+      world.changeAppState("background");
+      world.changeAppState("active");
+      await until(
+        () => c.result().error === world.tokenSessionError.code,
+        "new token denial wins while the snapshot waits for disk",
+      );
+      discardCommit.resolve();
+      await Promise.all([refresh, discard]);
+      await until(() => !c.result().syncing, "denied snapshot finishes");
+      const attemptedStates = world.transactions
+        .slice(firstTransaction)
+        .flatMap(({ writes }) =>
+          writes.map(([, payload]) => JSON.parse(payload)),
+        );
+      assert.equal(
+        attemptedStates.some(
+          ({ watchVerifiedAt }) =>
+            watchVerifiedAt === new Date(world.now).toISOString(),
+        ),
+        false,
+        "a full response denied during the persistence barrier must never renew disk Watch authority",
+      );
+      assert.equal(
+        attemptedStates.some(
+          ({ snapshot }) =>
+            snapshot?.profile.name === "Late denied profile must not persist",
+        ),
+        false,
+      );
+      if (status === 401)
+        assert.equal(world.read().watchVerifiedAt, verifiedAt);
+      else assert.equal(world.read().snapshot, null);
+      assert.equal(world.recordsSent.length, 0);
+      assert.equal(c.result().ready, false);
+      assert.equal(c.result().sharedState, null);
+      assert.equal(c.result().error, world.tokenSessionError.code);
+    } finally {
+      readGate.resolve();
+      discardCommit.resolve();
+      c.unmount();
+    }
+  });
 
 for (const failDiscard of [false, true]) {
   test(`logout cancels a stalled API snapshot${failDiscard ? " and a failed local discard permits later refresh" : " without waiting for timeout"}`, async () => {
@@ -1780,7 +5562,7 @@ test("quiet resume retries its first new connectivity failure without an old in-
   const states = [];
   let attempts = 0;
   world.onStateChange = (value) => states.push(value);
-  world.beforeIdentify = async () => {
+  world.beforeSnapshot = async () => {
     if (++attempts === 1) throw new Error("network_unavailable");
     await fresh.promise;
   };
@@ -3245,10 +7027,13 @@ test("timer starts are durably projected before their authoritative preflight fi
     const gate = deferred();
     try {
       world.http.length = 0;
-      world.beforeSnapshot = () => gate.promise;
+      world.beforeSleepFeedSnapshot = () => gate.promise;
       await c.result().saveRecord("entry", entry);
       await until(
-        () => world.http.some((request) => request.url.endsWith("/snapshot")),
+        () =>
+          world.http.some((request) =>
+            request.url.endsWith("/sleep-feed-snapshot"),
+          ),
         `${entry.type} timer preflight`,
       );
       const projected = c
@@ -3311,11 +7096,14 @@ test("an unrelated remote feed remains independent while a sleep stop projects a
     });
     world.server.revision = "2";
     world.http.length = 0;
-    world.beforeSnapshot = () => gate.promise;
+    world.beforeSleepFeedSnapshot = () => gate.promise;
 
     await c.result().finishSleep(liveSleep.id, stoppedAt);
     await until(
-      () => world.http.some((request) => request.url.endsWith("/snapshot")),
+      () =>
+        world.http.some((request) =>
+          request.url.endsWith("/sleep-feed-snapshot"),
+        ),
       "sleep-stop preflight",
     );
     assert.equal(
@@ -3382,7 +7170,7 @@ test("timer preflight distinguishes an offline snapshot from a changed sharing c
 
     world.snapshotOffline = false;
     let replaceGrant = true;
-    world.beforeIdentify = async () => {
+    world.beforeSnapshot = async () => {
       if (!replaceGrant) return;
       replaceGrant = false;
       const family = {
@@ -3492,7 +7280,7 @@ test("live sleep controls project start and quick discard without waiting for th
     c.unmount();
   }
 });
-test("offline completed sleep survives restart and sends original create then versioned finish", async () => {
+test("offline completed sleep survives restart and drains original create then versioned finish without another refresh", async () => {
   const world = makeWorld();
   const first = await boot(world);
   await first.result().saveRecord("entry", liveSleep);
@@ -3505,22 +7293,28 @@ test("offline completed sleep survives restart and sends original create then ve
   );
   first.unmount();
   world.offline = false;
+  world.http.length = 0;
   const next = world.mount();
   try {
     await until(
-      () => world.recordsSent.length === 1 && !next.result().syncing,
-      "restarted original sleep create",
+      () => world.recordsSent.length === 2 && !next.result().syncing,
+      "restarted original sleep create and durable finish",
     );
     assert.equal(
       next.result().sharedState.entries[0].end,
       "2026-09-01T01:01:00.000Z",
     );
-    await next.result().refresh();
     assert.deepEqual(world.recordsSent[0].operation, original);
     assert.equal(world.recordsSent[1].operation.operationId, followUpId);
     assert.equal(world.recordsSent[1].operation.baseVersion, "1");
     assert.equal(world.server.entries[0].entry.end, "2026-09-01T01:01:00.000Z");
     assert.equal(world.read().records.length, 0);
+    assert.equal(world.http.filter(({ url }) => url === "/v1/me").length, 1);
+    assert.equal(
+      world.http.filter(({ url }) => url.endsWith("/snapshot")).length,
+      3,
+      "one initial authority read and one receipt read for each immutable operation",
+    );
   } finally {
     next.unmount();
   }
@@ -3863,6 +7657,7 @@ test("notification refresh distinguishes a readable offline cache from newly ver
   const world = makeWorld({ offline: false });
   const controller = await boot(world);
   try {
+    world.http.length = 0;
     world.offline = true;
     assert.equal(await controller.result().refreshForNotification(), false);
     assert.ok(
@@ -3871,8 +7666,15 @@ test("notification refresh distinguishes a readable offline cache from newly ver
     );
     world.offline = false;
     assert.equal(await controller.result().refreshForNotification(), true);
+    assert.equal(world.http.filter(({ url }) => url === "/v1/me").length, 0);
     world.identity.families = [];
     assert.equal(await controller.result().refreshForNotification(), false);
+    assert.deepEqual(
+      world.http
+        .filter(({ url }) => url === "/v1/me")
+        .map(({ reason }) => reason),
+      ["recovery"],
+    );
   } finally {
     controller.unmount();
   }
@@ -3994,6 +7796,87 @@ test("family extras save through the durable versioned outbox and survive refres
   assert.deepEqual(world.recordsSent[0].operation.extraRecord, record);
   assert.equal(c.result().sharedExtras[0].record.kind, "play-selection");
   c.unmount();
+});
+
+test("collaborator hook persists an offline cross-author update and syncs the last save before allowing deletion", async () => {
+  const world = makeWorld({ offline: false });
+  world.data.state.snapshot.family.role = "caregiver";
+  world.data.state.snapshot.members[0].role = "caregiver";
+  world.identity.families[0].role = "caregiver";
+  world.data.state.snapshot.collaborativeEditingEnabled = true;
+  const entry = {
+    id: "shared-diaper",
+    type: "diaper",
+    start: new Date().toISOString(),
+    diaperKind: "wet",
+    note: "Owner's record",
+  };
+  world.data.state.snapshot.entries = [
+    { entry, version: "1", recordedBy: "other", lastEditedBy: "other" },
+  ];
+  world.server = structuredClone(world.data.state.snapshot);
+  const c = await boot(world);
+  try {
+    assert.equal(c.result().canEditRecord("entry", entry.id), true);
+    assert.equal(c.result().canDeleteRecord("entry", entry.id), true);
+    assert.equal(c.result().canEditRecord("extra", "avatar"), false);
+    world.offline = true;
+    await c
+      .result()
+      .saveRecord("entry", { ...entry, note: "My offline save" }, "1");
+    await until(() => !c.result().syncing, "offline save completes locally");
+    const operation = structuredClone(world.read().records[0].operation);
+    assert.equal(operation.editPolicy, "last-server-save-wins-v1");
+    assert.equal(
+      c.result().canDeleteRecord("entry", entry.id),
+      false,
+      "do not delete an unresolved pending save",
+    );
+    world.server.entries[0].version = "2";
+    world.server.entries[0].entry.note = "Other newer save";
+    world.server.revision = "2";
+    world.offline = false;
+    await c.result().refresh();
+    await until(
+      () => world.read().records.length === 0 && !c.result().syncing,
+      "collaborative outbox acknowledged",
+    );
+    assert.deepEqual(world.recordsSent[0].operation, operation);
+    assert.equal(world.recordsSent[0].durablySaved, true);
+    assert.equal(world.server.entries[0].entry.note, "My offline save");
+    assert.equal(world.server.entries[0].recordedBy, "other");
+    assert.equal(world.server.entries[0].lastEditedBy, "user-a");
+    assert.equal(c.result().canDeleteRecord("entry", entry.id), true);
+    world.offline = true;
+    await c
+      .result()
+      .deleteRecord("entry", entry.id, world.server.entries[0].version);
+    await until(
+      () => !c.result().syncing,
+      "offline deletion is durably pending",
+    );
+    const deletion = structuredClone(world.read().records[0].operation);
+    world.server.entries[0].entry.note =
+      "Changed after the deletion was queued";
+    world.server.entries[0].version = "4";
+    world.server.revision = "4";
+    world.offline = false;
+    await c.result().refresh();
+    await until(
+      () => world.read().records.length === 0 && !c.result().syncing,
+      "collaborator deletion acknowledged",
+    );
+    assert.equal(world.server.entries.length, 0);
+    assert.deepEqual(world.recordsSent[1].operation, deletion);
+    assert.equal(world.recordsSent[1].durablySaved, true);
+    assert.equal(world.recordsSent[1].operation.kind, "delete");
+    assert.equal(
+      world.recordsSent[1].operation.editPolicy,
+      "first-delete-wins-v1",
+    );
+  } finally {
+    c.unmount();
+  }
 });
 test("extra read failure before dispatch releases creation intent without clearing personal history", async () => {
   const world = ownerWorld();
@@ -4189,9 +8072,17 @@ test("activation stays frozen across restart when local cleanup fails and retrie
   assert.equal(c.result().sharedState, null);
   c.unmount();
   world.beforePersonalClear = async () => {};
+  const beforeRestart = world.http.length;
   const next = world.mount();
   await until(() => world.read().transition === null, "cleanup resumed");
   assert.equal(world.http.filter((q) => q.url === "/v2/families").length, 1);
+  assert.deepEqual(
+    world.http
+      .slice(beforeRestart)
+      .filter(({ url }) => url === "/v1/me")
+      .map(({ reason }) => reason),
+    ["lifecycle"],
+  );
   assert.equal(world.personalClears, 1);
   next.unmount();
 });
@@ -4608,6 +8499,475 @@ function joinWorld() {
   return world;
 }
 
+function siblingProfile(id, name, { archived = false, amount = 60 } = {}) {
+  return {
+    id,
+    archived,
+    state: {
+      schemaVersion: 1,
+      profile: { name, birthDate: "2026-01-02", sex: "female" },
+      entries: [
+        {
+          id: `${name}-feed`,
+          type: "feed",
+          feedKind: "formula",
+          start: "2026-09-02T01:00:00.000Z",
+          amount,
+          note: `${name} history`,
+        },
+      ],
+    },
+    extras: [{ id: "avatar", kind: "avatar", dataUrl: null }],
+  };
+}
+function siblingSeed(sibling) {
+  return {
+    schemaVersion: 1,
+    source: structuredClone(sibling.state),
+    inviteeEmails: [],
+    extrasSchemaVersion: 1,
+    extraRecords: structuredClone(sibling.extras),
+    counts: {
+      feed: sibling.state.entries.length,
+      diaper: 0,
+      sleep: 0,
+      growth: 0,
+      milestone: 0,
+      care: 0,
+      total: sibling.state.entries.length,
+    },
+  };
+}
+function familySeed(world) {
+  return {
+    first: ownerSeed(world),
+    others: world.personalSiblings.map((sibling) => ({
+      localChildId: sibling.id,
+      archived: sibling.archived === true,
+      seed: siblingSeed(sibling),
+    })),
+  };
+}
+function multiChildOwnerWorld() {
+  const world = ownerWorld();
+  world.personalSiblings = [
+    siblingProfile("b1000000-0000-4000-8000-000000000001", "Second"),
+    siblingProfile("b1000000-0000-4000-8000-000000000002", "Hidden", {
+      archived: true,
+      amount: 45,
+    }),
+  ];
+  return world;
+}
+
+test("a device with several child profiles creates one family from all of them, keeping a hidden child hidden", async () => {
+  const world = multiChildOwnerWorld();
+  const c = await boot(world);
+  try {
+    await c.result().createFamilyWithChildren(familySeed(world));
+    assert.equal(world.read().transition, null);
+    assert.deepEqual(
+      world.http
+        .map(({ url }) => url)
+        .filter(
+          (url) => url.includes("capabilities") || url.endsWith("/families"),
+        ),
+      ["/v2/capabilities", "/v3/capabilities", "/v3/families"],
+    );
+    const sent = world.http.find(({ url }) => url === "/v3/families").operation;
+    assert.deepEqual(Object.keys(sent).sort(), [
+      "additionalSeeds",
+      "consentRevision",
+      "declinePendingInvitations",
+      "operationId",
+      "primarySeed",
+    ]);
+    assert.equal(sent.consentRevision, "family-sharing-multi-child-v1");
+    assert.equal(sent.declinePendingInvitations, true);
+    assert.equal(sent.primarySeed.source.entries[0].amount, 81.125);
+    assert.deepEqual(
+      [...sent.primarySeed.inviteeEmails],
+      ["family@example.test"],
+    );
+    assert.deepEqual(
+      sent.additionalSeeds.map(({ localChildId, archived, seed }) => [
+        localChildId,
+        archived,
+        seed.source.profile.name,
+        seed.source.entries[0].amount,
+        seed.inviteeEmails.length,
+      ]),
+      [
+        ["b1000000-0000-4000-8000-000000000001", false, "Second", 60, 0],
+        ["b1000000-0000-4000-8000-000000000002", true, "Hidden", 45, 0],
+      ],
+    );
+    // Every profile was uploaded, so every profile may be cleared locally.
+    assert.equal(world.personalClears, 1);
+    assert.deepEqual(world.personalClearModes, [true]);
+    assert.equal(c.result().sharedState.entries[0].amount, 81.125);
+    assert.equal(
+      world.http.some(({ url }) => url === "/v2/families"),
+      false,
+    );
+  } finally {
+    c.unmount();
+  }
+});
+
+test("several children are never uploaded to a service that cannot take them, and nothing local is cleared", async () => {
+  for (const [capabilities, code] of [
+    // The currently deployed service: children exist but not this route.
+    [
+      { multiChildSchemaVersion: 1, canAddChild: true, maxChildren: 5 },
+      /multi_child_family_unsupported/,
+    ],
+    [
+      {
+        multiChildSchemaVersion: 1,
+        canAddChild: false,
+        maxChildren: 5,
+        canImportChildren: false,
+      },
+      /multi_child_family_unsupported/,
+    ],
+    [
+      {
+        multiChildSchemaVersion: 1,
+        canAddChild: true,
+        maxChildren: 2,
+        canImportChildren: true,
+      },
+      /child_limit/,
+    ],
+  ]) {
+    const world = multiChildOwnerWorld();
+    world.childCapabilities = capabilities;
+    const c = await boot(world);
+    try {
+      await assert.rejects(
+        c.result().createFamilyWithChildren(familySeed(world)),
+        code,
+      );
+      assert.equal(
+        world.http.some(({ url }) => url === "/v3/families"),
+        false,
+      );
+      assert.equal(world.read().transition, null);
+      assert.equal(world.personalClears, 0);
+    } finally {
+      c.unmount();
+    }
+  }
+});
+
+test("any change to any child between review and upload stops the request before it is sent", async () => {
+  for (const change of [
+    (world) => {
+      world.personalSiblings[0].state.entries[0].amount = 61;
+    },
+    (world) => {
+      world.personalSiblings[1].archived = false;
+    },
+    (world) => {
+      world.personalSiblings.push(
+        siblingProfile("b1000000-0000-4000-8000-000000000003", "Third"),
+      );
+    },
+    (world) => {
+      world.personalSiblings.pop();
+    },
+    (world) => {
+      world.personalSiblings[0].extras = [
+        {
+          id: "avatar",
+          kind: "avatar",
+          dataUrl: "data:image/jpeg;base64,/9j/AA==",
+        },
+      ];
+    },
+    (world) => {
+      world.personalSource.entries[0].amount = 82;
+    },
+  ]) {
+    const world = multiChildOwnerWorld();
+    const c = await boot(world);
+    try {
+      const reviewed = familySeed(world);
+      change(world);
+      await assert.rejects(
+        c.result().createFamilyWithChildren(reviewed),
+        /owner_source_changed/,
+      );
+      assert.equal(
+        world.http.some(({ url }) => url === "/v3/families"),
+        false,
+      );
+      assert.equal(world.read().transition, null);
+      assert.equal(world.personalClears, 0);
+    } finally {
+      c.unmount();
+    }
+  }
+});
+
+test("a lost multi-child creation response resumes the same operation, and a receipt that omits or alters a child is refused", async () => {
+  const world = multiChildOwnerWorld();
+  const c = await boot(world);
+  world.beforeMutation = async () => {
+    throw new Error("network_unavailable");
+  };
+  await assert.rejects(
+    c.result().createFamilyWithChildren(familySeed(world)),
+    /network_unavailable/,
+  );
+  const saved = world.read().transition;
+  assert.equal(saved.path, "/v3/families");
+  assert.equal(saved.phase, "pending");
+  assert.equal(world.personalClears, 0);
+  c.unmount();
+  world.beforeMutation = async () => {};
+  const reopened = world.mount();
+  await until(
+    () => world.read().transition === null && !reopened.result().syncing,
+    "multi-child activation replay",
+  );
+  const sent = world.http.filter(({ url }) => url === "/v3/families");
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].operation.operationId, saved.operationId);
+  // Byte-identical: the service matches the retry to its stored receipt.
+  assert.equal(
+    JSON.stringify(sent[1].operation),
+    JSON.stringify(sent[0].operation),
+  );
+  assert.equal(world.personalClears, 1);
+  reopened.unmount();
+
+  for (const tamper of [
+    (receipt) => {
+      receipt.additionalChildren.pop();
+      return receipt;
+    },
+    (receipt) => {
+      receipt.additionalChildren[0].seedDigest = "0".repeat(64);
+      return receipt;
+    },
+    (receipt) => {
+      receipt.additionalChildren[1].childId =
+        receipt.additionalChildren[0].childId;
+      return receipt;
+    },
+    (receipt) => {
+      receipt.additionalChildren[0].childId = receipt.primary.familyId;
+      return receipt;
+    },
+    (receipt) => {
+      receipt.primary.seedDigest = "0".repeat(64);
+      return receipt;
+    },
+  ]) {
+    const next = multiChildOwnerWorld();
+    next.tamperMutationResponse = tamper;
+    const controller = await boot(next);
+    try {
+      await assert.rejects(
+        controller.result().createFamilyWithChildren(familySeed(next)),
+        /invalid_response/,
+      );
+      assert.equal(next.personalClears, 0);
+      assert.equal(controller.result().sharedState, null);
+    } finally {
+      controller.unmount();
+    }
+  }
+});
+
+test("when the original profile was removed, the one remaining child creates a single-child family", async () => {
+  const world = ownerWorld();
+  world.personalOriginalRemoved = true;
+  world.personalSiblings = [
+    siblingProfile("b1000000-0000-4000-8000-000000000001", "Only"),
+  ];
+  const only = world.personalSiblings[0];
+  const c = await boot(world);
+  try {
+    await c.result().createFamilyFromSeed({
+      ...siblingSeed(only),
+      inviteeEmails: ["family@example.test"],
+    });
+    const sent = world.http.find(({ url }) => url === "/v2/families").operation;
+    assert.equal(sent.seed.source.profile.name, "Only");
+    assert.equal(
+      world.http.some(({ url }) => url === "/v3/families"),
+      false,
+    );
+    assert.equal(world.personalClears, 1);
+    assert.deepEqual(world.personalClearModes, [true]);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("children uploaded when the family was created are shared, a hidden one stays hidden, and the admin can permanently remove them", async () => {
+  const world = multiChildOwnerWorld();
+  const primary = "a1000000-0000-4000-8000-000000000001";
+  const epoch = "a2000000-0000-4000-8000-000000000001";
+  const replaceId = (value) =>
+    JSON.parse(JSON.stringify(value).replaceAll("family-a", primary));
+  world.identity = replaceId(world.identity);
+  world.cachedIdentity = replaceId(world.cachedIdentity);
+  world.server = replaceId(world.server);
+  world.server.childDirectorySchemaVersion = 1;
+  const grant = {
+    schemaVersion: 1,
+    familyId: primary,
+    userId: "user-a",
+    membershipId: "grant-a",
+    historyId: "history-a",
+    role: "owner",
+  };
+  const removed = [];
+  const deletions = {};
+  const siblings = () =>
+    world.importedChildren
+      .filter(({ childId }) => !removed.includes(childId))
+      .map(({ childId, archived, seed }) => ({
+        id: childId,
+        epoch,
+        isPrimary: false,
+        profile: structuredClone(seed.source.profile),
+        profileVersion: "1",
+        revision: "1",
+        archivedAt: archived ? "2026-11-26T00:00:00.000Z" : null,
+      }));
+  const origin = `/v3/families/${primary}/children`;
+  // The service's view of the family that the upload created.
+  world.childRequest = async (url, envelope) => {
+    if (url === origin)
+      return {
+        ...grant,
+        canAddChild: true,
+        canArchivePrimary: true,
+        canDeleteChild: true,
+        deletedChildIds: [...removed],
+        maxChildren: 5,
+        children: [
+          {
+            id: primary,
+            epoch: primary,
+            isPrimary: true,
+            profile: structuredClone(world.server.profile),
+            profileVersion: "1",
+            revision: "1",
+            archivedAt: null,
+          },
+          ...siblings(),
+        ],
+      };
+    const [id, route] = url.slice(origin.length + 1).split("/");
+    if (route === "delete" && deletions[envelope.operationId])
+      return structuredClone(deletions[envelope.operationId]);
+    const target = siblings().find((child) => child.id === id);
+    assert.ok(target, `unknown child ${id}`);
+    const imported = world.importedChildren.find(
+      ({ childId }) => childId === id,
+    );
+    if (route === "snapshot")
+      return {
+        ...grant,
+        child: target,
+        entries: imported.seed.source.entries.map((entry) =>
+          refreshSharedEntry(structuredClone(entry)),
+        ),
+        careRecords: [],
+        extraRecords: [],
+      };
+    if (route === "avatar")
+      return { ...grant, childId: id, childEpoch: epoch, avatar: null };
+    assert.equal(route, "delete");
+    assert.equal(envelope.childEpoch, target.epoch);
+    assert.equal(envelope.baseVersion, target.profileVersion);
+    removed.push(id);
+    deletions[envelope.operationId] = {
+      childId: id,
+      deletedAt: new Date().toISOString(),
+    };
+    return structuredClone(deletions[envelope.operationId]);
+  };
+  const c = await boot(world);
+  try {
+    await c.result().createFamilyWithChildren(familySeed(world));
+    await until(
+      () => c.result().childDirectory?.children.length === 3,
+      "the uploaded children in the family directory",
+    );
+    const [second, hidden] = world.importedChildren.map(
+      ({ childId }) => childId,
+    );
+    const listed = c.result().childDirectory.children;
+    assert.deepEqual(
+      listed.map(({ profile, archivedAt }) => [profile.name, !!archivedAt]),
+      [
+        [world.personalSource.profile.name, false],
+        ["Second", false],
+        ["Hidden", true],
+      ],
+    );
+    assert.equal(c.result().childDirectory.canDeleteChild, true);
+    await c.result().selectFamilyChild(second);
+    assert.equal(c.result().sharedState.profile.name, "Second");
+    assert.equal(c.result().sharedState.entries[0].amount, 60);
+
+    // The admin removes the hidden upload without showing it again.
+    await c.result().deleteFamilyChild(hidden);
+    assert.deepEqual(
+      c.result().childDirectory.children.map(({ id }) => id),
+      [primary, second],
+    );
+    // And an uploaded child that is in use.
+    await c.result().deleteFamilyChild(second);
+    assert.deepEqual(
+      c.result().childDirectory.children.map(({ id }) => id),
+      [primary],
+    );
+    assert.deepEqual(
+      [...c.result().childDirectory.deletedChildIds].sort(),
+      [hidden, second].sort(),
+    );
+    assert.equal(c.result().activeChild?.id, primary);
+    assert.deepEqual(Object.keys(world.read().childWorkspace.views), []);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a personal roster with additional children blocks legacy activation before dispatch or cleanup", async () => {
+  const world = joinWorld();
+  const controller = await boot(world);
+  world.additionalPersonalChildren = true;
+  try {
+    await assert.rejects(
+      controller.result().acceptInvitation("invite-b"),
+      /multi_child_family_unsupported/,
+    );
+    await assert.rejects(
+      controller.result().createFamilyFromSeed(ownerSeed(world)),
+      /multi_child_family_unsupported/,
+    );
+    assert.equal(world.personalClears, 0);
+    assert.equal(world.read().transition, null);
+    assert.equal(
+      world.http.some(
+        ({ url }) =>
+          url === "/v1/invitations/invite-b/accept" || url === "/v2/families",
+      ),
+      false,
+    );
+  } finally {
+    controller.unmount();
+  }
+});
+
 test("lost join response durably retries the same consent and required schema after restart", async () => {
   const world = joinWorld();
   const controller = await boot(world);
@@ -4633,7 +8993,16 @@ test("lost join response durably retries the same consent and required schema af
     await assert.rejects(reopened.result().signOut(), /transition_pending/);
     world.beforeMutation = async () => {};
     world.offline = false;
+    const beforeReplay = world.http.length;
     await reopened.result().refresh();
+    assert.deepEqual(
+      world.http
+        .slice(beforeReplay)
+        .filter(({ url }) => url === "/v1/me" || url.endsWith("/accept"))
+        .map(({ url, reason }) => reason ?? url),
+      ["lifecycle", "/v1/invitations/invite-b/accept", "lifecycle"],
+      "a newly replayed mutation needs its own post-command account check",
+    );
     const calls = world.http.filter((r) => r.url.endsWith("/accept"));
     assert.equal(calls.length, 2);
     for (const call of calls)
@@ -5409,7 +9778,7 @@ test("pending feed can finish with actual amount while its start API response is
     c.unmount();
   }
 });
-test("durable offline feed finish survives restart with original create and stable selected-amount update", async () => {
+test("durable offline feed finish drains after restart with original create and stable selected-amount update", async () => {
   const world = makeWorld();
   const first = await boot(world);
   await first.result().saveRecord("entry", liveFeed);
@@ -5426,18 +9795,23 @@ test("durable offline feed finish survives restart with original create and stab
   const finishId = world.read().records[0].feedFollowUp.operationId;
   first.unmount();
   world.offline = false;
+  world.http.length = 0;
   const next = world.mount();
   try {
     await until(
-      () => world.recordsSent.length >= 1 && !next.result().syncing,
-      "restored feed start",
+      () => world.recordsSent.length === 2 && !next.result().syncing,
+      "restored feed start and durable finish",
     );
     assert.equal(next.result().sharedState.entries[0].amount, 123.5);
-    await next.result().refresh();
     assert.deepEqual(world.recordsSent[0].operation, original);
     assert.equal(world.recordsSent[1].operation.operationId, finishId);
     assert.equal(world.recordsSent[1].operation.entry.amount, 123.5);
     assert.equal(world.read().records.length, 0);
+    assert.equal(world.http.filter(({ url }) => url === "/v1/me").length, 1);
+    assert.equal(
+      world.http.filter(({ url }) => url.endsWith("/snapshot")).length,
+      3,
+    );
   } finally {
     next.unmount();
   }
@@ -5498,6 +9872,378 @@ test("feed confirmation disk failure keeps the running feed and does not store t
     assert.equal(c.result().sharedState.entries[0].amount, 120);
     assert.equal(world.read().records[0].feedFollowUp, undefined);
     assert.equal(world.recordsSent.length, 0);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("feed discard persists separate intent while start is in flight and deletes only after its receipt", async () => {
+  const world = makeWorld({ offline: false });
+  const receipt = deferred();
+  world.beforeRecord = async (operation) => {
+    if (operation.kind === "create") await receipt.promise;
+  };
+  const c = await boot(world);
+  try {
+    await c.result().saveRecord("entry", liveFeed);
+    await until(() => world.recordsSent.length === 1, "in-flight feed start");
+    const original = structuredClone(world.recordsSent[0].operation);
+    assert.equal(c.result().canDiscardFeed(liveFeed.id), true);
+    await c.result().discardFeed(liveFeed.id, undefined, liveFeed);
+    const discardId = world.read().records[0].discardFollowUp.operationId;
+    assert.deepEqual(world.read().records[0].operation, original);
+    assert.equal(c.result().sharedState.entries.length, 0);
+    assert.equal(c.result().notice, "saved_locally");
+    assert.equal(c.result().recordPending.length, 1);
+    assert.equal(
+      world.recordsSent.length,
+      1,
+      "no deletion before original receipt",
+    );
+    assert.equal(c.result().canDiscardFeed(liveFeed.id), false);
+    assert.equal(c.result().canControlFeed(liveFeed.id), false);
+    await assert.rejects(c.result().discardFeed(liveFeed.id), /record_pending/);
+    receipt.resolve();
+    await until(
+      () => world.recordsSent.length === 2 && !c.result().syncing,
+      "versioned feed discard",
+    );
+    assert.deepEqual(world.recordsSent[1].operation, {
+      operationId: discardId,
+      recordId: liveFeed.id,
+      collection: "entry",
+      kind: "delete",
+      baseVersion: "1",
+      membershipId: "grant-a",
+      historyId: "history-a",
+    });
+    assert.ok(world.recordsSent.every((sent) => sent.durablySaved));
+    assert.equal(world.server.entries.length, 0);
+    assert.equal(world.read().records.length, 0);
+  } finally {
+    receipt.resolve();
+    c.unmount();
+  }
+});
+
+test("feed discard offline cold restart drains exact start before its durable delete without another refresh", async () => {
+  const world = makeWorld();
+  const first = await boot(world);
+  await first.result().saveRecord("entry", liveFeed);
+  await first.result().discardFeed(liveFeed.id, undefined, liveFeed);
+  const original = structuredClone(world.read().records[0].operation);
+  const discardId = world.read().records[0].discardFollowUp.operationId;
+  first.unmount();
+  world.offline = false;
+  world.http.length = 0;
+  const next = world.mount();
+  try {
+    await until(
+      () => world.recordsSent.length === 2 && !next.result().syncing,
+      "restored discarded feed start and its durable delete",
+    );
+    assert.equal(next.result().sharedState.entries.length, 0);
+    assert.deepEqual(world.recordsSent[0].operation, original);
+    assert.equal(world.recordsSent[1].operation.operationId, discardId);
+    assert.equal(world.recordsSent[1].operation.kind, "delete");
+    assert.equal(world.recordsSent[1].operation.baseVersion, "1");
+    assert.ok(world.recordsSent.every((sent) => sent.durablySaved));
+    assert.equal(world.read().records.length, 0);
+    assert.equal(world.server.entries.length, 0);
+    assert.equal(world.http.filter(({ url }) => url === "/v1/me").length, 1);
+    assert.equal(
+      world.http.filter(({ url }) => url.endsWith("/snapshot")).length,
+      3,
+    );
+  } finally {
+    next.unmount();
+  }
+});
+
+test("feed discard disk failure preserves the in-flight start and never sends deletion", async () => {
+  const world = makeWorld({ offline: false });
+  const receipt = deferred();
+  world.beforeRecord = async (operation) => {
+    if (operation.kind === "create") await receipt.promise;
+  };
+  const c = await boot(world);
+  try {
+    await c.result().saveRecord("entry", liveFeed);
+    await until(
+      () => world.recordsSent.length === 1,
+      "start before failed discard",
+    );
+    const original = structuredClone(world.read().records[0].operation);
+    world.beforeCommit = async () => {
+      throw new Error("disk_full");
+    };
+    await assert.rejects(
+      c.result().discardFeed(liveFeed.id, undefined, liveFeed),
+      /local_save_failed/,
+    );
+    assert.equal(c.result().error, "local_save_failed");
+    assert.equal(c.result().canDiscardFeed(liveFeed.id), true);
+    assert.equal(c.result().sharedState.entries[0].feedRunning, true);
+    assert.deepEqual(world.read().records[0].operation, original);
+    assert.equal(world.read().records[0].discardFollowUp, undefined);
+    world.beforeCommit = async () => {};
+    receipt.resolve();
+    await until(
+      () => !c.result().syncing,
+      "original start acknowledgement after failed discard",
+    );
+    assert.equal(world.recordsSent.length, 1);
+    assert.equal(world.server.entries[0].entry.feedRunning, true);
+    assert.equal(c.result().sharedState.entries[0].feedRunning, true);
+  } finally {
+    receipt.resolve();
+    c.unmount();
+  }
+});
+
+function watchFeedTimerCommands(controller) {
+  const start = {
+    schemaVersion: 1,
+    commandId: "7a111111-1111-4111-8111-111111111111",
+    recordId: liveFeed.id,
+    workspaceKey: controller.result().watchWorkspaceKey,
+    generation: 1,
+    createdAt: new Date().toISOString(),
+    kind: "create",
+    entry: { ...liveFeed, amount: 0, note: "" },
+  };
+  return {
+    start,
+    discard: {
+      ...start,
+      commandId: "7a222222-2222-4222-8222-222222222222",
+      kind: "discard-feed",
+      entry: undefined,
+      expectedEntry: start.entry,
+      dependsOn: start.commandId,
+    },
+  };
+}
+
+for (const watch of [false, true]) {
+  test(`${watch ? "Watch " : ""}feed discard one-shot disk failure cannot leak into an overlapping start receipt`, async () => {
+    const world = makeWorld({ offline: false });
+    if (watch) world.server.watchRecordingEnabled = true;
+    const receipt = deferred();
+    const discardCommit = deferred();
+    let discardBlocked = false;
+    world.beforeRecord = async (operation) => {
+      if (operation.kind === "create") await receipt.promise;
+    };
+    const c = await boot(world);
+    const watchCommands = watchFeedTimerCommands(c);
+    try {
+      if (watch) await c.result().applyWatchCommand(watchCommands.start);
+      else await c.result().saveRecord("entry", liveFeed);
+      await until(
+        () => world.recordsSent.length === 1,
+        "overlapping start request",
+      );
+      world.beforeCommit = async (transaction) => {
+        if (
+          !discardBlocked &&
+          transaction.writes.some(([, payload]) =>
+            JSON.parse(payload).records?.some((q) => q.discardFollowUp),
+          )
+        ) {
+          discardBlocked = true;
+          await discardCommit.promise;
+          throw new Error("one_time_disk_failure");
+        }
+      };
+      const rejectedDiscard = assert.rejects(
+        watch
+          ? c.result().applyWatchCommand(watchCommands.discard)
+          : c.result().discardFeed(liveFeed.id, undefined, liveFeed),
+        /local_save_failed/,
+      );
+      await until(() => discardBlocked, "blocked discard transaction");
+      receipt.resolve();
+      // Drain the already-released receipt while the discard transaction remains
+      // blocked. A receipt must not copy this uncommitted deletion intent.
+      await tick();
+      discardCommit.resolve();
+      await rejectedDiscard;
+      await until(
+        () => !c.result().syncing,
+        "overlapping receipt reconciliation",
+      );
+      await c.result().refresh();
+      assert.equal(
+        world.recordsSent.length,
+        1,
+        "a rejected discard must never reach the service",
+      );
+      assert.equal(world.server.entries[0].entry.feedRunning, true);
+      assert.equal(c.result().sharedState.entries[0].feedRunning, true);
+      assert.equal(c.result().canDiscardFeed(liveFeed.id), true);
+      assert.equal(
+        world.read().records.length,
+        0,
+        "only the acknowledged original start is cleared",
+      );
+      if (watch) {
+        assert.equal(
+          world.read().watchLedger[watchCommands.discard.commandId],
+          undefined,
+          "Failed discard must not leave a durable successful/pending Watch receipt",
+        );
+        assert.equal(
+          world.read().watchLedger[watchCommands.start.commandId].receipt
+            .status,
+          "shared",
+        );
+        assert.equal(c.result().watchReceipts.length, 1);
+      }
+    } finally {
+      receipt.resolve();
+      discardCommit.resolve();
+      c.unmount();
+    }
+  });
+
+  test(`${watch ? "Watch " : ""}feed discard successful disk commit retains intent when the start receipt overlaps`, async () => {
+    const world = makeWorld({ offline: false });
+    if (watch) world.server.watchRecordingEnabled = true;
+    const receipt = deferred();
+    const discardCommit = deferred();
+    let discardBlocked = false;
+    world.beforeRecord = async (operation) => {
+      if (operation.kind === "create") await receipt.promise;
+    };
+    const c = await boot(world);
+    const watchCommands = watchFeedTimerCommands(c);
+    try {
+      if (watch) await c.result().applyWatchCommand(watchCommands.start);
+      else await c.result().saveRecord("entry", liveFeed);
+      await until(
+        () => world.recordsSent.length === 1,
+        "start before successful overlapping discard",
+      );
+      world.beforeCommit = async (transaction) => {
+        if (
+          !discardBlocked &&
+          transaction.writes.some(([, payload]) =>
+            JSON.parse(payload).records?.some((q) => q.discardFollowUp),
+          )
+        ) {
+          discardBlocked = true;
+          await discardCommit.promise;
+        }
+      };
+      const saving = watch
+        ? c.result().applyWatchCommand(watchCommands.discard)
+        : c.result().discardFeed(liveFeed.id, undefined, liveFeed);
+      await until(() => discardBlocked, "delayed successful discard commit");
+      receipt.resolve();
+      await tick();
+      assert.equal(
+        world.recordsSent.length,
+        1,
+        "delete waits for its intent to reach disk",
+      );
+      discardCommit.resolve();
+      await saving;
+      await until(
+        () => world.recordsSent.length === 2 && !c.result().syncing,
+        "overlapping successful discard reconciliation",
+      );
+      assert.equal(world.recordsSent[1].operation.kind, "delete");
+      assert.equal(world.recordsSent[1].operation.baseVersion, "1");
+      assert.ok(world.recordsSent.every((sent) => sent.durablySaved));
+      assert.equal(world.server.entries.length, 0);
+      assert.equal(world.read().records.length, 0);
+      assert.equal(c.result().sharedState.entries.length, 0);
+      if (watch) {
+        assert.equal(
+          world.recordsSent[1].operation.operationId,
+          watchCommands.discard.commandId,
+        );
+        assert.equal(
+          world.read().watchLedger[watchCommands.discard.commandId].receipt
+            .status,
+          "shared",
+        );
+        assert.equal(
+          world.read().watchLedger[watchCommands.start.commandId].receipt
+            .status,
+          "shared",
+        );
+        assert.equal(c.result().watchReceipts.length, 2);
+      }
+    } finally {
+      receipt.resolve();
+      discardCommit.resolve();
+      c.unmount();
+    }
+  });
+}
+
+test("feed discard controller denies cross-member deletion even when completion is allowed", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    await c.result().saveRecord("entry", liveFeed);
+    await until(
+      () => world.recordsSent.length === 1 && !c.result().syncing,
+      "published feed for authorization",
+    );
+    world.identity.families[0].role = "caregiver";
+    world.server.family.role = "caregiver";
+    world.server.members[0].role = "caregiver";
+    world.server.crossMemberTimerCompletionEnabled = true;
+    world.server.entries[0].recordedBy = "other-user";
+    world.server.entries[0].lastEditedBy = "other-user";
+    world.server.revision = "2";
+    await c.result().refresh();
+    assert.equal(c.result().canControlFeed(liveFeed.id), true);
+    assert.equal(c.result().canDiscardFeed(liveFeed.id), false);
+    await assert.rejects(
+      c.result().discardFeed(liveFeed.id, "1", liveFeed),
+      /record_forbidden/,
+    );
+    assert.equal(world.recordsSent.length, 1);
+    assert.equal(world.read().records.length, 0);
+    assert.equal(c.result().sharedState.entries[0].feedRunning, true);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("published feed discard conflict preserves the remote winner and offers no unsafe replacement", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    await c.result().saveRecord("entry", liveFeed);
+    await until(
+      () => world.recordsSent.length === 1 && !c.result().syncing,
+      "published feed before discard race",
+    );
+    world.offline = true;
+    await c.result().discardFeed(liveFeed.id, "1", liveFeed);
+    await until(() => !c.result().syncing, "offline discard pause");
+    const discard = structuredClone(world.read().records[0].operation);
+    world.server.entries[0].entry = { ...liveFeed, note: "remote winner" };
+    world.server.entries[0].lastEditedBy = "other-user";
+    world.server.entries[0].version = "2";
+    world.server.revision = "2";
+    world.offline = false;
+    await c.result().refresh();
+    assert.equal(world.recordsSent.length, 2);
+    assert.deepEqual(world.recordsSent[1].operation, discard);
+    assert.equal(discard.baseVersion, "1");
+    assert.equal(c.result().recordConflicts.length, 1);
+    assert.equal(
+      c.result().canReplaceRecordConflict(discard.operationId),
+      false,
+    );
+    assert.equal(world.server.entries[0].entry.note, "remote winner");
+    assert.equal(c.result().sharedState.entries[0].note, "remote winner");
   } finally {
     c.unmount();
   }

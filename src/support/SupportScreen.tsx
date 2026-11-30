@@ -21,7 +21,7 @@ export type SupportProductRow = Readonly<{
 }>;
 
 export type SupportErrorReason =
-  "failed" | "uncertain" | "verification" | "processing";
+  "failed" | "uncertain" | "verification" | "processing" | "price";
 
 type StatusMessageOverride = {
   messageKey?: string;
@@ -30,6 +30,7 @@ type StatusMessageOverride = {
 
 export type SupportScreenStatus =
   | { kind: "ready" | "cancelled" }
+  | { kind: "checking-price" | "price-changed" }
   | ({
       kind: "loading" | "unavailable" | "purchasing" | "pending" | "success";
     } & StatusMessageOverride)
@@ -52,6 +53,10 @@ export type SupportScreenProps = {
 
 function statusDefaultKey(status: SupportScreenStatus): string | null {
   switch (status.kind) {
+    case "checking-price":
+      return "support.status.checkingPrice";
+    case "price-changed":
+      return "support.status.priceChanged";
     case "loading":
       return "support.status.loading";
     case "unavailable":
@@ -63,13 +68,15 @@ function statusDefaultKey(status: SupportScreenStatus): string | null {
     case "success":
       return "support.status.success";
     case "error":
-      return status.reason === "uncertain"
-        ? "support.status.uncertain"
-        : status.reason === "verification"
-          ? "support.status.verification"
-          : status.reason === "processing"
-            ? "support.status.processing"
-            : "support.status.error";
+      return status.reason === "price"
+        ? "support.status.priceUnavailable"
+        : status.reason === "uncertain"
+          ? "support.status.uncertain"
+          : status.reason === "verification"
+            ? "support.status.verification"
+            : status.reason === "processing"
+              ? "support.status.processing"
+              : "support.status.error";
     case "ready":
     case "cancelled":
       return null;
@@ -99,7 +106,10 @@ function StatusNotice({
   const message = statusMessage(status, t);
   if (!message) return null;
 
-  const busy = status.kind === "loading" || status.kind === "purchasing";
+  const busy =
+    status.kind === "loading" ||
+    status.kind === "purchasing" ||
+    status.kind === "checking-price";
   const error = status.kind === "error";
   const success = status.kind === "success";
   const pending = status.kind === "pending";
@@ -340,6 +350,8 @@ function purchaseActionLabel(
   selectedProduct: SupportProductRow | undefined,
   t: SupportTranslate,
 ): string {
+  if (status.kind === "checking-price")
+    return t("support.action.checkingPrice");
   if (status.kind === "loading") return t("support.action.loading");
   if (status.kind === "unavailable") return t("support.action.unavailable");
   if (status.kind === "purchasing") return t("support.action.purchasing");
@@ -356,6 +368,7 @@ function blocksNewPurchase(status: SupportScreenStatus): boolean {
     status.kind === "loading" ||
     status.kind === "unavailable" ||
     status.kind === "purchasing" ||
+    status.kind === "checking-price" ||
     status.kind === "pending"
   )
     return true;
@@ -437,13 +450,17 @@ export default function SupportScreen({
       </View>
 
       <StatusNotice status={status} t={t} />
-      {status.kind === "unavailable" && onReloadProducts ? (
+      {(status.kind === "unavailable" ||
+        (status.kind === "error" && status.reason === "price")) &&
+      onReloadProducts ? (
         <TextAction
           label={t("support.action.reload")}
           onPress={onReloadProducts}
         />
       ) : null}
-      {(status.kind === "error" && status.reason !== "failed") ||
+      {(status.kind === "error" &&
+        status.reason !== "failed" &&
+        status.reason !== "price") ||
       (status.kind === "pending" &&
         "messageKey" in status &&
         status.messageKey === "support.status.processing") ? (
@@ -500,7 +517,7 @@ export default function SupportScreen({
       <PrimaryAction
         label={actionLabel}
         hint={purchaseDisabled ? undefined : t("support.action.purchaseHint")}
-        busy={status.kind === "purchasing"}
+        busy={status.kind === "purchasing" || status.kind === "checking-price"}
         disabled={purchaseDisabled}
         onPress={onPurchase}
       />

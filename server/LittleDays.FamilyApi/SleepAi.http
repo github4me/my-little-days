@@ -35,6 +35,29 @@ Content-Type: application/json
 
 {"schemaVersion": 1, "inputRevision": "invalid"}
 
+### Remaining-day schema 3: rolling 168-hour evidence, predictions only until local midnight.
+# Synthetic only. Existing consent v2 and explicit previousEstimate are retained.
+POST {{baseUrl}}/v2/sleep-predictions
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "schemaVersion": 3,
+  "inputRevision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "consentVersion": "sleep-ai-v2",
+  "familyId": null,
+  "membershipId": null,
+  "historyId": null,
+  "ageDays": 106,
+  "timeZone": "Australia/Melbourne",
+  "now": "2026-10-18T20:15:00+11:00",
+  "previousEstimate": null,
+  "records": [
+    {"kind": "sleep", "start": "2026-10-18T18:00:00+11:00", "end": "2026-10-18T18:35:00+11:00", "ongoing": false, "feedKind": null, "amountMl": null},
+    {"kind": "feed", "start": "2026-10-18T19:00:00+11:00", "end": null, "ongoing": false, "feedKind": "formula", "amountMl": 120}
+  ]
+}
+
 ### Whole-day schema 2: explicit new consent; first request has no prior estimate.
 # Synthetic only. Update now and record dates together in an isolated local host.
 POST {{baseUrl}}/v2/sleep-predictions

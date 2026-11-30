@@ -4,6 +4,7 @@ import {
   type PushRegistration,
   type PushScope,
 } from "./familyPushCore";
+import { FAMILY_ENTRY_PUSH_ENABLED } from "./familyPushFeature";
 let scope: PushScope | null = null;
 let registration: PushRegistration | null = null;
 let suspended = false;
@@ -17,8 +18,15 @@ export function setFamilyPushPresentation(
   suspended = nextSuspended;
 }
 export function shouldShowFamilyEntryPush(data: unknown) {
-  return !suspended && allowsFamilyEntryPush(data, scope, registration);
+  return (
+    FAMILY_ENTRY_PUSH_ENABLED &&
+    !suspended &&
+    allowsFamilyEntryPush(data, scope, registration)
+  );
 }
 export function canOpenFamilyEntryPush(data: unknown) {
-  return allowsFamilyEntryPushOpen(data, scope, registration);
+  return (
+    FAMILY_ENTRY_PUSH_ENABLED &&
+    allowsFamilyEntryPushOpen(data, scope, registration)
+  );
 }

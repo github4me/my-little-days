@@ -1,6 +1,18 @@
 import type { SupportedLocale } from "../locales";
 import { familyBackupEnglishOverride } from "./familyBackupOverrides";
+import { familyRetentionEnglishOverride } from "./familyRetentionOverrides";
+import { sharedReminderEnglishOverride } from "./sharedReminderOverrides";
 import { sleepChartEnglishOverride } from "./sleepChartOverrides";
+import { routineTimelineEnglishOverride } from "./routineTimelineOverrides";
+import { sleepGuidanceEnglishOverride } from "./sleepGuidanceOverrides";
+import { sleepPredictionEnglishOverride } from "./sleepPredictionOverrides";
+import { sleepDialEnglishOverride } from "./sleepDialOverrides";
+import { aiSleepEnglishOverride } from "./aiSleepOverrides";
+import { recordPreferencesEnglishOverride } from "./recordPreferencesOverrides";
+import { feedDiscardEnglishOverride } from "./feedDiscardOverrides";
+import { milkAmountEnglishOverride } from "./milkAmountOverrides";
+import { bottleCapacityEnglishOverride } from "./bottleCapacityOverrides";
+import { supportEnglishOverride } from "./supportOverrides";
 import { uiReviewEnglishOverride } from "./uiReviewOverrides";
 
 /**
@@ -64,6 +76,7 @@ const reviewedEnglishOverrides: Partial<
 > = {
   "zh-Hant": {
     OK: "好",
+    Date: "日期",
     "{name}'s little days": "{name}的小日子",
     "Awake · {duration}": "已清醒 · {duration}",
     "Last sleep · {duration}": "上一覺 · {duration}",
@@ -71,48 +84,56 @@ const reviewedEnglishOverrides: Partial<
   },
   fr: {
     OK: "OK",
+    Date: "Date",
     "Awake · {duration}": "Éveillé · {duration}",
     "Last sleep · {duration}": "Dernier sommeil · {duration}",
     "{duration} ago": "Il y a {duration}",
   },
   de: {
     OK: "OK",
+    Date: "Datum",
     "Awake · {duration}": "Wach · {duration}",
     "Last sleep · {duration}": "Letzter Schlaf · {duration}",
     "{duration} ago": "Vor {duration}",
   },
   hi: {
     OK: "ठीक है",
+    Date: "तारीख",
     "Awake · {duration}": "जागे हुए · {duration}",
     "Last sleep · {duration}": "पिछली नींद · {duration}",
     "{duration} ago": "{duration} पहले",
   },
   it: {
     OK: "OK",
+    Date: "Data",
     "Awake · {duration}": "Sveglio · {duration}",
     "Last sleep · {duration}": "Ultimo sonno · {duration}",
     "{duration} ago": "{duration} fa",
   },
   ja: {
     OK: "OK",
+    Date: "日付",
     "Awake · {duration}": "起きてから · {duration}",
     "Last sleep · {duration}": "前回の睡眠 · {duration}",
     "{duration} ago": "{duration}前",
   },
   ko: {
     OK: "확인",
+    Date: "날짜",
     "Awake · {duration}": "깨어 있는 시간 · {duration}",
     "Last sleep · {duration}": "마지막 수면 · {duration}",
     "{duration} ago": "{duration} 전",
   },
   es: {
     OK: "Aceptar",
+    Date: "Fecha",
     "Awake · {duration}": "Despierto · {duration}",
     "Last sleep · {duration}": "Último sueño · {duration}",
     "{duration} ago": "Hace {duration}",
   },
   th: {
     OK: "ตกลง",
+    Date: "วันที่",
     "Awake · {duration}": "ตื่นมาแล้ว · {duration}",
     "Last sleep · {duration}": "การนอนครั้งล่าสุด · {duration}",
     "{duration} ago": "{duration} ที่แล้ว",
@@ -122,6 +143,7 @@ const reviewedEnglishOverrides: Partial<
   },
   vi: {
     OK: "Đồng ý",
+    Date: "Ngày",
     "Awake · {duration}": "Đã thức · {duration}",
     "Last sleep · {duration}": "Giấc ngủ gần nhất · {duration}",
     "{duration} ago": "Cách đây {duration}",
@@ -600,9 +622,21 @@ export function manualEnglishOverride(
 ): string | undefined {
   if (locale === "en" || locale === "zh-Hans") return undefined;
   return (
+    familyRetentionEnglishOverride(locale, template) ??
     uiReviewEnglishOverride(locale, template) ??
     familyBackupEnglishOverride(locale, template) ??
+    sharedReminderEnglishOverride(locale, template) ??
     sleepChartEnglishOverride(locale, template) ??
+    routineTimelineEnglishOverride(locale, template) ??
+    sleepGuidanceEnglishOverride(locale, template) ??
+    sleepPredictionEnglishOverride(locale, template) ??
+    sleepDialEnglishOverride(locale, template) ??
+    aiSleepEnglishOverride(locale, template) ??
+    recordPreferencesEnglishOverride(locale, template) ??
+    feedDiscardEnglishOverride(locale, template) ??
+    milkAmountEnglishOverride(locale, template) ??
+    bottleCapacityEnglishOverride(locale, template) ??
+    supportEnglishOverride(locale, template) ??
     reviewedEnglishOverrides[locale]?.[template] ??
     manualEnglishOverrides[locale][template as ManualOverrideKey]
   );

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Entry } from "./domain";
-import { finishFeed, milkAmounts } from "./feedFinish";
+import { discardFeedEntry, finishFeed, milkAmounts } from "./feedFinish";
 
 const running: Entry = {
   id: "timer",
@@ -44,4 +44,46 @@ test("wheel covers allowed boundaries and retains original non-step amounts", ()
   assert.ok(options.includes(123.5));
   assert.equal(new Set(options).size, options.length);
   assert.equal(milkAmounts(120).length, 401);
+});
+
+test("discard removes only the confirmed running feed without mutating other records", () => {
+  for (const feedKind of [
+    "formula",
+    "expressed",
+    "breast-left",
+    "breast-right",
+    "breast-both",
+  ] as const) {
+    const target: Entry = { ...running, feedKind };
+    if (feedKind.startsWith("breast")) delete target.amount;
+    const other: Entry = { ...running, id: "other" };
+    const entries = Object.freeze([
+      Object.freeze(target),
+      Object.freeze(other),
+    ]);
+    const result = discardFeedEntry(entries, { ...target });
+    assert.deepEqual(result, [other]);
+    assert.equal(result[0], other);
+    assert.equal(entries.length, 2);
+    assert.equal(entries[0].feedRunning, true);
+  }
+});
+
+test("discard refuses missing, finished or concurrently changed feeds", () => {
+  const changed: Entry[] = [
+    { ...running, id: "different" },
+    { ...running, type: "sleep" },
+    { ...running, feedRunning: undefined },
+    { ...running, end: stoppedAt },
+    { ...running, amount: 150 },
+    { ...running, note: "Edited elsewhere" },
+    { ...running, feedKind: "expressed" },
+    { ...running, start: stoppedAt },
+  ];
+  assert.throws(() => discardFeedEntry([], running), /record_changed/);
+  for (const current of changed) {
+    const before = { ...current };
+    assert.throws(() => discardFeedEntry([current], running), /record_changed/);
+    assert.deepEqual(current, before);
+  }
 });

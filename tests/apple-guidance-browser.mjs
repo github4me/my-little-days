@@ -18,12 +18,13 @@ const scenarios = [
 ];
 const copy = {
   en: {
-    tabs: ["Today", "Care", "Records", "Growth", "More"],
-    titles: ["Baby's little days", "Care", "Records", "Growth", "More"],
+    tabs: ["Today", "Records", "Care", "Growth", "More"],
+    titles: ["Baby's little days", "Records", "Care", "Growth", "More"],
     add: "+ Add",
     close: "Close editor",
     amount: "Amount fed",
     notes: "Notes",
+    notesToggle: "Notes · optional",
     save: /^(Start|Save record)$/,
     local: "Saved on this device · no internet needed",
     daily: "Daily care",
@@ -38,27 +39,28 @@ const copy = {
     nailSafety:
       "An adult should use baby-suitable tools and pause if baby wriggles.",
     nails: "Nails",
-    careDate: "Care date",
-    careTime: "Care time",
-    careNotes: "Care notes",
-    careSave: "Save care record",
+    careDate: "Date",
+    careTime: "Time",
+    careNotes: "Notes",
+    careSave: "Save record",
     supplements: "Supplements",
     supplementHelp: "Supplement guidance & references",
     supplementOther: "Other",
     supplementName: "Other supplement name",
-    expandProfile: "Expand baby profile",
+    expandProfile: "Expand Manage children",
     done: "Done",
     expandTheme: "Expand Theme",
     collapseTheme: "Collapse Theme",
     selectedTheme: { light: "Light", dark: "Dark" },
   },
   zh: {
-    tabs: ["今天", "照护", "记录", "成长", "我的"],
-    titles: ["宝宝的小日子", "照护", "记录", "成长", "我的"],
+    tabs: ["今天", "记录", "照护", "成长", "我的"],
+    titles: ["宝宝的每天", "记录", "照护", "成长", "我的"],
     add: "＋记录",
     close: "关闭记录编辑",
     amount: "实际喝奶量",
     notes: "备注",
+    notesToggle: "备注 · 可选",
     save: /^(开始|保存记录)$/,
     local: "仅保存在这台设备 · 无需联网",
     daily: "日常",
@@ -71,15 +73,15 @@ const copy = {
     rawReading: "记录原始读数，不按测量部位自行加减。",
     nailSafety: "由成人使用婴儿适用工具，宝宝挣动时暂停。",
     nails: "指甲",
-    careDate: "照护日期",
-    careTime: "照护时间",
-    careNotes: "照护备注",
-    careSave: "保存照护记录",
+    careDate: "日期",
+    careTime: "时间",
+    careNotes: "备注",
+    careSave: "保存记录",
     supplements: "补充剂",
     supplementHelp: "补充剂建议、注意事项与参考",
     supplementOther: "其他",
     supplementName: "其他补充剂名称",
-    expandProfile: "展开宝宝档案",
+    expandProfile: "展开孩子管理",
     done: "完成",
     expandTheme: "展开主题",
     collapseTheme: "收起主题",
@@ -133,7 +135,7 @@ try {
         return route.abort();
       }
       try {
-        const root = path.resolve("dist-web");
+        const root = path.resolve(process.env.BROWSER_EXPORT_DIR ?? "dist-web");
         const target = path.resolve(
           root,
           `.${url.pathname === "/" ? "/index.html" : url.pathname}`,
@@ -197,6 +199,15 @@ try {
       .getByRole("heading", { name: words.titles[0], exact: true })
       .waitFor();
     assert.equal(await page.getByRole("tab").count(), 5);
+    assert.deepEqual(
+      await page
+        .getByRole("tab")
+        .evaluateAll((tabs) =>
+          tabs.map((tab) => tab.getAttribute("aria-label")),
+        ),
+      words.tabs,
+      `${name}: visual and accessibility order`,
+    );
     for (let index = 0; index < 5; index++) {
       await bounded(tab(index), `tab ${words.tabs[index]}`, 44);
       await select(index);
@@ -205,7 +216,8 @@ try {
 
     // A subtle adaptive frame separates the calendar's controls from its data.
     // The inner row measures its usable width after border/padding are removed.
-    await select(2);
+    await select(1);
+    await page.getByTestId("record-overview-toggle").click();
     await page
       .getByRole("button", {
         name: language === "en" ? "Calendar" : "日历视图",
@@ -326,6 +338,14 @@ try {
       },
       { label: words.amount, expected },
     );
+    const notesToggle = page.getByRole("button", {
+      name: words.notesToggle,
+      exact: true,
+    });
+    assert.equal(await notesToggle.getAttribute("aria-expanded"), "false");
+    await bounded(notesToggle, "feeding notes disclosure", 44);
+    await notesToggle.click();
+    assert.equal(await notesToggle.getAttribute("aria-expanded"), "true");
     const notes = page.getByLabel(words.notes, { exact: true });
     await notes.fill(
       language === "en" ? "Local preview layout check" : "本机预览布局检查",
@@ -362,7 +382,7 @@ try {
     await discarded;
     await close.waitFor({ state: "hidden" });
 
-    await select(1);
+    await select(2);
     await page.getByRole("button", { name: words.daily, exact: true }).click();
     const temperature = page.getByLabel(words.temperatureField, {
       exact: true,
@@ -379,8 +399,8 @@ try {
     const temperatureBox = await temperature.boundingBox();
     const safetyBox = await page.getByText(words.urgentCare).boundingBox();
     assert.equal(
-      await page.getByText(words.rawReading, { exact: true }).isVisible(),
-      true,
+      await page.getByText(words.rawReading, { exact: true }).count(),
+      0,
     );
     assert.ok(
       temperatureBox &&

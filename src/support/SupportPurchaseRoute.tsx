@@ -21,8 +21,14 @@ export default function SupportPurchaseRoute({
   }, [controller.visible, onBack]);
 
   useEffect(() => {
+    controller.setScreenActive(controller.visible);
     if (controller.visible) void controller.reloadProducts();
-  }, [controller.visible, controller.reloadProducts]);
+    return () => controller.setScreenActive(false);
+  }, [
+    controller.visible,
+    controller.reloadProducts,
+    controller.setScreenActive,
+  ]);
 
   function openApplePurchases() {
     void Linking.openURL(APPLE_PURCHASES_URL).catch(() =>

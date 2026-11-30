@@ -1,7 +1,11 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const plist = require("plist");
-const { withDangerousMod, withXcodeProject } = require("expo/config-plugins");
+const {
+  IOSConfig,
+  withDangerousMod,
+  withXcodeProject,
+} = require("expo/config-plugins");
 
 const TARGET = "LittleDaysTodayWidget";
 const GROUP_KEY = "com.apple.security.application-groups";
@@ -18,6 +22,48 @@ const LOCALES = [
   "es",
   "th",
   "vi",
+];
+// Widget extension sources: [path in this repository, name in the target].
+const WIDGET_SOURCES = [
+  ["widgets/TodayWidget.swift", "TodayWidget.swift"],
+  ["widgets/WidgetLocalizer.swift", "WidgetLocalizer.swift"],
+  [
+    "modules/watch-bridge/ios/TodayWidgetSnapshot.swift",
+    "TodayWidgetSnapshot.swift",
+  ],
+  ["widgets/SleepControl.swift", "SleepControl.swift"],
+  [
+    "modules/watch-bridge/ios/SleepControlStore.swift",
+    "SleepControlStore.swift",
+  ],
+  [
+    "modules/watch-bridge/ios/SleepControlProjection.swift",
+    "SleepControlProjection.swift",
+  ],
+  ["widgets/SleepActivityWidget.swift", "SleepActivityWidget.swift"],
+  [
+    "modules/watch-bridge/ios/SleepActivityModel.swift",
+    "SleepActivityModel.swift",
+  ],
+  [
+    "modules/watch-bridge/ios/SleepActivityAttributes.swift",
+    "SleepActivityAttributes.swift",
+  ],
+  ["widgets/SleepActivityIntent.swift", "SleepActivityIntent.swift"],
+  [
+    "widgets/SleepActivityIntentExtension.swift",
+    "SleepActivityIntentExtension.swift",
+  ],
+];
+// The system runs the Live Activity's Stop intent in the phone app's process,
+// so the phone target needs its own copy of the intent. The names differ from
+// the widget's because one Xcode project cannot hold two equal file paths.
+const APP_SOURCES = [
+  ["widgets/SleepActivityIntent.swift", "LittleDaysSleepActivityIntent.swift"],
+  [
+    "widgets/app/LittleDaysSleepActivityHost.swift",
+    "LittleDaysSleepActivityHost.swift",
+  ],
 ];
 const unquote = (value) => String(value ?? "").replace(/^"|"$/g, "");
 
@@ -43,6 +89,8 @@ function declareWidget(config, options) {
   ];
   config.ios.infoPlist ??= {};
   config.ios.infoPlist.LittleDaysWidgetAppGroup = options.appGroup;
+  // The running sleep's Live Activity. Local updates only: no push entitlement.
+  config.ios.infoPlist.NSSupportsLiveActivities = true;
   const ios = (((((config.extra ??= {}).eas ??= {}).build ??=
     {}).experimental ??= {}).ios ??= {});
   const extensions = (ios.appExtensions ??= []);
@@ -63,17 +111,17 @@ function declareWidget(config, options) {
 function copyWidgetFiles(projectRoot, platformRoot, options) {
   const destination = path.join(platformRoot, TARGET);
   fs.mkdirSync(destination, { recursive: true });
-  fs.copyFileSync(
-    path.join(projectRoot, "widgets/TodayWidget.swift"),
-    path.join(destination, "TodayWidget.swift"),
-  );
-  fs.copyFileSync(
-    path.join(
-      projectRoot,
-      "modules/watch-bridge/ios/TodayWidgetSnapshot.swift",
-    ),
-    path.join(destination, "TodayWidgetSnapshot.swift"),
-  );
+  for (const [source, name] of WIDGET_SOURCES)
+    fs.copyFileSync(
+      path.join(projectRoot, source),
+      path.join(destination, name),
+    );
+  // The sleep control uses SF Symbols. Remove the custom symbol catalog that
+  // an earlier generation of this target copied here.
+  fs.rmSync(path.join(destination, "SleepControlAssets.xcassets"), {
+    recursive: true,
+    force: true,
+  });
   for (const locale of LOCALES) {
     fs.mkdirSync(path.join(destination, `${locale}.lproj`), {
       recursive: true,
@@ -106,6 +154,17 @@ function copyWidgetFiles(projectRoot, platformRoot, options) {
     path.join(destination, `${TARGET}.entitlements`),
     plist.build({ [GROUP_KEY]: [options.appGroup] }),
   );
+  return destination;
+}
+
+function copyAppFiles(projectRoot, platformRoot, projectName) {
+  const destination = path.join(platformRoot, projectName);
+  fs.mkdirSync(destination, { recursive: true });
+  for (const [source, name] of APP_SOURCES)
+    fs.copyFileSync(
+      path.join(projectRoot, source),
+      path.join(destination, name),
+    );
   return destination;
 }
 
@@ -162,8 +221,16 @@ function ensureWidgetTarget(project, options) {
       comment: TARGET,
     });
   }
-  for (const filename of ["TodayWidget.swift", "TodayWidgetSnapshot.swift"])
+  for (const [, filename] of WIDGET_SOURCES)
     project.addSourceFile(filename, { target: target.uuid }, group);
+  const appName = unquote(parent[1].name);
+  for (const [, filename] of APP_SOURCES)
+    IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
+      filepath: `${appName}/${filename}`,
+      groupName: appName,
+      project,
+      targetUuid: parent[0],
+    });
   // Keep localized files in one variant group. Separate resources can
   // otherwise compete for the same output Localizable.strings file.
   let localized = objects.PBXGroup[group].children.find(
@@ -270,6 +337,11 @@ function withTodayWidget(config) {
         mod.modRequest.platformProjectRoot,
         options,
       );
+      copyAppFiles(
+        mod.modRequest.projectRoot,
+        mod.modRequest.platformProjectRoot,
+        mod.modRequest.projectName,
+      );
       return mod;
     },
   ]);
@@ -284,6 +356,9 @@ Object.assign(module.exports, {
   widgetOptions,
   declareWidget,
   copyWidgetFiles,
+  copyAppFiles,
   ensureWidgetTarget,
+  WIDGET_SOURCES,
+  APP_SOURCES,
   LOCALES,
 });

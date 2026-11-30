@@ -4,6 +4,7 @@ import {
   isSupportProductId,
   type SupportProductId,
 } from "./catalog";
+import type { SupportPriceQuote } from "./priceQuote";
 
 export type SupportAvailability = "checking" | "available" | "unavailable";
 export type SupportProductLoadStatus = "idle" | "loading" | "loaded" | "failed";
@@ -11,6 +12,7 @@ export type SupportProductLoadStatus = "idle" | "loading" | "loaded" | "failed";
 export interface SupportDisplayProduct {
   id: SupportProductId;
   displayPrice: string;
+  quote?: SupportPriceQuote;
 }
 
 export type SupportPurchaseOutcome =
@@ -87,7 +89,7 @@ export function normalizeSupportProducts(
     if (!isSupportProductId(product.id)) continue;
     const displayPrice = product.displayPrice.trim();
     if (!displayPrice || byId.has(product.id)) continue;
-    byId.set(product.id, { id: product.id, displayPrice });
+    byId.set(product.id, { ...product, displayPrice });
   }
   return SUPPORT_PRODUCT_IDS.flatMap((id) => {
     const product = byId.get(id);

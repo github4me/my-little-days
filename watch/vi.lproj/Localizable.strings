@@ -2,7 +2,9 @@
 "summary.today" = "Hôm nay";
 "summary.milk" = "Sữa: %lld mL";
 "summary.nappies" = "Tã: %lld";
-"summary.sleep" = "Ngủ: %lld phút";
+"summary.sleep" = "Ngủ: %@";
+"milk.decrease" = "Giảm 5 mL";
+"milk.increase" = "Tăng 5 mL";
 "summary.includes_watch_pending" = "Bao gồm bản ghi trên Watch đang chờ đồng bộ";
 "summary.iphone_pending" = "Tổng hôm nay trên iPhone đang chờ đồng bộ";
 "summary.phone_updated" = "iPhone cập nhật: %@";
@@ -13,6 +15,7 @@
 "action.awake" = "Đã thức";
 "action.try_again" = "Thử lại";
 "action.dismiss" = "Đóng";
+"action.cancel" = "Hủy";
 "timer.manage_on_iphone" = "Quản lý bộ hẹn giờ đang chờ hoặc bị hạn chế trên iPhone.";
 "setup.open_iphone.title" = "Mở ứng dụng iPhone";
 "setup.open_iphone.body" = "Mở Little Days trên iPhone đã ghép đôi để xác minh quyền truy cập và cập nhật Watch này.";
@@ -34,7 +37,12 @@
 "milk.none_running" = "Không có cữ bú nào đang chạy.";
 "milk.consumed" = "Lượng thực tế đã uống · mL";
 "milk.confirm_finish" = "Xác nhận và kết thúc";
-"milk.end_time_note" = "Thời gian kết thúc được ghi nhận khi bạn mở màn hình này.";
+"milk.finish_save" = "Kết thúc và lưu";
+"milk.adjust_amount" = "Điều chỉnh lượng sữa";
+"milk.discard" = "Xóa bản ghi";
+"milk.discard_title" = "Xóa cữ bú này?";
+"milk.discard_message" = "Bộ hẹn giờ và bản ghi cữ bú này sẽ bị xóa. Không thể hoàn tác thao tác này.";
+"milk.end_time_note" = "Thời gian kết thúc được ghi nhận khi bạn chạm vào “Kết thúc và lưu”.";
 "nappy.wet" = "Ướt";
 "nappy.dirty" = "Bẩn";
 "nappy.mixed" = "Cả hai";
@@ -58,6 +66,9 @@
 "error.storage_full" = "Bộ nhớ Watch đã đầy. Hãy mở ứng dụng iPhone để đồng bộ trước.";
 "error.timer_requires_iphone" = "Bộ hẹn giờ này cần ứng dụng iPhone trước khi bạn có thể thay đổi tại đây.";
 "notice.saved" = "Đã lưu trên Watch";
+"notice.feed_discarded" = "Đã lưu thao tác hủy trên Watch. Đang chờ đồng bộ.";
+"error.feed_changed" = "Bộ hẹn giờ này đã thay đổi. Hãy kiểm tra và thử lại.";
+"error.discard_failed" = "Không thể xóa. Bộ hẹn giờ vẫn được giữ lại. Hãy thử lại.";
 "error.save_failed" = "Không thể lưu. Bản ghi chưa được thêm. Hãy thử lại.";
 "error.watch_clock" = "Kiểm tra đồng hồ Watch rồi thử lại.";
 "notice.short_sleep_cancelled" = "Dưới một phút: đã hủy giấc ngủ; không lưu bản ghi giấc ngủ đã hoàn thành.";

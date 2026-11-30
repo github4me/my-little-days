@@ -1,4 +1,4 @@
-// Keep optional purchases dormant while shipping the recording/family fixes.
-// Re-enable only in a reviewed native release after Apple commerce and sandbox
-// acceptance. This is deliberately not an environment or remote-config switch.
-export const SUPPORT_PURCHASES_ENABLED = false;
+// Enabled for the owner-approved StoreKit/TestFlight rollout on 2 October 2026.
+// Public release still requires device sandbox acceptance and Apple's IAP review.
+// This is deliberately not an environment or remote-config switch.
+export const SUPPORT_PURCHASES_ENABLED = true;

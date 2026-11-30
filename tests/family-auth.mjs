@@ -24,6 +24,12 @@ const identity = (userId = "user-a") => ({
   accountDeletion: null,
 });
 const plain = (value) => JSON.parse(JSON.stringify(value));
+class TokenError extends Error {
+  constructor({ error, error_description }) {
+    super(error_description ?? error);
+    this.code = error;
+  }
+}
 function deferred() {
   let resolve, reject;
   const promise = new Promise((a, b) => {
@@ -88,7 +94,7 @@ function nativeWorld() {
     "expo-auth-session": {
       ResponseType: { Code: "code" },
       Prompt: { Login: "login" },
-      TokenError: class extends Error {},
+      TokenError,
       fetchDiscoveryAsync: async () => {
         world.discoveries++;
         await world.beforeDiscovery();
@@ -274,6 +280,104 @@ test("reauthentication invalidates an outstanding refresh response", async () =>
   await assert.rejects(world.auth.getAccessToken(), /sign_in_required/);
   assert.equal(JSON.parse(world.secure.get(tokenKey)).accessToken, "account-a");
 });
+
+for (const code of ["temporarily_unavailable", "server_error"])
+  for (const restart of [false, true])
+    test(`${code} during shared refresh retains credentials and recovers${restart ? " after restart" : " on retry"}`, async () => {
+      const world = nativeWorld();
+      await world.login();
+      await world.auth.saveIdentity(identity());
+      await world.auth.saveCacheOrigin(origin);
+      world.expire();
+      const savedTokens = world.secure.get(tokenKey);
+      const first = assert.rejects(
+        world.auth.getAccessToken(),
+        /network_unavailable/,
+      );
+      const second = assert.rejects(
+        world.auth.getAccessToken(),
+        /network_unavailable/,
+      );
+      await until(() => world.refreshes.length === 1);
+      world.refreshes[0].reject(
+        new TokenError({ error: code, error_description: "Temporary failure" }),
+      );
+      await Promise.all([first, second]);
+      assert.equal(world.refreshes.length, 1);
+      assert.equal(world.secure.get(tokenKey), savedTokens);
+      assert.equal(world.secure.has(logoutKey), false);
+      if (restart) world.reload();
+      assert.equal(await world.auth.hasSession(), true);
+      assert.equal((await world.auth.loadIdentity()).user.id, "user-a");
+      assert.deepEqual(plain(await world.auth.loadCacheGuard("user-a")), {
+        userId: "user-a",
+        reauthRequired: false,
+        origin,
+      });
+
+      const recovered = world.auth.getAccessToken();
+      await until(() => world.refreshes.length === 2);
+      world.refreshes[1].resolve(world.token("recovered"));
+      assert.equal(await recovered, "recovered");
+      assert.equal(await world.auth.getAccessToken(), "recovered");
+      assert.equal(
+        JSON.parse(world.secure.get(tokenKey)).refreshToken,
+        "refresh-recovered",
+      );
+      assert.equal(world.refreshes.length, 2);
+      assert.equal(world.exchanges.length, 1);
+    });
+
+for (const code of ["invalid_grant", "interaction_required"])
+  test(`${code} during refresh requires sign-in and preserves recovery identity`, async () => {
+    const world = nativeWorld();
+    await world.login();
+    await world.auth.saveIdentity(identity());
+    await world.auth.saveCacheOrigin(origin);
+    world.expire();
+    const rejected = assert.rejects(
+      world.auth.getAccessToken(),
+      /sign_in_required/,
+    );
+    await until(() => world.refreshes.length === 1);
+    world.refreshes[0].reject(new TokenError({ error: code }));
+    await rejected;
+    // The controller persists this barrier after a sign_in_required result.
+    await world.auth.markReauthenticationRequired("user-a");
+    world.reload();
+    await assert.rejects(world.auth.getAccessToken(), /sign_in_required/);
+    assert.equal(world.refreshes.length, 1);
+    assert.equal((await world.auth.loadIdentity()).user.id, "user-a");
+    assert.equal(
+      (await world.auth.loadCacheGuard("user-a")).reauthRequired,
+      true,
+    );
+  });
+
+for (const code of ["temporarily_unavailable", "invalid_grant"])
+  test(`a late ${code} refresh response belongs to the old session after logout or account replacement`, async () => {
+    for (const replace of [false, true]) {
+      const world = nativeWorld();
+      await world.login();
+      world.expire();
+      const rejected = assert.rejects(
+        world.auth.getAccessToken(),
+        /session_changed/,
+      );
+      await until(() => world.refreshes.length === 1);
+      await world.auth.signOut();
+      if (replace) await world.login("replacement-account");
+      world.refreshes[0].reject(new TokenError({ error: code }));
+      await rejected;
+      assert.equal(world.secure.has(guardKey), false);
+      if (replace) {
+        assert.equal(await world.auth.getAccessToken(), "replacement-account");
+      } else {
+        assert.equal(await world.auth.hasSession(), false);
+        await assert.rejects(world.auth.getAccessToken(), /sign_in_required/);
+      }
+    }
+  });
 
 test("stalled silent discovery releases its shared lock and late discovery cannot start a refresh", async () => {
   const world = nativeWorld();

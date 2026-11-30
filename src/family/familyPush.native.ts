@@ -21,6 +21,7 @@ import {
   type PushScope,
 } from "./familyPushCore";
 import { setFamilyPushPresentation } from "./familyPushPresentation";
+import { FAMILY_ENTRY_PUSH_ENABLED } from "./familyPushFeature";
 import type { FamilyPushView } from "./familyPush";
 
 const key = "my-little-days.family-entry-push.v1";
@@ -387,6 +388,7 @@ export async function configureFamilyPush(
   categories: PushCategory[],
   locale: PushLocale,
 ) {
+  if (enabled && !FAMILY_ENTRY_PUSH_ENABLED) throw new Error("push_disabled");
   // Stop in-process presentation immediately on opt-out; persistence/network are
   // serialized so a delayed enable response cannot silently undo the opt-out.
   if (!enabled) {
@@ -396,10 +398,26 @@ export async function configureFamilyPush(
   return serial(() => configure(enabled, categories, locale, enabled));
 }
 export async function reconcileFamilyPush(locale: PushLocale) {
+  if (!FAMILY_ENTRY_PUSH_ENABLED) {
+    presentationSuspended = true;
+    setFamilyPushPresentation(null, null);
+  }
   return serial(async () => {
     const s = await read();
-    if (!s || !active) return view(s);
-    if (!samePushScope(s.scope, active) || !s.desiredEnabled) {
+    if (!s) return view(s);
+    if (
+      !FAMILY_ENTRY_PUSH_ENABLED &&
+      !s.desiredEnabled &&
+      !s.enabled &&
+      !s.pending
+    )
+      return view(s);
+    if (FAMILY_ENTRY_PUSH_ENABLED && !active) return view(s);
+    if (
+      !FAMILY_ENTRY_PUSH_ENABLED ||
+      !samePushScope(s.scope, active) ||
+      !s.desiredEnabled
+    ) {
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), 5000);
       try {

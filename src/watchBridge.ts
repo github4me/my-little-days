@@ -7,6 +7,7 @@ type Bridge = {
   publishContext(json: string): Promise<string>;
   acknowledgeCommand(json: string): Promise<void>;
   suspendContext(): Promise<void>;
+  suspendPhoneRecording?(): Promise<void>;
   invalidateContext(): Promise<void>;
   addListener(
     name: "commandReceived",
@@ -25,6 +26,10 @@ export const pendingWatchCommands = async () =>
 export async function suspendWatchContext() {
   accessEpoch++;
   await bridge?.suspendContext();
+}
+export async function suspendPhoneRecording() {
+  accessEpoch++;
+  await bridge?.suspendPhoneRecording?.();
 }
 export async function invalidateWatchContext() {
   accessEpoch++;

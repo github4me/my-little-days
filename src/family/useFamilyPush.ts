@@ -16,6 +16,7 @@ import {
   type PushScope,
 } from "./familyPushCore";
 import { canOpenFamilyEntryPush } from "./familyPushPresentation";
+import { FAMILY_ENTRY_PUSH_ENABLED } from "./familyPushFeature";
 
 export function useFamilyPush(
   family: ReturnType<typeof useFamilyPilot>,
@@ -58,9 +59,19 @@ export function useFamilyPush(
   const retryOpen = useRef<(() => Promise<void>) | null>(null);
   // Update the foreground policy before any pending callback can observe a new
   // React identity with the old notification permission context.
-  setFamilyPushContext(scope);
+  setFamilyPushContext(FAMILY_ENTRY_PUSH_ENABLED ? scope : null);
   useEffect(() => {
     if (Platform.OS === "web") return;
+    if (!FAMILY_ENTRY_PUSH_ENABLED) {
+      // A hidden setting must not silently renew an older opt-in. Retry the
+      // durable server revocation when the app next becomes active.
+      void reconcileFamilyPush(language).catch(() => {});
+      const app = AppState.addEventListener("change", (value) => {
+        if (value === "active")
+          void reconcileFamilyPush(language).catch(() => {});
+      });
+      return () => app.remove();
+    }
     let alive = true;
     let refreshing = false;
     const key = scopeKey;

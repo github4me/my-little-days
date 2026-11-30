@@ -12,7 +12,7 @@ POST {{baseUrl}}/v2/sleep-prediction-jobs
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{"operationId":"{{jobId}}","consentVersion":"sleep-ai-jobs-v1","consentGeneration":"{{consentGeneration}}","request":{"schemaVersion":2,"inputRevision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","consentVersion":"sleep-ai-v2","familyId":null,"membershipId":null,"historyId":null,"ageDays":100,"timeZone":"Australia/Melbourne","now":"2026-10-14T09:15:00+11:00","records":[],"previousEstimate":null}}
+{"operationId":"{{jobId}}","consentVersion":"sleep-ai-jobs-v1","consentGeneration":"{{consentGeneration}}","request":{"schemaVersion":3,"inputRevision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","consentVersion":"sleep-ai-v2","familyId":null,"membershipId":null,"historyId":null,"ageDays":100,"timeZone":"Australia/Melbourne","now":"2026-10-18T20:15:00+11:00","records":[],"previousEstimate":null}}
 
 ### Resume the same committed task after a disconnected POST; no new generation.
 GET {{baseUrl}}/v2/sleep-prediction-jobs/{{jobId}}

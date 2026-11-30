@@ -11,6 +11,7 @@ function fixture(component, platform = "ios", fontScale = 1, overrides = {}) {
   const states = [],
     refs = [],
     callbacks = [],
+    effects = [],
     cache = new Map();
   let slot = 0,
     nodes = [],
@@ -60,6 +61,7 @@ function fixture(component, platform = "ios", fontScale = 1, overrides = {}) {
     elevated: "#333",
     input: "#222",
     soft: "#334",
+    danger: "#ffaaaa",
   };
   const translate = (text, values = {}) =>
     Object.entries(values).reduce(
@@ -101,7 +103,20 @@ function fixture(component, platform = "ios", fontScale = 1, overrides = {}) {
       return callbacks[key].callback;
     },
     useMemo: (callback) => callback(),
-    useEffect() {},
+    useEffect(callback, dependencies) {
+      const key = slot++,
+        previous = effects[key];
+      if (
+        !previous ||
+        !dependencies ||
+        dependencies.some(
+          (value, index) => !Object.is(value, previous.dependencies?.[index]),
+        )
+      ) {
+        previous?.cleanup?.();
+        effects[key] = { callback, dependencies, pending: true };
+      }
+    },
   };
   function load(filename) {
     if (cache.has(filename)) return cache.get(filename);
@@ -156,8 +171,25 @@ function fixture(component, platform = "ios", fontScale = 1, overrides = {}) {
         if (name === "@react-native-community/datetimepicker")
           return "DateTimePicker";
         if (name === "react-native-svg")
-          return { __esModule: true, default: "Svg", Path: "Path" };
+          return {
+            __esModule: true,
+            default: "Svg",
+            ...Object.fromEntries(
+              [
+                "Path",
+                "Rect",
+                "Line",
+                "G",
+                "Ellipse",
+                "Defs",
+                "ClipPath",
+                "Text",
+              ].map((name) => [name, `Svg${name}`]),
+            ),
+          };
         if (name === "./AccessibleModal") return "Modal";
+        if (name === "./MilkAmountPicker")
+          return { MilkAmountPicker: "MilkAmountPicker" };
         if (name === "./accessibilityPreferences")
           return {
             useAccessibilityPreferences: () => ({ highContrast: false }),
@@ -189,7 +221,8 @@ function fixture(component, platform = "ios", fontScale = 1, overrides = {}) {
     cache.set(filename, module.exports);
     return module.exports;
   }
-  const Screen = load(path.resolve(`src/${component}.tsx`)).default;
+  const loaded = load(path.resolve(`src/${component}.tsx`));
+  const Screen = loaded.default ?? loaded.MilkAmountPicker;
   function walk(node) {
     if (Array.isArray(node)) return node.forEach(walk);
     if (!node || typeof node !== "object") return;
@@ -200,6 +233,12 @@ function fixture(component, platform = "ios", fontScale = 1, overrides = {}) {
     slot = 0;
     nodes = [];
     walk(Screen(props));
+    for (const effect of effects) {
+      if (effect?.pending) {
+        effect.pending = false;
+        effect.cleanup = effect.callback();
+      }
+    }
   }
   function content(node) {
     return Array.isArray(node)
@@ -213,18 +252,34 @@ function fixture(component, platform = "ios", fontScale = 1, overrides = {}) {
   render();
   return {
     render,
+    newEntry: loaded.newEntry,
+    unmount: () => effects.forEach((effect) => effect?.cleanup?.()),
+    replayEffects: () =>
+      effects.forEach((effect) => {
+        effect?.cleanup?.();
+        if (effect) effect.cleanup = effect.callback();
+      }),
     props,
     nodes: () => nodes,
     saved: () => saved,
     closed: () => closed,
     changed,
     alerts,
+    text: () =>
+      nodes
+        .filter((node) => node.type === "T")
+        .map(content)
+        .join("\n"),
     picker: () => nodes.find((node) => node.type === "DateTimePicker"),
+    milkPicker: () => nodes.find((node) => node.type === "MilkAmountPicker"),
     byLabel: (label) =>
       nodes.find((node) => node.props.accessibilityLabel === label),
+    byId: (id) => nodes.find((node) => node.props.testID === id),
     action: (label) =>
       nodes.find(
-        (node) => node.type === "Pressable" && content(node) === label,
+        (node) =>
+          (node.type === "Pressable" && content(node) === label) ||
+          (node.type === "Button" && node.props.label === label),
       ),
     keyboardDismissals: () => keyboardDismissals,
   };
@@ -323,6 +378,8 @@ test("edited amount and notes require a single discard decision on close, back o
   ]) {
     const screen = fixture("EntryEditor");
     screen.byLabel("实际喝奶量").props.onChangeText("137");
+    screen.byLabel("备注 · 可选").props.onPress();
+    screen.render();
     screen.byLabel("备注").props.onChangeText("Keep this draft");
     screen.render();
     dismiss(screen)();
@@ -344,6 +401,50 @@ test("edited amount and notes require a single discard decision on close, back o
     screen.alerts[1].buttons[1].onPress();
     assert.equal(screen.closed(), 1);
     assert.equal(screen.saved(), undefined);
+  }
+});
+
+test("optional notes start collapsed, stay editable, and keep their draft when reclosed", async () => {
+  const screen = fixture("EntryEditor");
+  const disclosure = screen.byLabel("备注 · 可选");
+  assert.equal(disclosure.props.accessibilityRole, "button");
+  assert.equal(disclosure.props.accessibilityState.expanded, false);
+  assert.equal(screen.byLabel("备注"), undefined);
+  assert.ok(screen.action("保存记录"));
+  assert.ok(screen.action("开始计时"));
+  disclosure.props.onPress();
+  screen.render();
+  assert.equal(
+    screen.byLabel("备注 · 可选").props.accessibilityState.expanded,
+    true,
+  );
+  screen.byLabel("备注").props.onChangeText("A little detail");
+  screen.render();
+  screen.byLabel("备注 · 可选").props.onPress();
+  screen.render();
+  assert.equal(screen.byLabel("备注"), undefined);
+  screen.action("保存记录").props.onPress();
+  await Promise.resolve();
+  assert.equal(screen.saved().note, "A little detail");
+});
+
+test("existing notes open for review in every record editor", () => {
+  for (const type of ["feed", "diaper", "sleep", "growth", "milestone"]) {
+    const screen = fixture("EntryEditor", "ios", 1, {
+      entry: {
+        id: `${type}-1`,
+        type,
+        start: new Date(2026, 8, 18, 10, 4).toISOString(),
+        note: "Existing note",
+        ...(type === "feed" ? { feedKind: "formula", amount: 120 } : {}),
+        ...(type === "diaper" ? { diaperKind: "wet" } : {}),
+      },
+    });
+    assert.equal(
+      screen.byLabel("备注 · 可选").props.accessibilityState.expanded,
+      true,
+    );
+    assert.equal(screen.byLabel("备注").props.value, "Existing note");
   }
 });
 
@@ -456,30 +557,366 @@ test("large type editor permits wrapping instead of clipping choice labels", () 
   );
 });
 
-test("milk wheel exposes adjustable value/actions and preserves bounded selection", () => {
-  const screen = fixture("FinishFeedDialog");
-  let wheel = screen.byLabel("奶量滚轮");
-  assert.equal(wheel.props.accessibilityRole, "adjustable");
-  assert.equal(wheel.props.accessibilityValue.now, 120);
-  wheel.props.onAccessibilityAction({
-    nativeEvent: { actionName: "increment" },
-  });
+test("editor bottle picker cancel preserves draft and confirm changes amount without saving", async () => {
+  const screen = fixture("EntryEditor");
+  screen.byLabel("实际喝奶量").props.onChangeText("137");
   screen.render();
-  wheel = screen.byLabel("奶量滚轮");
-  assert.equal(wheel.props.accessibilityValue.now, 125);
-  wheel.props.onAccessibilityAction({
-    nativeEvent: { actionName: "decrement" },
-  });
+  const hiddenSave = screen.action("保存记录").props.onPress;
+  screen.byLabel("滑动选择奶量").props.onPress();
   screen.render();
-  assert.equal(screen.byLabel("奶量滚轮").props.accessibilityValue.now, 120);
+  assert.equal(screen.milkPicker().props.initialAmount, 137);
+  assert.equal(screen.byLabel("实际喝奶量"), undefined);
+  assert.equal(
+    screen.nodes().filter((node) => node.type === "Modal").length,
+    1,
+  );
+  hiddenSave();
+  await Promise.resolve();
+  assert.equal(screen.saved(), undefined);
+  screen.milkPicker().props.onCancel();
+  screen.render();
+  assert.equal(screen.byLabel("实际喝奶量").props.value, "137");
+  assert.equal(screen.saved(), undefined);
+  screen.byLabel("滑动选择奶量").props.onPress();
+  screen.render();
+  screen.milkPicker().props.onConfirm(135);
+  screen.render();
+  assert.equal(screen.byLabel("实际喝奶量").props.value, "135");
+  assert.equal(screen.saved(), undefined);
+  screen.action("保存记录").props.onPress();
+  await Promise.resolve();
+  assert.equal(screen.saved().amount, 135);
+});
+
+test("editor back dismisses bottle picker before the unsaved-draft alert", () => {
+  const screen = fixture("EntryEditor");
+  screen.byLabel("实际喝奶量").props.onChangeText("137");
+  screen.render();
+  screen.byLabel("滑动选择奶量").props.onPress();
+  screen.render();
+  const escape = screen.nodes().find((node) => node.type === "Modal")
+    .props.onRequestClose;
+  escape();
+  escape();
+  assert.equal(screen.closed(), 0);
+  assert.equal(screen.alerts.length, 0);
+  screen.render();
+  assert.equal(screen.milkPicker(), undefined);
+  assert.equal(screen.byLabel("实际喝奶量").props.value, "137");
+  escape();
+  assert.equal(screen.alerts.length, 1);
+});
+
+test("editor waits for bottle capacity hydration and retries failures without blocking manual amounts", () => {
+  let retries = 0;
+  const screen = fixture("EntryEditor", "ios", 1, {
+    bottleCapacity: 250,
+    bottleCapacityReady: false,
+    bottleCapacityLoadFailed: false,
+    onRetryBottleCapacity: () => retries++,
+  });
+  for (const failed of [false, true]) {
+    screen.props.bottleCapacityLoadFailed = failed;
+    screen.render();
+    const choose = screen.byLabel("滑动选择奶量");
+    assert.equal(choose.props.disabled, true);
+    assert.equal(choose.props.accessibilityState.disabled, true);
+    choose.props.onPress();
+    screen.render();
+    assert.equal(screen.milkPicker(), undefined);
+    assert.equal(screen.byLabel("实际喝奶量").props.editable, true);
+    screen.byLabel("实际喝奶量").props.onChangeText("135.5");
+    screen.render();
+    assert.equal(screen.byLabel("实际喝奶量").props.value, "135.5");
+    assert.equal(screen.saved(), undefined);
+    if (failed) {
+      assert.match(screen.text(), /无法读取奶瓶容量，请重试。/);
+      screen.action("重新读取").props.onPress();
+      assert.equal(retries, 1);
+    } else {
+      assert.match(screen.text(), /正在读取奶瓶容量…/);
+      assert.equal(screen.action("重新读取"), undefined);
+      assert.equal(retries, 0);
+    }
+  }
+  screen.props.bottleCapacity = 180;
+  screen.props.bottleCapacityReady = true;
+  screen.props.bottleCapacityLoadFailed = false;
+  screen.render();
+  assert.equal(screen.byLabel("滑动选择奶量").props.disabled, false);
+  assert.equal(screen.action("重新读取"), undefined);
+  screen.byLabel("滑动选择奶量").props.onPress();
+  screen.render();
+  assert.equal(screen.milkPicker().props.bottleCapacity, 180);
+  assert.equal(screen.milkPicker().props.initialAmount, 135.5);
   assert.equal(screen.saved(), undefined);
 });
 
-test("milk wheel rows grow with Dynamic Type while standard layout remains 44pt", () => {
-  const normal = fixture("FinishFeedDialog");
-  const large = fixture("FinishFeedDialog", "ios", 2);
-  assert.equal(normal.byLabel("奶量滚轮").props.snapToInterval, 44);
-  assert.equal(large.byLabel("奶量滚轮").props.snapToInterval, 64);
+test("new feed default respects smaller bottle capacity without changing existing drafts or other entry kinds", () => {
+  const screen = fixture("EntryEditor");
+  for (const [capacity, expected] of [
+    [60, 60],
+    [90, 90],
+    [250, 120],
+    [330, 120],
+    [undefined, 120],
+    [NaN, 120],
+    [0, 120],
+    [2001, 120],
+  ]) {
+    const entry = screen.newEntry("feed", capacity);
+    assert.equal(entry.type, "feed");
+    assert.equal(entry.feedKind, "formula");
+    assert.equal(entry.amount, expected);
+    assert.equal(entry.feedRunning, undefined);
+    assert.equal(entry.note, "");
+  }
+  for (const kind of ["sleep", "diaper", "growth", "milestone"]) {
+    const entry = screen.newEntry(kind, 60);
+    assert.equal(entry.type, kind);
+    assert.equal(entry.amount, undefined);
+    assert.equal(entry.feedKind, undefined);
+    assert.equal(entry.diaperKind, kind === "diaper" ? "wet" : undefined);
+    assert.equal(entry.title, kind === "milestone" ? "" : undefined);
+  }
+  screen.props.bottleCapacity = 60;
+  screen.render();
+  assert.equal(screen.byLabel("实际喝奶量").props.value, "120");
+  screen.byLabel("实际喝奶量").props.onChangeText("137.5");
+  screen.props.bottleCapacity = 90;
+  screen.render();
+  screen.byLabel("滑动选择奶量").props.onPress();
+  screen.render();
+  assert.equal(screen.milkPicker().props.initialAmount, 137.5);
+  assert.equal(screen.milkPicker().props.bottleCapacity, 90);
+  assert.equal(screen.saved(), undefined);
+});
+
+test("finish-feed bottle picker cancel keeps timing and confirm changes only the amount", async () => {
+  let cancellations = 0;
+  const screen = fixture("FinishFeedDialog", "ios", 1, {
+    onCancel: () => cancellations++,
+  });
+  screen.action("滑动选择奶量").props.onPress();
+  screen.render();
+  assert.equal(screen.milkPicker().props.initialAmount, 120);
+  assert.equal(screen.action("确认并保存"), undefined);
+  assert.equal(
+    screen.nodes().filter((node) => node.type === "Modal").length,
+    1,
+  );
+  screen
+    .nodes()
+    .find((node) => node.type === "Modal")
+    .props.onRequestClose();
+  screen.render();
+  assert.equal(screen.milkPicker(), undefined);
+  assert.equal(cancellations, 0);
+  assert.equal(screen.saved(), undefined);
+  screen.action("滑动选择奶量").props.onPress();
+  screen.render();
+  screen.milkPicker().props.onConfirm(135);
+  screen.render();
+  assert.match(screen.text(), /实际奶量：135 mL/);
+  assert.equal(screen.saved(), undefined);
+  screen.action("确认并保存").props.onPress();
+  await Promise.resolve();
+  assert.equal(screen.saved(), 135);
+  assert.equal(cancellations, 0);
+});
+
+test("finish-feed waits for bottle capacity hydration and retry before opening the picker", () => {
+  let retries = 0;
+  const screen = fixture("FinishFeedDialog", "ios", 1, {
+    bottleCapacity: 250,
+    bottleCapacityReady: false,
+    bottleCapacityLoadFailed: false,
+    onRetryBottleCapacity: () => retries++,
+  });
+  for (const failed of [false, true]) {
+    screen.props.bottleCapacityLoadFailed = failed;
+    screen.render();
+    const choose = screen.action("滑动选择奶量");
+    assert.equal(choose.props.disabled, true);
+    choose.props.onPress();
+    screen.render();
+    assert.equal(screen.milkPicker(), undefined);
+    assert.equal(screen.action("确认并保存").props.disabled, false);
+    assert.equal(screen.action("取消，继续喂养").props.disabled, false);
+    assert.match(screen.text(), /实际奶量：120 mL/);
+    assert.equal(screen.saved(), undefined);
+    if (failed) {
+      assert.match(screen.text(), /无法读取奶瓶容量，请重试。/);
+      screen.action("重新读取").props.onPress();
+      assert.equal(retries, 1);
+    } else {
+      assert.match(screen.text(), /正在读取奶瓶容量…/);
+      assert.equal(screen.action("重新读取"), undefined);
+      assert.equal(retries, 0);
+    }
+  }
+  screen.props.bottleCapacity = 180;
+  screen.props.bottleCapacityReady = true;
+  screen.props.bottleCapacityLoadFailed = false;
+  screen.render();
+  assert.equal(screen.action("滑动选择奶量").props.disabled, false);
+  assert.equal(screen.action("重新读取"), undefined);
+  screen.action("滑动选择奶量").props.onPress();
+  screen.render();
+  assert.equal(screen.milkPicker().props.bottleCapacity, 180);
+  assert.equal(screen.milkPicker().props.initialAmount, 120);
+  assert.equal(screen.saved(), undefined);
+});
+
+test("finish feed separates continue, save and destructive discard with confirmation", async () => {
+  let discarded = 0,
+    cancelled = 0;
+  const screen = fixture("FinishFeedDialog", "ios", 1, {
+    onDiscard: async () => {
+      discarded++;
+    },
+    onCancel: () => {
+      cancelled++;
+    },
+    sharedMode: true,
+  });
+  const discard = screen.action("放弃记录");
+  assert.equal(discard.props.accessibilityRole, "button");
+  assert.ok(discard.props.style({ pressed: false }).minHeight >= 44);
+  discard.props.onPress();
+  discard.props.onPress();
+  assert.equal(screen.alerts.length, 1, "repeated taps show one confirmation");
+  assert.equal(discarded, 0);
+  const alert = screen.alerts[0];
+  assert.equal(alert.title, "放弃本次喂养？");
+  assert.match(alert.detail, /删除.*无法撤销/);
+  assert.match(alert.detail, /联网后同步/);
+  assert.deepEqual(
+    Array.from(alert.buttons, ({ text, style }) => ({ text, style })),
+    [
+      { text: "保留记录", style: "cancel" },
+      { text: "放弃记录", style: "destructive" },
+    ],
+  );
+  screen.action("确认并保存").props.onPress();
+  screen.action("取消，继续喂养").props.onPress();
+  assert.equal(screen.saved(), undefined);
+  assert.equal(cancelled, 0);
+  alert.buttons[0].onPress();
+  alert.buttons[1].onPress();
+  assert.equal(discarded, 0, "stale confirm after Keep cannot discard");
+  screen.action("取消，继续喂养").props.onPress();
+  assert.equal(cancelled, 1);
+  assert.equal(screen.saved(), undefined);
+  assert.equal(discarded, 0);
+});
+
+test("discard persistence locks competing actions and double confirmation submits once", async () => {
+  let discarded = 0,
+    cancelled = 0,
+    resolve;
+  const pending = new Promise((done) => {
+    resolve = done;
+  });
+  const screen = fixture("FinishFeedDialog", "ios", 1, {
+    onDiscard: () => {
+      discarded++;
+      return pending;
+    },
+    onCancel: () => {
+      cancelled++;
+    },
+  });
+  const oldDiscard = screen.action("放弃记录");
+  const oldSave = screen.action("确认并保存");
+  screen.action("放弃记录").props.onPress();
+  const confirm = screen.alerts[0].buttons[1].onPress;
+  confirm();
+  confirm();
+  screen.render();
+  assert.equal(discarded, 1);
+  assert.equal(
+    screen.action("正在放弃记录").props.accessibilityState.busy,
+    true,
+  );
+  assert.equal(screen.action("确认并保存").props.disabled, true);
+  assert.equal(screen.action("取消，继续喂养").props.disabled, true);
+  oldDiscard.props.onPress();
+  oldSave.props.onPress();
+  screen
+    .nodes()
+    .find((node) => node.type === "Modal")
+    .props.onRequestClose();
+  assert.equal(screen.alerts.length, 1);
+  assert.equal(cancelled, 0);
+  assert.equal(screen.saved(), undefined);
+  resolve();
+  await pending;
+  await Promise.resolve();
+  oldDiscard.props.onPress();
+  assert.equal(discarded, 1);
+  assert.equal(screen.alerts.length, 1);
+});
+
+test("failed discard remains open and retryable without saving a completed feed", async () => {
+  let discarded = 0,
+    cancelled = 0;
+  const screen = fixture("FinishFeedDialog", "ios", 1, {
+    onDiscard: async () => {
+      discarded++;
+      throw new Error("disk full");
+    },
+    onCancel: () => {
+      cancelled++;
+    },
+  });
+  screen.action("放弃记录").props.onPress();
+  screen.alerts[0].buttons[1].onPress();
+  await new Promise(setImmediate);
+  screen.render();
+  assert.match(screen.text(), /无法放弃记录/);
+  assert.equal(cancelled, 0);
+  assert.equal(screen.saved(), undefined);
+  assert.equal(screen.action("放弃记录").props.disabled, false);
+  screen.action("放弃记录").props.onPress();
+  screen.alerts[1].buttons[1].onPress();
+  await new Promise(setImmediate);
+  screen.render();
+  assert.equal(discarded, 2);
+  screen.action("取消，继续喂养").props.onPress();
+  assert.equal(cancelled, 1);
+});
+
+test("discard is permission-gated, works for breastfeeding and rejects unmounted confirmation", async () => {
+  assert.equal(fixture("FinishFeedDialog").action("放弃记录"), undefined);
+  let discarded = 0;
+  const screen = fixture("FinishFeedDialog", "ios", 2, {
+    entry: {
+      id: "breast",
+      type: "feed",
+      feedKind: "breast-left",
+      feedRunning: true,
+      start: "2026-09-18T00:00:00Z",
+      note: "",
+    },
+    onDiscard: async () => {
+      discarded++;
+    },
+  });
+  assert.equal(screen.action("滑动选择奶量"), undefined);
+  screen.replayEffects();
+  screen.action("放弃记录").props.onPress();
+  assert.equal(
+    screen.alerts.length,
+    1,
+    "Strict Mode effect replay keeps actions usable",
+  );
+  assert.doesNotMatch(screen.alerts[0].detail, /家庭/);
+  screen.unmount();
+  screen.alerts[0].buttons[1].onPress();
+  await Promise.resolve();
+  assert.equal(discarded, 0);
+  assert.equal(screen.saved(), undefined);
 });
 
 test("Settings native birth date applies only on Done and respects existing date bounds", () => {
@@ -567,4 +1004,306 @@ test("Settings web retains the existing labelled validated text input", () => {
   field.props.onChange("2026-07-10");
   assert.deepEqual(screen.changed, ["2026-07-10"]);
   assert.equal(screen.picker(), undefined);
+});
+
+function milkFixture(
+  initialAmount = 120,
+  platform = "ios",
+  bottleCapacity = 250,
+) {
+  const confirmed = [];
+  let canceled = 0;
+  const screen = fixture("MilkAmountPicker", platform, 1, {
+    initialAmount,
+    bottleCapacity,
+    onConfirm: (value) => confirmed.push(value),
+    onCancel: () => canceled++,
+  });
+  return {
+    ...screen,
+    confirmed,
+    canceled: () => canceled,
+    rail: (side) => screen.byId(`milk-amount-slider-${side}`).props,
+    input: () => screen.byId("milk-amount-input").props,
+    slider: () => screen.byId("milk-amount-slider").props,
+    scroll: () =>
+      screen.nodes().find((node) => node.type === "ScrollView").props,
+    assertShared(value) {
+      screen.render();
+      assert.equal(screen.byId("milk-amount-input").props.value, String(value));
+      assert.equal(
+        screen.byId("milk-amount-slider").props.accessibilityValue.now,
+        value,
+      );
+      const left = screen.byId("milk-amount-thumb-left").props;
+      const right = screen.byId("milk-amount-thumb-right").props;
+      assert.equal(left.y, right.y, "both thumbs share the same level");
+      const milk = screen
+        .nodes()
+        .find((node) => node.type === "SvgRect" && node.props.x === 90);
+      assert.equal(
+        left.y + 30,
+        milk.props.y,
+        "both thumbs align with the liquid",
+      );
+      assert.deepEqual(confirmed, [], "dragging does not confirm or persist");
+    },
+  };
+}
+
+const finger = (identifier, pageY) => ({ identifier, pageY });
+function touch(point, touches = [point], changedTouches = [point]) {
+  return { nativeEvent: { ...point, touches, changedTouches } };
+}
+
+test("either milk rail updates one amount and both thumbs with upward and downward drag", () => {
+  const screen = milkFixture();
+  for (const [side, start, finish, expected] of [
+    ["left", 250, 200, 185],
+    ["right", 200, 250, 120],
+  ]) {
+    assert.equal(
+      screen.rail(side).onStartShouldSetResponder(touch(finger("a", start))),
+      true,
+    );
+    screen.rail(side).onResponderGrant(touch(finger("a", start)));
+    screen.render();
+    assert.equal(screen.scroll().scrollEnabled, false);
+    screen.rail(side).onResponderMove(touch(finger("a", finish)));
+    screen.assertShared(expected);
+    screen.rail(side).onResponderEnd(touch(finger("a", finish), []));
+    screen.render();
+    assert.equal(screen.scroll().scrollEnabled, true);
+  }
+  screen.action("确定奶量").props.onPress();
+  screen.action("确定奶量").props.onPress();
+  assert.deepEqual(screen.confirmed, [120], "confirmation is one-shot");
+});
+
+test("milk rails retain the first finger until it ends and ignore a second finger release", () => {
+  const screen = milkFixture();
+  const a = finger("a", 250),
+    b = finger("b", 80);
+  screen.rail("left").onResponderGrant(touch(a));
+  screen.render();
+  assert.equal(
+    screen.rail("right").onStartShouldSetResponder(touch(b, [a, b])),
+    false,
+  );
+  screen.rail("right").onResponderGrant(touch(b, [a, b]));
+  screen
+    .rail("right")
+    .onResponderMove(touch(finger("b", 10), [a, finger("b", 10)]));
+  screen.rail("left").onResponderEnd(touch(b, [a]));
+  screen.assertShared(120);
+  assert.equal(
+    screen.scroll().scrollEnabled,
+    false,
+    "unrelated release does not end active drag",
+  );
+  screen.rail("left").onResponderMove(touch(b, [finger("a", 200), b]));
+  screen.assertShared(185);
+  screen.rail("left").onResponderEnd(touch(finger("a", 200), [b]));
+  screen.render();
+  assert.equal(screen.scroll().scrollEnabled, true);
+  screen.rail("right").onResponderMove(touch(finger("b", 10)));
+  screen.assertShared(185);
+});
+
+test("milk rail termination restores scrolling and cancel rejects stale drag and step callbacks", () => {
+  const screen = milkFixture();
+  screen.rail("right").onResponderGrant(touch(finger("a", 250)));
+  screen.rail("right").onResponderMove(touch(finger("a", 200)));
+  screen.rail("right").onResponderTerminate();
+  screen.assertShared(185);
+  assert.equal(screen.scroll().scrollEnabled, true);
+  assert.equal(
+    screen.rail("left").onMoveShouldSetResponder(touch(finger("b", 150))),
+    false,
+    "a page scroll must not become a milk drag halfway through",
+  );
+  const staleMove = screen.rail("right").onResponderMove;
+  const staleStep = screen.byId("milk-amount-increase").props.onPress;
+  screen.byId("milk-amount-cancel").props.onPress();
+  staleMove(touch(finger("a", 0)));
+  staleStep();
+  screen.byId("milk-amount-cancel").props.onPress();
+  screen.assertShared(185);
+  assert.equal(screen.canceled(), 1);
+});
+
+test("milk rails expose one accessible value with exact steps and invalid input blocks both sides", () => {
+  const screen = milkFixture(137.5);
+  assert.equal(
+    screen
+      .nodes()
+      .filter((node) => node.props.accessibilityRole === "adjustable").length,
+    1,
+  );
+  for (const side of ["left", "right"]) {
+    assert.equal(screen.rail(side).accessible, false);
+    assert.equal(screen.rail(side).focusable, false);
+  }
+  screen
+    .slider()
+    .onAccessibilityAction({ nativeEvent: { actionName: "increment" } });
+  screen.assertShared(142.5);
+  screen
+    .slider()
+    .onAccessibilityAction({ nativeEvent: { actionName: "decrement" } });
+  screen.assertShared(137.5);
+  screen.input().onChangeText("250");
+  screen.render();
+  screen
+    .slider()
+    .onAccessibilityAction({ nativeEvent: { actionName: "increment" } });
+  screen.assertShared(250);
+  screen.input().onChangeText("0");
+  screen.render();
+  screen
+    .slider()
+    .onAccessibilityAction({ nativeEvent: { actionName: "decrement" } });
+  screen.assertShared(0);
+  screen.input().onChangeText("251");
+  screen.render();
+  for (const side of ["left", "right"]) {
+    assert.equal(
+      screen.rail(side).onStartShouldSetResponder(touch(finger("a", 200))),
+      false,
+    );
+    screen.rail(side).onResponderGrant(touch(finger("a", 200)));
+  }
+  assert.equal(screen.action("确定奶量").props.disabled, true);
+  screen.action("确定奶量").props.onPress();
+  assert.deepEqual(screen.confirmed, []);
+});
+
+test("milk rail responsive geometry keeps both touch zones outside ticks and uses measured height", () => {
+  const screen = milkFixture();
+  screen.slider().onLayout({ nativeEvent: { layout: { width: 280 } } });
+  screen.render();
+  assert.equal(screen.slider().style.height, 300);
+  for (const side of ["left", "right"]) {
+    const style = screen.rail(side).style;
+    assert.ok((parseFloat(style.width) * 280) / 100 >= 44);
+    assert.equal(style[side], 0);
+    assert.ok(
+      parseFloat(style.width) < (90 / 336) * 100,
+      "zones do not overlap the bottle/ticks",
+    );
+  }
+  screen.rail("right").onResponderGrant(touch(finger("a", 250)));
+  screen.rail("right").onResponderMove(touch(finger("a", 225)));
+  screen.assertShared(160);
+  screen.rail("right").onResponderRelease(touch(finger("a", 225), []));
+  screen.render();
+  assert.equal(screen.scroll().scrollEnabled, true);
+});
+
+test("milk amount readout preserves every digit after repeated slider updates and editing", () => {
+  const screen = milkFixture();
+  assert.equal(screen.input().style.width, "100%");
+  assert.equal(screen.input().style.maxWidth, undefined);
+  const readout = screen.byId("milk-amount-display");
+  const overlay = screen
+    .nodes()
+    .find((node) => node.props.children?.includes(readout));
+  assert.equal(overlay.props.pointerEvents, "none");
+  assert.equal(overlay.props.accessible, false);
+  assert.equal(overlay.props.accessibilityElementsHidden, true);
+  assert.equal(overlay.props.importantForAccessibility, "no-hide-descendants");
+  for (const value of [120, 125, 250, 5, 135.5, 120]) {
+    screen.input().onFocus();
+    screen.render();
+    assert.equal(screen.byId("milk-amount-display"), undefined);
+    screen.input().onChangeText(String(value));
+    screen.input().onBlur();
+    screen.render();
+    const display = screen.byId("milk-amount-display").props;
+    assert.equal(display.children.join(""), String(value));
+    assert.equal(display.adjustsFontSizeToFit, true);
+    assert.equal(display.numberOfLines, 1);
+    assert.ok(display.style.lineHeight >= display.style.fontSize);
+    screen.rail("left").onResponderGrant(touch(finger("a", 200)));
+    screen.rail("left").onResponderMove(touch(finger("a", 190)));
+    screen.render();
+    assert.equal(
+      screen.byId("milk-amount-display").props.children.join(""),
+      screen.input().value,
+    );
+    screen.rail("left").onResponderRelease(touch(finger("a", 190), []));
+    screen.render();
+  }
+  assert.deepEqual(screen.confirmed, []);
+});
+
+test("bottle picker ceiling stays fixed and preserves an oversized initial decimal", () => {
+  for (const [initial, capacity, maximum] of [
+    [120, 250, 250],
+    [120, 150, 150],
+    [300.5, 250, 300.5],
+  ]) {
+    const screen = milkFixture(initial, "web", capacity);
+    assert.equal(screen.slider().accessibilityValue.max, maximum);
+    assert.equal(screen.slider()["aria-valuemax"], maximum);
+    screen.input().onChangeText(String(maximum + 1));
+    screen.render();
+    assert.equal(screen.action("确定奶量").props.disabled, true);
+    assert.equal(screen.slider().accessibilityValue.max, maximum);
+    screen.action("确定奶量").props.onPress();
+    assert.deepEqual(screen.confirmed, []);
+    screen.input().onChangeText(String(initial));
+    screen.render();
+    screen.action("确定奶量").props.onPress();
+    assert.deepEqual(screen.confirmed, [initial]);
+  }
+});
+
+test("milk input keeps Dynamic Type within the measured space for every editing digit", () => {
+  const screen = milkFixture(123.5);
+  for (const [width, expectedScale] of [
+    [358, 2.1733333333333333],
+    [240, 1.3866666666666667],
+  ]) {
+    screen.input().onLayout({ nativeEvent: { layout: { width } } });
+    screen.render();
+    assert.equal(screen.input().allowFontScaling, true);
+    assert.equal(screen.input().maxFontSizeMultiplier, expectedScale);
+    assert.equal(screen.input().value, "123.5");
+    assert.equal(
+      screen.byId("milk-amount-display").props.children.join(""),
+      "123.5",
+    );
+    screen.input().onFocus();
+    screen.render();
+    assert.equal(screen.byId("milk-amount-display"), undefined);
+    assert.equal(screen.input().maxFontSizeMultiplier, expectedScale);
+    screen.input().onBlur();
+    screen.render();
+  }
+  for (const width of [0, -1, NaN]) {
+    screen.input().onLayout({ nativeEvent: { layout: { width } } });
+    screen.render();
+    assert.equal(screen.input().maxFontSizeMultiplier, 1.3866666666666667);
+  }
+  assert.deepEqual(screen.confirmed, []);
+});
+
+test("milk slider circles and touch regions are enlarged on both sides", () => {
+  const screen = milkFixture();
+  for (const width of [280, 336]) {
+    screen.slider().onLayout({ nativeEvent: { layout: { width } } });
+    screen.render();
+    for (const side of ["left", "right"]) {
+      const thumb = screen.byId(`milk-amount-thumb-${side}`).props;
+      assert.equal(thumb.width, 60);
+      assert.equal(thumb.height, 60);
+      assert.ok((thumb.width * width) / 336 >= 50);
+      const area = screen.rail(side).style;
+      assert.ok((parseFloat(area.width) * width) / 100 >= 73);
+      assert.ok(
+        (parseFloat(area.height) * screen.slider().style.height) / 100 >= 216,
+      );
+    }
+  }
 });

@@ -404,10 +404,10 @@ test("transaction outcome remains visible when product loading later fails", () 
 });
 
 test("support translations accept later locales with an English fallback", () => {
-  const future = createSupportTranslator("fr-FR", {
-    "support.title": "Un café",
+  const future = createSupportTranslator("nl-NL", {
+    "support.title": "Een koffie",
   });
-  assert.equal(future("support.title"), "Un café");
+  assert.equal(future("support.title"), "Een koffie");
   assert.equal(future("support.action.select"), "Choose an amount");
   assert.equal(
     createSupportTranslator("zh-Hans")("support.action.select"),

@@ -5,7 +5,7 @@ export const familyBackupEnglish = {
   importBlocked:
     "This file contains exported family records. To protect family privacy, it cannot be imported into personal records or a shared family, even offline. Your existing records are unchanged.",
   save: "Save a family backup",
-  download: "Download and export family backup",
+  download: "Download family backup",
   contents:
     "Every active family member can download the latest confirmed server data: baby profile, all records, photo, shared reminders and play data. The JSON file is unencrypted and contains private family information; store it privately.",
   limits:
@@ -28,7 +28,7 @@ const translations: Record<TranslatedLocale, Record<BackupText, string>> = {
     importBlocked:
       "這是家庭共享記錄匯出檔案。為保護家庭隱私，不能將其匯入個人記錄或共享家庭，離線時也不支援。現有記錄未變更。",
     save: "儲存家庭記錄備份",
-    download: "下載並匯出家庭備份",
+    download: "下載家庭備份",
     contents:
       "每位目前家庭成員都可下載伺服器已確認的最新資料，包括寶寶檔案、全部記錄、照片、共享提醒和早教資料。JSON 檔案未加密，含家庭私人資訊，請妥善保存。",
     limits:
@@ -46,7 +46,7 @@ const translations: Record<TranslatedLocale, Record<BackupText, string>> = {
     importBlocked:
       "Ce fichier contient des données familiales exportées. Pour protéger la vie privée de la famille, il ne peut pas être importé dans les données personnelles ou une famille partagée, même hors ligne. Vos données existantes restent inchangées.",
     save: "Enregistrer une sauvegarde familiale",
-    download: "Télécharger et exporter la sauvegarde familiale",
+    download: "Télécharger la sauvegarde",
     contents:
       "Chaque membre actif peut télécharger les dernières données confirmées par le serveur : profil du bébé, tous les enregistrements, photo, rappels partagés et activités de jeu. Le fichier JSON n’est pas chiffré et contient des informations familiales privées ; conservez-le en lieu sûr.",
     limits:
@@ -66,7 +66,7 @@ const translations: Record<TranslatedLocale, Record<BackupText, string>> = {
     importBlocked:
       "Diese Datei enthält exportierte Familiendaten. Zum Schutz der Privatsphäre der Familie kann sie nicht in persönliche Einträge oder eine gemeinsame Familie importiert werden, auch nicht offline. Deine vorhandenen Einträge bleiben unverändert.",
     save: "Familiensicherung speichern",
-    download: "Familiensicherung herunterladen und exportieren",
+    download: "Familiensicherung laden",
     contents:
       "Jedes aktive Familienmitglied kann die neuesten vom Server bestätigten Daten herunterladen: Babyprofil, alle Einträge, Foto, gemeinsame Erinnerungen und Spieldaten. Die JSON-Datei ist unverschlüsselt und enthält private Familiendaten; bewahre sie geschützt auf.",
     limits:
@@ -85,7 +85,7 @@ const translations: Record<TranslatedLocale, Record<BackupText, string>> = {
     importBlocked:
       "इस फ़ाइल में परिवार के निर्यात किए गए रिकॉर्ड हैं। परिवार की गोपनीयता की रक्षा के लिए इसे व्यक्तिगत रिकॉर्ड या साझा परिवार में आयात नहीं किया जा सकता, ऑफ़लाइन भी नहीं। आपके मौजूदा रिकॉर्ड नहीं बदले हैं।",
     save: "परिवार का बैकअप सहेजें",
-    download: "परिवार का बैकअप डाउनलोड और एक्सपोर्ट करें",
+    download: "परिवार का बैकअप डाउनलोड करें",
     contents:
       "परिवार का हर सक्रिय सदस्य सर्वर पर पुष्टि किए गए नवीनतम डेटा को डाउनलोड कर सकता है: बच्चे की प्रोफ़ाइल, सभी रिकॉर्ड, फ़ोटो, साझा रिमाइंडर और खेल का डेटा। JSON फ़ाइल एन्क्रिप्ट नहीं होती और उसमें परिवार की निजी जानकारी होती है; इसे सुरक्षित रखें।",
     limits:
@@ -105,7 +105,7 @@ const translations: Record<TranslatedLocale, Record<BackupText, string>> = {
     importBlocked:
       "Questo file contiene dati familiari esportati. Per tutelare la privacy della famiglia, non può essere importato nei dati personali o in una famiglia condivisa, neanche offline. I dati esistenti non sono stati modificati.",
     save: "Salva un backup familiare",
-    download: "Scarica ed esporta il backup familiare",
+    download: "Scarica backup familiare",
     contents:
       "Ogni membro attivo può scaricare gli ultimi dati confermati dal server: profilo del bambino, tutti i registri, foto, promemoria condivisi e dati di gioco. Il file JSON non è crittografato e contiene informazioni familiari private; conservalo in modo sicuro.",
     limits:
@@ -124,7 +124,7 @@ const translations: Record<TranslatedLocale, Record<BackupText, string>> = {
     importBlocked:
       "このファイルには書き出した家族の記録が含まれています。家族のプライバシーを守るため、オフラインでも個人の記録や共有家族には読み込めません。既存の記録は変更されていません。",
     save: "ファミリーバックアップを保存",
-    download: "ファミリーバックアップをダウンロード・書き出し",
+    download: "家族のバックアップをダウンロード",
     contents:
       "現在のファミリーメンバーは全員、サーバーで確定した最新データをダウンロードできます。赤ちゃんのプロフィール、全記録、写真、共有リマインダー、あそびのデータが含まれます。JSON ファイルは暗号化されず、家族の個人情報を含むため、安全に保管してください。",
     limits:
@@ -144,7 +144,7 @@ const translations: Record<TranslatedLocale, Record<BackupText, string>> = {
     importBlocked:
       "이 파일에는 내보낸 가족 기록이 포함되어 있습니다. 가족의 개인정보 보호를 위해 오프라인에서도 개인 기록이나 공유 가족으로 가져올 수 없습니다. 기존 기록은 변경되지 않았습니다.",
     save: "가족 백업 저장",
-    download: "가족 백업 다운로드 및 내보내기",
+    download: "가족 백업 다운로드",
     contents:
       "현재 가족 구성원은 누구나 서버에서 확인된 최신 데이터를 다운로드할 수 있습니다. 아기 프로필, 모든 기록, 사진, 공유 알림, 놀이 데이터가 포함됩니다. JSON 파일은 암호화되지 않으며 가족의 개인 정보를 포함하므로 안전하게 보관하세요.",
     limits:
@@ -163,7 +163,7 @@ const translations: Record<TranslatedLocale, Record<BackupText, string>> = {
     importBlocked:
       "Este archivo contiene registros familiares exportados. Para proteger la privacidad de la familia, no se puede importar a los registros personales ni a una familia compartida, tampoco sin conexión. Tus registros existentes no han cambiado.",
     save: "Guardar una copia de seguridad familiar",
-    download: "Descargar y exportar la copia de seguridad familiar",
+    download: "Descargar copia de seguridad",
     contents:
       "Cada miembro activo puede descargar los últimos datos confirmados por el servidor: perfil del bebé, todos los registros, foto, recordatorios compartidos y datos de juego. El archivo JSON no está cifrado y contiene información familiar privada; guárdalo de forma segura.",
     limits:
@@ -183,7 +183,7 @@ const translations: Record<TranslatedLocale, Record<BackupText, string>> = {
     importBlocked:
       "ไฟล์นี้มีบันทึกครอบครัวที่ส่งออกมา เพื่อปกป้องความเป็นส่วนตัวของครอบครัว จึงไม่สามารถนำเข้าไปยังบันทึกส่วนตัวหรือครอบครัวที่แชร์ได้ แม้ขณะออฟไลน์ บันทึกเดิมของคุณไม่มีการเปลี่ยนแปลง",
     save: "บันทึกข้อมูลสำรองของครอบครัว",
-    download: "ดาวน์โหลดและส่งออกข้อมูลสำรองของครอบครัว",
+    download: "ดาวน์โหลดข้อมูลสำรอง",
     contents:
       "สมาชิกปัจจุบันทุกคนดาวน์โหลดข้อมูลล่าสุดที่เซิร์ฟเวอร์ยืนยันแล้วได้ ได้แก่ โปรไฟล์เด็ก บันทึกทั้งหมด รูปภาพ การเตือนที่แชร์ และข้อมูลการเล่น ไฟล์ JSON ไม่ได้เข้ารหัสและมีข้อมูลส่วนตัวของครอบครัว โปรดเก็บรักษาอย่างปลอดภัย",
     limits:
@@ -202,7 +202,7 @@ const translations: Record<TranslatedLocale, Record<BackupText, string>> = {
     importBlocked:
       "Tệp này chứa các bản ghi gia đình đã xuất. Để bảo vệ quyền riêng tư của gia đình, không thể nhập tệp vào bản ghi cá nhân hoặc gia đình dùng chung, kể cả khi ngoại tuyến. Các bản ghi hiện có của bạn không thay đổi.",
     save: "Lưu bản sao lưu gia đình",
-    download: "Tải xuống và xuất bản sao lưu gia đình",
+    download: "Tải bản sao lưu gia đình",
     contents:
       "Mỗi thành viên hiện tại đều có thể tải dữ liệu mới nhất đã được máy chủ xác nhận: hồ sơ bé, toàn bộ bản ghi, ảnh, lời nhắc chung và dữ liệu hoạt động chơi. Tệp JSON không được mã hóa và chứa thông tin riêng tư của gia đình; hãy lưu giữ an toàn.",
     limits:

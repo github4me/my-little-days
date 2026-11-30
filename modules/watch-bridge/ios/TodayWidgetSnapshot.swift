@@ -14,11 +14,22 @@ struct TodayWidgetSnapshot: Codable, Equatable {
   var formattingLocale: String?
   let feedMl: Double
   let diaperCount: Int
-  let sleepMinutes: Double
-  let updatedAt: Date
+  var sleepMinutes: Double
+  /// Optional for existing v1 snapshots. No record body or identity is stored.
+  var lastFeedAt: Date?
+  var lastSleepEndedAt: Date?
+  var sleepStartedAt: Date?
+  /// Effective origin for today's accumulated sleep while a timer is running.
+  /// It stays fixed as the clock advances; older v1 snapshots omit it.
+  var sleepTotalAnchor: Date?
+  var sleepControlPending: Bool?
+  var sleepControlNeedsReview: Bool?
+  var updatedAt: Date
   let expiresAt: Date
 
   static let kind = "LittleDaysToday"
+  /// Single-counter Lock Screen widgets (feed, sleep). They read the same snapshot.
+  static let lockKinds = ["LittleDaysLockFeed", "LittleDaysLockSleep"]
   static let filename = "today-v1.json"
   static let supportedLocales = [
     "en", "zh-Hans", "zh-Hant", "fr", "de", "hi",
@@ -34,7 +45,8 @@ struct TodayWidgetSnapshot: Codable, Equatable {
   init(schemaVersion: Int, binding: String, day: String, timeZone: String,
     language: String, locale: String? = nil, formattingLocale: String? = nil,
     feedMl: Double, diaperCount: Int, sleepMinutes: Double, updatedAt: Date,
-    expiresAt: Date) {
+    expiresAt: Date, lastFeedAt: Date? = nil, lastSleepEndedAt: Date? = nil,
+    sleepStartedAt: Date? = nil, sleepTotalAnchor: Date? = nil) {
     self.schemaVersion = schemaVersion
     self.binding = binding
     self.day = day
@@ -45,6 +57,10 @@ struct TodayWidgetSnapshot: Codable, Equatable {
     self.feedMl = feedMl
     self.diaperCount = diaperCount
     self.sleepMinutes = sleepMinutes
+    self.lastFeedAt = lastFeedAt
+    self.lastSleepEndedAt = lastSleepEndedAt
+    self.sleepStartedAt = sleepStartedAt
+    self.sleepTotalAnchor = sleepTotalAnchor
     self.updatedAt = updatedAt
     self.expiresAt = expiresAt
   }
@@ -86,11 +102,19 @@ struct TodayWidgetSnapshot: Codable, Equatable {
   }
 
   func isCurrent(at date: Date, calendar: Calendar = localCalendar) -> Bool {
+    isAvailable(at: date, calendar: calendar) && day == Self.dayKey(date, calendar: calendar)
+  }
+
+  // Elapsed clocks can cross midnight, but must never extend the phone's access
+  // lease. Home Screen totals still use isCurrent and stop at the day boundary.
+  func isAvailable(at date: Date, calendar: Calendar = localCalendar) -> Bool {
     schemaVersion == 1 && date < expiresAt && updatedAt <= date.addingTimeInterval(60)
-      && day == Self.dayKey(date, calendar: calendar)
+      && day == Self.dayKey(updatedAt, calendar: calendar)
       && timeZone == calendar.timeZone.identifier
       && feedMl.isFinite && feedMl >= 0 && diaperCount >= 0
       && sleepMinutes.isFinite && sleepMinutes >= 0
+      && (sleepTotalAnchor == nil || (sleepStartedAt != nil
+        && sleepTotalAnchor!.timeIntervalSince1970.isFinite && sleepTotalAnchor! <= updatedAt))
   }
 
   func hasSameContent(as other: Self) -> Bool {
@@ -98,11 +122,107 @@ struct TodayWidgetSnapshot: Codable, Equatable {
       && language == other.language && resolvedLocale == other.resolvedLocale
       && resolvedFormattingLocale == other.resolvedFormattingLocale && feedMl == other.feedMl
       && diaperCount == other.diaperCount
-      && displaySleepHours == other.displaySleepHours
+      && sleepTotalAnchor == other.sleepTotalAnchor
+      && (sleepTotalAnchor != nil || displaySleepMinutes == other.displaySleepMinutes)
+      && lastFeedAt == other.lastFeedAt
+      && lastSleepEndedAt == other.lastSleepEndedAt && sleepStartedAt == other.sleepStartedAt
   }
 
-  // One rounding policy for rendering and reload deduplication, including ties.
-  var displaySleepHours: Double { (sleepMinutes / 6).rounded() / 10 }
+  func elapsedFeedMinutes(at date: Date) -> Double? {
+    elapsedMinutes(since: lastFeedAt, at: date)
+  }
+
+  func isSleeping(at date: Date) -> Bool {
+    elapsedMinutes(since: sleepStartedAt, at: date) != nil
+  }
+
+  func elapsedSleepMinutes(at date: Date) -> Double? {
+    elapsedMinutes(since: isSleeping(at: date) ? sleepStartedAt : lastSleepEndedAt, at: date)
+  }
+
+  private func elapsedMinutes(since anchor: Date?, at date: Date) -> Double? {
+    guard let anchor, anchor.timeIntervalSince1970.isFinite,
+          date.timeIntervalSince1970.isFinite, anchor <= date else { return nil }
+    // Never round up an elapsed counter to a minute that has not passed.
+    return floor(date.timeIntervalSince(anchor) / 60)
+  }
+
+  func elapsedTimelineDates(from now: Date, calendar: Calendar = localCalendar,
+    liveText: Bool = false) -> [Date] {
+    guard isAvailable(at: now, calendar: calendar) else { return [now] }
+    let boundary = min(expiresAt, now.addingTimeInterval(86_400))
+    var dates = [now]
+    if !liveText && (elapsedFeedMinutes(at: now) != nil || elapsedSleepMinutes(at: now) != nil) {
+      // Older systems cannot archive the live units formatter. Keep their
+      // fallback at five minutes, not 1,440 whole-widget entries per day.
+      var next = now.addingTimeInterval(300)
+      while next < boundary {
+        dates.append(next)
+        next = next.addingTimeInterval(300)
+      }
+    }
+    dates.append(boundary)
+    return dates
+  }
+
+  func timelineDates(from now: Date, calendar: Calendar = localCalendar,
+    liveText: Bool = false) -> [Date] {
+    let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? expiresAt
+    let boundary = min(tomorrow, expiresAt)
+    guard boundary > now else { return [now] }
+    var dates = [now]
+    if isCurrent(at: now, calendar: calendar) {
+      // Localized compact daily totals keep their existing typography. Only a
+      // running total needs periodic layout; live elapsed text needs no entries.
+      dates += elapsedTimelineDates(from: now, calendar: calendar,
+        liveText: liveText && liveSleepTotalAnchor(at: now, calendar: calendar) == nil)
+        .filter { $0 > now && $0 < boundary }
+    }
+    dates.append(boundary)
+    return dates
+  }
+
+  // Rendering and reload deduplication use the same complete-minute precision.
+  var displaySleepMinutes: Double { floor(sleepMinutes) }
+
+  func liveSleepTotalAnchor(at date: Date, calendar: Calendar = localCalendar) -> Date? {
+    guard isCurrent(at: date, calendar: calendar), isSleeping(at: date),
+          let sleepTotalAnchor, sleepTotalAnchor <= date else { return nil }
+    return sleepTotalAnchor
+  }
+
+  func displaySleepMinutes(at date: Date, calendar: Calendar = localCalendar) -> Double {
+    guard let anchor = liveSleepTotalAnchor(at: date, calendar: calendar) else { return displaySleepMinutes }
+    return floor(date.timeIntervalSince(anchor) / 60)
+  }
+
+  // Shortening access takes effect immediately. Repeated extensions alone can
+  // wait for the existing 15-minute heartbeat; never extend a server lease here.
+  func needsPublication(replacing previous: Self, at now: Date,
+    calendar: Calendar = localCalendar) -> Bool {
+    !hasSameContent(as: previous) || !previous.isCurrent(at: now, calendar: calendar)
+      || now < previous.updatedAt || now.timeIntervalSince(previous.updatedAt) >= 900
+      || expiresAt < previous.expiresAt
+  }
+
+  @available(iOS 16.0, macOS 13.0, *)
+  static func durationStyle(locale: Locale, wide: Bool = false) -> Duration.UnitsFormatStyle {
+    .units(allowed: [.hours, .minutes], width: wide ? .wide : .narrow,
+      zeroValueUnits: .hide, fractionalPart: .hide(rounded: .down)).locale(locale)
+  }
+
+  @available(iOS 16.0, macOS 13.0, *)
+  static func formattedDuration(minutes: Double, locale: Locale, wide: Bool = false) -> String {
+    String(attributedDuration(minutes: minutes, locale: locale, wide: wide).characters)
+  }
+
+  @available(iOS 16.0, macOS 13.0, *)
+  static func attributedDuration(minutes: Double, locale: Locale, wide: Bool = false) -> AttributedString {
+    guard minutes.isFinite, minutes >= 0, minutes < Double(Int64.max) / 60 else {
+      return AttributedString("—")
+    }
+    return Duration.seconds(floor(minutes) * 60).formatted(durationStyle(locale: locale, wide: wide).attributed)
+  }
 
   #if os(iOS)
   static func fileURL() -> URL? {

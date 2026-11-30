@@ -23,6 +23,7 @@ export class SupportPurchaseRequestGate {
         token: number;
         kind: "request" | "recovery";
         productId: SupportProductId;
+        attemptId: string | null;
         transactionKey: string | null;
         phase: "requesting" | "pending" | "uncertain" | "transaction";
       }
@@ -32,13 +33,14 @@ export class SupportPurchaseRequestGate {
     return this.active?.productId ?? null;
   }
 
-  tryAcquire(productId: SupportProductId): number | null {
+  tryAcquire(productId: SupportProductId, attemptId?: string): number | null {
     if (this.active) return null;
     const token = this.nextToken++;
     this.active = {
       token,
       kind: "request",
       productId,
+      attemptId: attemptId?.toLowerCase() ?? null,
       transactionKey: null,
       phase: "requesting",
     };
@@ -58,18 +60,40 @@ export class SupportPurchaseRequestGate {
     return true;
   }
 
+  ownsRequest(token: number): boolean {
+    return this.active?.kind === "request" && this.active.token === token;
+  }
+
+  acceptsRequestError(token: number): boolean {
+    return this.ownsRequest(token) && this.active?.transactionKey === null;
+  }
+
   adoptRecoveryTransaction(
     productId: SupportProductId,
     transactionKey: string,
+    attemptId?: string | null,
   ): boolean {
     if (!this.active) {
       this.active = {
         token: this.nextToken++,
         kind: "recovery",
         productId,
+        attemptId: attemptId?.toLowerCase() ?? null,
         transactionKey,
         phase: "transaction",
       };
+    } else if (
+      this.active.kind === "request" &&
+      this.active.transactionKey === null &&
+      this.active.productId === productId &&
+      this.active.attemptId !== null &&
+      this.active.attemptId === attemptId?.toLowerCase()
+    ) {
+      // Ask to Buy can finish after requestPurchase has returned a deferred
+      // error. Only Apple's echoed per-attempt UUID may associate that update;
+      // a matching SKU or timestamp cannot distinguish an older purchase.
+      this.active.transactionKey = transactionKey;
+      this.active.phase = "transaction";
     }
     return this.active.transactionKey === transactionKey;
   }

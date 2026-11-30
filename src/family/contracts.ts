@@ -41,6 +41,9 @@ export type FullFamilySnapshot = FamilySnapshot & {
   crossMemberTimerCompletionEnabled?: boolean;
   // Never send replacement envelopes to an older API that omits this flag.
   conflictReplacementEnabled?: boolean;
+  collaborativeEditingEnabled?: boolean;
+  childDirectorySchemaVersion?: number;
+  sleepStartId?: string;
   profile: State["profile"];
   entries: SharedEntryRecord[];
   careRecords: SharedRecord<{ record: CareRecord }>[];
@@ -54,6 +57,18 @@ export type FamilyCapabilities = {
   maxSeedBytes: number;
   extrasSchemaVersion?: 1;
   conflictReplacementEnabled?: boolean;
+  collaborativeEditingEnabled?: boolean;
+};
+export type SleepFeedSnapshot = {
+  schemaVersion: 1;
+  familyId: string;
+  userId: string;
+  membershipId: string;
+  historyId: string;
+  role: FamilyRole;
+  revision: string;
+  sleepStartId?: string;
+  entries: SharedEntryRecord[];
 };
 export type FamilyActivation = {
   operationId: string;
@@ -62,6 +77,24 @@ export type FamilyActivation = {
   historyId: string;
   seedDigest: string;
   snapshot: FullFamilySnapshot;
+};
+// A family created from every child profile on the device. `primary` is the
+// same activation the single-child route returns for the first child.
+export type MultiChildFamilyActivation = {
+  primary: FamilyActivation;
+  additionalChildren: {
+    localChildId: string;
+    childId: string;
+    seedDigest: string;
+  }[];
+};
+export type FamilyChildrenCapabilities = {
+  multiChildSchemaVersion: number;
+  canAddChild: boolean;
+  maxChildren: number;
+  canDeleteChild?: boolean;
+  // Present and true only on a service that accepts POST /v3/families.
+  canImportChildren?: boolean;
 };
 export type CreateFullFamily = {
   operationId: string;
@@ -76,6 +109,8 @@ export type RecordOperation = Omit<FeedOperation, "feed"> & {
   extraRecord?: FamilyExtraRecord;
   replacesOperationId?: string;
   timerCompletion?: "sleep" | "feed";
+  editPolicy?: "last-server-save-wins-v1" | "first-delete-wins-v1";
+  observedSleepStartId?: string;
 };
 export type FamilyRole = "owner" | "caregiver";
 export type FamilyUser = { id: string; displayName: string; email: string };
@@ -154,5 +189,9 @@ export type FeedReceipt = {
   operationId: string;
   historyId: string;
   revision: string;
+  sleepActionIgnored?: boolean;
 };
+export const isSleepStartId = (value: unknown): value is string =>
+  typeof value === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 export type FamilyApiError = { code: string };

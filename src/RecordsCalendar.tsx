@@ -1,4 +1,4 @@
-import React, { useContext, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -83,6 +83,9 @@ export default function RecordsCalendar({
   onDelete,
   authorLabel,
   canEdit,
+  canDelete = canEdit,
+  embedded = false,
+  active = true,
 }: {
   entries: Entry[];
   now: number;
@@ -90,6 +93,9 @@ export default function RecordsCalendar({
   onDelete: (entry: Entry) => void;
   authorLabel?: (id: string) => string;
   canEdit?: (id: string) => boolean;
+  canDelete?: (id: string) => boolean;
+  embedded?: boolean;
+  active?: boolean;
 }) {
   const c = useContext(Theme);
   const { fontScale } = useWindowDimensions();
@@ -111,6 +117,14 @@ export default function RecordsCalendar({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [visibleRecordCount, setVisibleRecordCount] = useState(3);
   const pendingAction = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (active) return;
+    // Hidden summary content must not retain an independent native overlay.
+    setFiltersOpen(false);
+    setDatePicker(false);
+    setSelectedId(null);
+    pendingAction.current = null;
+  }, [active]);
   const verticalScroll = useRef<ScrollView>(null);
   const today = shiftCalendarDay(new Date(now), 0);
   const date = chosenDay ? parseCalendarDay(chosenDay)! : today;
@@ -159,6 +173,7 @@ export default function RecordsCalendar({
     shiftCalendarDay(days[days.length - 1], 1),
   );
   const fills = { feed: c.feed, diaper: c.diaper, sleep: c.sleep };
+  const DetailsContainer = embedded ? View : Card;
   function chooseDate(next: Date) {
     setChosenDay(calendarDayKey(next > today ? today : next));
     setVisibleRecordCount(3);
@@ -382,7 +397,8 @@ export default function RecordsCalendar({
           <T style={{ fontSize: 28 }}>›</T>
         </Pressable>
       </View>
-      {datePicker &&
+      {active &&
+        datePicker &&
         (Platform.OS === "web" ? (
           <View style={{ gap: 8 }}>
             <TextInput
@@ -666,7 +682,13 @@ export default function RecordsCalendar({
           )}
         </T>
       )}
-      <Card style={{ padding: 14, gap: 6 }}>
+      <DetailsContainer
+        style={
+          embedded
+            ? { paddingTop: 12, gap: 6, borderTopWidth: 1, borderColor: c.line }
+            : { padding: 14, gap: 6 }
+        }
+      >
         <T
           accessibilityRole="header"
           style={{ fontSize: 17, fontWeight: "700" }}
@@ -712,9 +734,9 @@ export default function RecordsCalendar({
             onPress={() => setVisibleRecordCount(3)}
           />
         )}
-      </Card>
+      </DetailsContainer>
       <Modal
-        visible={filtersOpen}
+        visible={active && filtersOpen}
         transparent
         animationType="none"
         onRequestClose={() => setFiltersOpen(false)}
@@ -748,14 +770,14 @@ export default function RecordsCalendar({
         </SafeAreaView>
       </Modal>
       <Modal
-        visible={!!selectedEntry}
+        visible={active && !!selectedEntry}
         transparent
         animationType="none"
         onRequestClose={() => setSelectedId(null)}
         onDismiss={() => {
           const action = pendingAction.current;
           pendingAction.current = null;
-          action?.();
+          if (active) action?.();
         }}
       >
         <SafeAreaView
@@ -861,7 +883,7 @@ export default function RecordsCalendar({
                     action="delete"
                     accessibilityLabel={t("删除记录")}
                     accessibilityHint={t("打开删除确认")}
-                    disabled={canEdit && !canEdit(selectedEntry.id)}
+                    disabled={canDelete && !canDelete(selectedEntry.id)}
                     onPress={() => act(() => onDelete(selectedEntry))}
                   />
                 </View>

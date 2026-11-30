@@ -3,6 +3,7 @@ import ExpoModulesCore
 import Foundation
 import UIKit
 import WatchConnectivity
+import WidgetKit
 
 private struct WatchInboxItem: Codable {
   let command: String
@@ -32,6 +33,8 @@ private final class WatchBridgeTransport: NSObject, WCSessionDelegate {
   private let maximumMessageBytes = 32_768
   private let maximumCommands = 1_000
   private let maximumReceipts = 4_000
+  // Read and written only on the main queue. WCSession activation is asynchronous.
+  private var activationPending = false
   var commandReceived: (() -> Void)?
 
   private func failure(_ code: String) -> NSError {
@@ -84,15 +87,35 @@ private final class WatchBridgeTransport: NSObject, WCSessionDelegate {
   }
 
   func activate() {
+    if Thread.isMainThread {
+      activateOnMain()
+    } else {
+      DispatchQueue.main.async { [weak self] in self?.activateOnMain() }
+    }
+  }
+
+  func refreshWidgetAfterAppTransition() {
+    // Queue behind any committed publication/clearing. Requesting a WidgetKit
+    // reload does not renew access, replay Watch commands or contact the API.
+    queue.async { TodayWidgetPublisher.refreshAfterAppTransition() }
+    // Reads the stored state only. Repairs an activity the system refused to
+    // start in the background, or one left asking for the app.
+    queue.async { SleepLiveActivity.reconcile(grace: true) }
+  }
+
+  private func activateOnMain() {
     guard WCSession.isSupported() else { return }
-    WCSession.default.delegate = self
-    WCSession.default.activate()
+    let session = WCSession.default
+    session.delegate = self
+    guard session.activationState == .notActivated, !activationPending else { return }
+    activationPending = true
+    session.activate()
   }
 
   func pending() throws -> [String] {
     try queue.sync {
       let value = try load()
-      return value.order.compactMap { value.commands[$0]?.command }
+      return value.order.compactMap { value.commands[$0]?.command } + (try SleepControlStore.shared().pendingCommands())
     }
   }
 
@@ -113,10 +136,23 @@ private final class WatchBridgeTransport: NSObject, WCSessionDelegate {
       context["bridgeId"] = value.bridgeId
       context["sequence"] = value.sequence
       context["publishedAt"] = ISO8601DateFormatter().string(from: Date())
-      let widgetContext = context
+      let phone = context.removeValue(forKey: "phone")
+      var widgetContext = context
+      if let phone {
+        widgetContext = phone as? [String: Any] ?? [:]
+        widgetContext["generation"] = value.generation
+        widgetContext["bridgeId"] = value.bridgeId
+      }
       context.removeValue(forKey: "widgetTotals")
+      context.removeValue(forKey: "widgetLastFeedAt")
+      context.removeValue(forKey: "widgetLastSleepEndedAt")
+      context.removeValue(forKey: "widgetSleepStartedAt")
+      context.removeValue(forKey: "widgetSleepTotalAnchor")
       value.context = try stringify(context)
       try save(value)
+      try SleepControlStore.shared().publish(widgetContext)
+      if #available(iOS 18.0, *) { ControlCenter.shared.reloadControls(ofKind: SleepControlStore.kind) }
+      SleepLiveActivity.reconcile(grace: false)
       do { try TodayWidgetPublisher.publish(widgetContext) }
       catch { NSLog("LittleDays: widget snapshot update failed") }
       return value.context!
@@ -135,6 +171,14 @@ private final class WatchBridgeTransport: NSObject, WCSessionDelegate {
             ["saved", "pending", "shared", "rejected"].contains(status) else {
         throw failure("invalid-receipt")
       }
+      if try SleepControlStore.shared().acknowledge(ack) {
+        WidgetCenter.shared.reloadTimelines(ofKind: TodayWidgetSnapshot.kind)
+        TodayWidgetSnapshot.lockKinds.forEach { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
+        if #available(iOS 18.0, *) { ControlCenter.shared.reloadControls(ofKind: SleepControlStore.kind) }
+        SleepLiveActivity.reconcile(grace: false)
+        return nil
+      }
+      if ack["source"] as? String == "sleep-control" { return nil }
       var value = try load()
       let expectedBridge = ack["bridgeId"] as? String ?? value.bridgeId
       if let oldJSON = value.receipts[id] {
@@ -142,9 +186,12 @@ private final class WatchBridgeTransport: NSObject, WCSessionDelegate {
         guard old["workspaceKey"] as? String == workspace,
               old["generation"] as? Int == generation,
               old["bridgeId"] as? String == expectedBridge else { throw failure("receipt-context-mismatch") }
-        let oldStatus = old["status"] as? String
-        if ["saved", "shared", "rejected"].contains(oldStatus ?? "") ||
-           (oldStatus == status && old["error"] as? String == ack["error"] as? String) {
+        // A rejection cannot become a successful save, but its review detail
+        // can change or be resolved on iPhone. Previously every terminal ack
+        // was frozen here, leaving deleted/discarded conflicts on the Watch.
+        var nextContent = ack
+        nextContent["bridgeId"] = expectedBridge
+        if !WatchReceiptPolicy.shouldReplace(old, with: nextContent) {
           return value.confirmedReceipts[id] == oldJSON ? nil : oldJSON
         }
       }
@@ -202,6 +249,13 @@ private final class WatchBridgeTransport: NSObject, WCSessionDelegate {
       context.removeValue(forKey: "widgetTotals")
       value.context = try stringify(context)
       try save(value)
+      do { try SleepControlStore.shared().suspend() }
+      catch { widgetCleanupError = error }
+      if #available(iOS 18.0, *) { ControlCenter.shared.reloadControls(ofKind: SleepControlStore.kind) }
+      // Sign-out, removal and switching end the Lock Screen activity at once.
+      // A plain suspension (launch, session check) waits for the publication
+      // that normally follows, so a running activity does not flicker.
+      if invalidate { SleepLiveActivity.endNow() } else { SleepLiveActivity.reconcile(grace: true) }
       do { try TodayWidgetPublisher.clear() }
       catch { widgetCleanupError = error }
       return value.context!
@@ -223,6 +277,16 @@ private final class WatchBridgeTransport: NSObject, WCSessionDelegate {
     }
   }
 
+  func suspendPhoneRecording() throws {
+    try queue.sync {
+      try SleepControlStore.shared().suspend()
+      if #available(iOS 18.0, *) {
+        ControlCenter.shared.reloadControls(ofKind: SleepControlStore.kind)
+      }
+      SleepLiveActivity.reconcile(grace: true)
+    }
+  }
+
   private func receive(_ json: String) throws -> [String: Any] {
     let result = try queue.sync { () throws -> [String: Any] in
       let command = try parse(json)
@@ -230,9 +294,10 @@ private final class WatchBridgeTransport: NSObject, WCSessionDelegate {
             let record = command["recordId"] as? String, !record.isEmpty, record.count <= 128,
             let workspace = command["workspaceKey"] as? String,
             let bridgeId = command["bridgeId"] as? String, UUID(uuidString: bridgeId) != nil,
+            command["source"] == nil,
             let generation = command["generation"] as? Int,
             let kind = command["kind"] as? String,
-            ["create", "finish-sleep", "finish-feed", "resolve-conflict"].contains(kind) else {
+            ["create", "finish-sleep", "finish-feed", "discard-feed", "resolve-conflict"].contains(kind) else {
         throw failure("invalid-command")
       }
       var value = try load()
@@ -295,10 +360,17 @@ private final class WatchBridgeTransport: NSObject, WCSessionDelegate {
   }
 
   func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+    DispatchQueue.main.async { [weak self] in self?.activationPending = false }
     if activationState == .activated { restoreContext() }
   }
   func sessionDidBecomeInactive(_ session: WCSession) {}
-  func sessionDidDeactivate(_ session: WCSession) { session.activate() }
+  func sessionDidDeactivate(_ session: WCSession) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.activationPending = false
+      self.activateOnMain()
+    }
+  }
   func sessionWatchStateDidChange(_ session: WCSession) { restoreContext() }
   func sessionReachabilityDidChange(_ session: WCSession) { if session.isReachable { restoreContext() } }
   func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
@@ -335,13 +407,17 @@ public final class LittleDaysWatchBridgeModule: Module {
     Events("commandReceived")
     OnCreate { [weak self] in
       WatchBridgeTransport.shared.commandReceived = { [weak self] in self?.sendEvent("commandReceived", [:]) }
-      WatchBridgeTransport.shared.activate()
+      LittleDaysSleepActivityEvents.stopped = { WatchBridgeTransport.shared.commandReceived?() }
     }
-    OnDestroy { WatchBridgeTransport.shared.commandReceived = nil }
+    OnDestroy {
+      WatchBridgeTransport.shared.commandReceived = nil
+      LittleDaysSleepActivityEvents.stopped = nil
+    }
     AsyncFunction("getPendingCommands") { try WatchBridgeTransport.shared.pending() }
     AsyncFunction("acknowledgeCommand") { (json: String) in try WatchBridgeTransport.shared.acknowledge(json) }
     AsyncFunction("publishContext") { (json: String) -> String in try WatchBridgeTransport.shared.publish(json) }
     AsyncFunction("suspendContext") { try WatchBridgeTransport.shared.suspend(invalidate: false) }
+    AsyncFunction("suspendPhoneRecording") { try WatchBridgeTransport.shared.suspendPhoneRecording() }
     AsyncFunction("invalidateContext") { try WatchBridgeTransport.shared.suspend(invalidate: true) }
   }
 }
@@ -352,4 +428,9 @@ public final class LittleDaysWatchBridgeSubscriber: ExpoAppDelegateSubscriber {
     WatchBridgeTransport.shared.activate()
     return true
   }
+
+  public func applicationDidBecomeActive(_ application: UIApplication) {
+    WatchBridgeTransport.shared.refreshWidgetAfterAppTransition()
+  }
+
 }

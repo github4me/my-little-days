@@ -10,6 +10,8 @@ function fixture({
   isDark = false,
   highContrast = false,
   todayCount = 7,
+  canEdit,
+  canDelete,
 } = {}) {
   const state = [],
     refs = [],
@@ -38,6 +40,7 @@ function fixture({
       props: { ...props, children },
     }),
     useContext: () => palette,
+    useEffect() {},
     useState(initial) {
       const key = slot++;
       if (!(key in state)) state[key] = initial;
@@ -140,7 +143,16 @@ function fixture({
   function render() {
     slot = 0;
     nodes = [];
-    walk(Screen({ entries, now: today.getTime(), onEdit() {}, onDelete() {} }));
+    walk(
+      Screen({
+        entries,
+        now: today.getTime(),
+        onEdit() {},
+        onDelete() {},
+        canEdit,
+        canDelete,
+      }),
+    );
   }
   render();
   return {
@@ -191,6 +203,21 @@ test("calendar toolbar uses a compact adaptive border without hiding or grouping
       assert.equal(toolbar.props.accessible, undefined);
       assert.equal(toolbar.props.onPress, undefined);
     }
+  }
+});
+
+test("calendar record details preserve independent shared delete permission", () => {
+  for (const canDelete of [true, false]) {
+    const screen = fixture({ canEdit: () => true, canDelete: () => canDelete });
+    screen.press(screen.list()[0].props.accessibilityLabel);
+    const edit = screen
+      .nodes()
+      .find((node) => node.props.accessibilityLabel === "编辑记录");
+    const remove = screen
+      .nodes()
+      .find((node) => node.props.accessibilityLabel === "删除记录");
+    assert.equal(edit.props.disabled, false);
+    assert.equal(remove.props.disabled, !canDelete);
   }
 });
 

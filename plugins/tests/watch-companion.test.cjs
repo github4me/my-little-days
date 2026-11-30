@@ -88,6 +88,38 @@ test("generated companion files match the phone version and use an opaque RGB Wa
   assert.match(watchApp, /private struct WatchCareIcon/);
   assert.match(watchApp, /WatchCareLabel\(title:.*kind: \.feed\)/);
   assert.match(watchApp, /WatchCareLabel\(title:.*kind: \.nappy\)/);
+  assert.doesNotMatch(watchApp, /Text\(profile\.name\)/);
+  assert.doesNotMatch(watchApp, /pickerStyle\(\.wheel\)/);
+  assert.match(watchApp, /WatchMilkAmountChoices\.adjusted/);
+  assert.match(watchApp, /digitalCrownRotation\(detent: crownBinding/);
+  assert.match(watchApp, /accessibilityAdjustableAction/);
+  assert.match(
+    watchApp,
+    /WatchDuration\.text\(minutes: summary\.totals\.sleepMinutes/,
+  );
+  const milkEntry = watchApp.slice(
+    watchApp.indexOf("private struct MilkEntryView"),
+    watchApp.indexOf("private struct MilkAmountPicker"),
+  );
+  assert.match(milkEntry, /milkAction\("milk.save", running: false\)/);
+  assert.equal(
+    (milkEntry.match(/milkAction\("milk.start_timer", running: true\)/g) || [])
+      .length,
+    2,
+    "both bottle and breast timers use the same button",
+  );
+  assert.match(
+    milkEntry,
+    /private func milkAction[\s\S]*?\.frame\(maxWidth: \.infinity\)[\s\S]*?\.multilineTextAlignment\(\.center\)[\s\S]*?\.buttonStyle\(\.borderedProminent\)/,
+  );
+  const home = watchApp.slice(
+    watchApp.indexOf("private struct WatchHome"),
+    watchApp.indexOf("private struct PhoneUpdateLabel"),
+  );
+  assert.doesNotMatch(
+    home,
+    /summary\.includes_watch_pending|summary\.phone_updated/,
+  );
   assert.doesNotMatch(watchApp, /systemImage: "drop\.fill"/);
   assert.doesNotMatch(watchApp, /systemImage: "square\.fill"/);
   for (const locale of plugin.LOCALES) {
@@ -291,6 +323,16 @@ test("native bridge and Watch use protected durable storage and never transfer a
     );
   }
   assert.match(bridge, /receiptFingerprints\[id\] == fingerprint/);
+  assert.match(
+    bridge,
+    /\["create", "finish-sleep", "finish-feed", "discard-feed", "resolve-conflict"\]\.contains\(kind\)/,
+    "durable native transport accepts the same narrowly scoped feed discard as the phone parser",
+  );
+  assert.match(
+    bridge,
+    /WatchReceiptPolicy\.shouldReplace\(old, with: nextContent\)/,
+  );
+  assert.match(watch, /value\.acceptReceipt\(receipt\)/);
   assert.match(bridge, /\["saved", "shared", "rejected"\]\.contains/);
   assert.match(
     bridge,
@@ -302,6 +344,33 @@ test("native bridge and Watch use protected durable storage and never transfer a
       "utf8",
     ),
     /Open Little Days on iPhone to finish syncing/,
+  );
+});
+
+test("phone Watch session has one serialized activation path at startup", () => {
+  const bridge = fs.readFileSync(
+    path.join(root, "modules/watch-bridge/ios/LittleDaysWatchBridge.swift"),
+    "utf8",
+  );
+  const module = bridge.slice(
+    bridge.indexOf("public final class LittleDaysWatchBridgeModule"),
+    bridge.indexOf("public final class LittleDaysWatchBridgeSubscriber"),
+  );
+  const subscriber = bridge.slice(
+    bridge.indexOf("public final class LittleDaysWatchBridgeSubscriber"),
+  );
+
+  assert.doesNotMatch(module, /WatchBridgeTransport\.shared\.activate\(\)/);
+  assert.match(subscriber, /WatchBridgeTransport\.shared\.activate\(\)/);
+  assert.equal((bridge.match(/session\.activate\(\)/g) ?? []).length, 1);
+  assert.match(bridge, /Thread\.isMainThread[\s\S]*DispatchQueue\.main\.async/);
+  assert.match(
+    bridge,
+    /guard session\.activationState == \.notActivated, !activationPending/,
+  );
+  assert.match(
+    bridge,
+    /func sessionDidDeactivate\(_ session: WCSession\)[\s\S]*activationPending = false[\s\S]*activateOnMain\(\)/,
   );
 });
 
@@ -328,7 +397,7 @@ test("Watch UI uses keyed resources with complete locale coverage and an English
   assert.match(contract, /recordingEnabled\?: boolean/);
   assert.match(
     phone,
-    /language: isChineseLocale\(locale\)[\s\S]{0,180}locale,\s*formattingLocale,\s*recordingEnabled,\s*profile:/,
+    /language: isChineseLocale\(locale\)[\s\S]{0,180}locale,\s*formattingLocale,\s*recordingEnabled,\s*feedDiscardEnabled: true,\s*profile:/,
   );
   assert.match(app, /disabled\(!store\.ready \|\| !store\.recordingEnabled\)/);
   assert.match(localizer, /path\(forResource: "en", ofType: "lproj"\)/);
@@ -346,6 +415,11 @@ test("Watch UI uses keyed resources with complete locale coverage and an English
     const resource = fs.readFileSync(
       path.join(root, `watch/${locale}.lproj/Localizable.strings`),
       "utf8",
+    );
+    assert.match(
+      resource,
+      /^"summary\.sleep"\s*=\s*"[^"\n]*%@[^"\n]*";/m,
+      `${locale} sleep must interpolate a localized duration, not raw minutes`,
     );
     for (const key of keys)
       assert.match(

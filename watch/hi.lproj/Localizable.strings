@@ -2,7 +2,9 @@
 "summary.today" = "आज";
 "summary.milk" = "दूध: %lld mL";
 "summary.nappies" = "डायपर: %lld";
-"summary.sleep" = "नींद: %lld मिनट";
+"summary.sleep" = "नींद: %@";
+"milk.decrease" = "5 मिली कम करें";
+"milk.increase" = "5 मिली बढ़ाएँ";
 "summary.includes_watch_pending" = "सिंक की प्रतीक्षा कर रहे Watch रिकॉर्ड शामिल हैं";
 "summary.iphone_pending" = "आज के iPhone योग सिंक की प्रतीक्षा में हैं";
 "summary.phone_updated" = "iPhone अपडेट: %@";
@@ -13,6 +15,7 @@
 "action.awake" = "जाग गया";
 "action.try_again" = "फिर कोशिश करें";
 "action.dismiss" = "बंद करें";
+"action.cancel" = "रद्द करें";
 "timer.manage_on_iphone" = "लंबित या प्रतिबंधित टाइमर को iPhone पर प्रबंधित करें।";
 "setup.open_iphone.title" = "iPhone ऐप खोलें";
 "setup.open_iphone.body" = "पहुँच सत्यापित करने और इस Watch को अपडेट करने के लिए जोड़े गए iPhone पर Little Days खोलें।";
@@ -34,7 +37,12 @@
 "milk.none_running" = "कोई फीड चालू नहीं है।";
 "milk.consumed" = "वास्तव में पिया · mL";
 "milk.confirm_finish" = "पुष्टि करके समाप्त करें";
-"milk.end_time_note" = "समाप्ति समय इस स्क्रीन को खोलते समय दर्ज किया गया था।";
+"milk.finish_save" = "समाप्त करके सहेजें";
+"milk.adjust_amount" = "दूध की मात्रा बदलें";
+"milk.discard" = "रिकॉर्ड हटाएँ";
+"milk.discard_title" = "इस फीड का रिकॉर्ड हटाएँ?";
+"milk.discard_message" = "टाइमर और इस फीड का रिकॉर्ड हटा दिए जाएँगे। इसे वापस नहीं लाया जा सकता।";
+"milk.end_time_note" = "समाप्ति समय ‘समाप्त करके सहेजें’ पर टैप करने पर दर्ज होता है।";
 "nappy.wet" = "गीला";
 "nappy.dirty" = "गंदा";
 "nappy.mixed" = "दोनों";
@@ -58,6 +66,9 @@
 "error.storage_full" = "Watch स्टोरेज भर गया है। पहले iPhone ऐप खोलकर सिंक करें।";
 "error.timer_requires_iphone" = "यहाँ बदलाव करने से पहले इस टाइमर के लिए iPhone ऐप आवश्यक है।";
 "notice.saved" = "Watch पर सहेजा गया";
+"notice.feed_discarded" = "रद्द करने की कार्रवाई Watch पर सहेजी गई। सिंक की प्रतीक्षा है।";
+"error.feed_changed" = "यह टाइमर बदल गया है। इसे जाँचकर फिर कोशिश करें।";
+"error.discard_failed" = "हटाया नहीं जा सका। टाइमर सुरक्षित है। फिर कोशिश करें।";
 "error.save_failed" = "सहेजा नहीं जा सका। रिकॉर्ड जोड़ा नहीं गया। फिर कोशिश करें।";
 "error.watch_clock" = "Watch की घड़ी जाँचें, फिर कोशिश करें।";
 "notice.short_sleep_cancelled" = "एक मिनट से कम: नींद रद्द; पूरी हुई नींद का रिकॉर्ड नहीं रखा जाएगा।";
