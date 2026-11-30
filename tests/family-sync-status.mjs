@@ -343,6 +343,9 @@ function fixture(overrides = {}, locale = "en") {
                 formattingLocale: locale === "zh-CN" ? "zh-CN" : "en-AU",
               }),
               localize,
+              // Fixed UTC form so the assertion does not depend on the host zone.
+              formatTime: (value) =>
+                new Date(value).toISOString().slice(11, 16),
               useI18n: () => ({
                 locale: locale === "zh-CN" ? "zh-Hans" : locale,
                 formattingLocale: locale === "zh-CN" ? "zh-CN" : "en-AU",
@@ -719,4 +722,63 @@ test("a newly returned server conflict opens a prompt but a restored old conflic
   restored.render("FamilyConflictPrompt");
   restored.render("FamilyConflictPrompt");
   assert.doesNotMatch(restored.text(), /Review conflicting change/);
+});
+
+test("Today freshness shows the last confirmation time and a spinner only when the screen may be behind", () => {
+  const at = Date.parse("2026-11-30T03:41:00.000Z");
+  const realNow = Date.now;
+  const spinner = (world) =>
+    world.nodes().filter((node) => node.type === "ActivityIndicator").length;
+  const label = (world) =>
+    world.nodes().find((node) => node.props?.testID === "family-freshness")
+      ?.props.accessibilityLabel;
+  try {
+    Date.now = () => at + 5_000;
+    // Personal mode, signed-out states and "nothing confirmed, nothing running" stay silent.
+    for (const overrides of [
+      { sharedMode: false, lastSyncedAt: at },
+      { authStatus: "reauth_required", lastSyncedAt: at },
+      { lastSyncedAt: null, syncing: false },
+    ])
+      assert.deepEqual(fixture(overrides).render("FamilyFreshness"), []);
+
+    const idle = fixture({ lastSyncedAt: at, syncing: false });
+    idle.render("FamilyFreshness");
+    assert.equal(idle.text(), "Updated 03:41");
+    assert.equal(spinner(idle), 0);
+    assert.equal(label(idle), "Updated 03:41");
+
+    // The routine check a few seconds after a confirmation must not flicker.
+    const routine = fixture({ lastSyncedAt: at, syncing: true });
+    routine.render("FamilyFreshness");
+    assert.equal(routine.text(), "Updated 03:41");
+    assert.equal(spinner(routine), 0);
+
+    // Returning after a while: the old time stays visible beside the spinner.
+    Date.now = () => at + 20_001;
+    const behind = fixture({ lastSyncedAt: at, syncing: true });
+    behind.render("FamilyFreshness");
+    assert.equal(behind.text(), "Updated 03:41");
+    assert.equal(spinner(behind), 1);
+    assert.equal(label(behind), "Refreshing… Updated 03:41");
+    // Not syncing (offline or failed): the truthful old time, no spinner.
+    const stale = fixture({ lastSyncedAt: at, syncing: false });
+    stale.render("FamilyFreshness");
+    assert.equal(stale.text(), "Updated 03:41");
+    assert.equal(spinner(stale), 0);
+
+    // First refresh after opening the app: an unlabelled spinner with a spoken name.
+    const first = fixture({ lastSyncedAt: null, syncing: true });
+    first.render("FamilyFreshness");
+    assert.equal(first.text(), "");
+    assert.equal(spinner(first), 1);
+    assert.equal(label(first), "Refreshing…");
+
+    const chinese = fixture({ lastSyncedAt: at, syncing: true }, "zh-CN");
+    chinese.render("FamilyFreshness");
+    assert.equal(chinese.text(), "上次更新 03:41");
+    assert.equal(label(chinese), "正在刷新… 上次更新 03:41");
+  } finally {
+    Date.now = realNow;
+  }
 });

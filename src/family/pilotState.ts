@@ -70,6 +70,10 @@ export type PilotState = {
   records?: QueuedRecord[];
   watchLedger?: WatchLedger;
   watchVerifiedAt?: string;
+  // Issued by the service with a complete V2 snapshot or a change set. Every
+  // server change at or below it is already in `snapshot`; later local receipts
+  // and scoped reads only add newer data, so it stays a valid lower bound.
+  changesCursor?: string;
   childWorkspace?: ChildWorkspace;
 };
 export const emptyPilotState = (): PilotState => ({
@@ -317,6 +321,7 @@ export function applySnapshot(
     acknowledgedRevision: sameGrant ? state.acknowledgedRevision : null,
     watchLedger: sameGrant ? state.watchLedger : undefined,
     watchVerifiedAt: sameGrant ? state.watchVerifiedAt : undefined,
+    changesCursor: sameGrant ? state.changesCursor : undefined,
     childWorkspace:
       sameGrant && matchesOrigin(state.childWorkspace?.directory, snapshot)
         ? state.childWorkspace

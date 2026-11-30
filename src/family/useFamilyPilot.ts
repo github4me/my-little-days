@@ -114,8 +114,14 @@ import {
   familyConditionalRead,
   familyRequest,
   PilotApiError,
+  type FamilyReadResult,
   type IdentityLookupReason,
 } from "./api";
+import {
+  isChangesCursor,
+  mergeFamilyChanges,
+  type FamilyChangeSet,
+} from "./familyChanges";
 import { clearPilot, loadPilot, savePilot } from "./pilotStorage";
 import {
   loadDeletionReceipt,
@@ -169,6 +175,13 @@ const connectionFailure = (cause: unknown) =>
 
 type SyncScope = "all" | "family" | "sleep-feed";
 const familyRefreshMs = 30_000;
+// While Today is on screen, partner records should arrive without a manual
+// refresh. An unchanged read is a small 304, so this is checked more often.
+const todayRefreshMs = 10_000;
+// The faster Today check must not also triple how often an unchanged answer
+// rewrites the family cache and republishes Watch authority. Those renewals
+// keep the cadence they had before the faster check existed.
+const verifiedStampRefreshMs = familyRefreshMs;
 const idleInvitationRefreshMs = 10 * 60_000;
 
 function reportSyncTiming(
@@ -198,6 +211,7 @@ export type FamilyAuthStatus =
 export function useFamilyPilot(
   notificationLocale: SupportedLocale = "en",
   familyScreenVisible = false,
+  todayVisible = false,
 ) {
   const configured = !!familyConfig,
     webUnsupported = Platform.OS === "web";
@@ -257,6 +271,7 @@ export function useFamilyPilot(
   };
   const [busy, setBusy] = useState(false),
     [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null),
     [notice, setNoticeValue] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -358,6 +373,13 @@ export function useFamilyPilot(
   const aiIdentityDenied = useRef(false);
   const failures = useRef(0),
     nextRefresh = useRef(0);
+  // Time of the last successful family read in this process; 0 until one
+  // succeeds, and again whenever the family read stops being healthy.
+  const lastFamilyRead = useRef(0);
+  const todayOnScreen = useRef(todayVisible);
+  todayOnScreen.current = todayVisible;
+  // Set once when an API answers that it has no change-set route.
+  const changesUnsupported = useRef(false);
   const isCurrent = (e: number) => mounted.current && e === epoch.current;
   const check = (e: number) => {
     if (!isCurrent(e)) throw new Error("session_changed");
@@ -1250,14 +1272,65 @@ export function useFamilyPilot(
         };
       }
     };
+    // The change set is only a faster transport for the same complete
+    // snapshot. Anything it cannot prove (an older API, an unusable cursor, a
+    // count or digest that does not match this phone's copy) falls through to
+    // the complete read below; every later check is identical for both.
+    const readFamily = async (
+      etag: string | null,
+    ): Promise<FamilyReadResult<FullFamilySnapshot>> => {
+      const base = current.current;
+      const cursor = base.changesCursor;
+      if (
+        !expected &&
+        !changesUnsupported.current &&
+        !base.transition &&
+        isChangesCursor(cursor) &&
+        isFullSnapshot(base.snapshot) &&
+        base.snapshot.family.id === familyId
+      ) {
+        try {
+          const changes = await familyConditionalRead<FamilyChangeSet>(
+            `/v2/families/${familyId}/changes?after=${cursor}`,
+            etag,
+            requests.current.signal,
+          );
+          if (changes.status === "not_modified") return changes;
+          assertContext();
+          const now = current.current;
+          const merged =
+            now.changesCursor === cursor &&
+            !now.transition &&
+            isFullSnapshot(now.snapshot) &&
+            now.snapshot.family.id === familyId
+              ? mergeFamilyChanges(now.snapshot, changes.value)
+              : null;
+          if (merged)
+            return {
+              status: "modified",
+              value: merged.snapshot,
+              etag: changes.etag,
+              changesCursor: merged.cursor,
+            };
+        } catch (cause) {
+          if (!(cause instanceof PilotApiError)) throw cause;
+          // 404/405: this API predates the route. 422: it refused the cursor.
+          if (cause.status === 404 || cause.status === 405)
+            changesUnsupported.current = true;
+          else if (cause.status !== 422) throw cause;
+        }
+        assertContext();
+      }
+      return familyConditionalRead<FullFamilySnapshot>(
+        `/v2/families/${familyId}/snapshot`,
+        etag,
+        requests.current.signal,
+      );
+    };
     for (let attempt = 0; attempt < 2; attempt++) {
       assertContext();
       const validator = usableValidator();
-      const response = await familyConditionalRead<FullFamilySnapshot>(
-        `/v2/families/${familyId}/snapshot`,
-        validator?.etag ?? null,
-        requests.current.signal,
-      );
+      const response = await readFamily(validator?.etag ?? null);
       assertContext();
       if (response.status === "not_modified") {
         let refreshed = false;
@@ -1266,6 +1339,18 @@ export function useFamilyPilot(
           usableValidator() === validator &&
           response.etag === validator.etag
         ) {
+          // Nothing changed and this exact state was verified moments ago:
+          // the stored verification time is renewed at most once per ordinary
+          // refresh interval, not on every faster Today check.
+          const verifiedAt = Date.parse(current.current.watchVerifiedAt ?? "");
+          if (
+            Number.isFinite(verifiedAt) &&
+            Math.abs(Date.now() - verifiedAt) < verifiedStampRefreshMs
+          ) {
+            verifiedSnapshots.current++;
+            markReady(true);
+            return true;
+          }
           await auth.saveCacheOrigin(
             originForSnapshot(current.current.snapshot!),
           );
@@ -1365,7 +1450,12 @@ export function useFamilyPilot(
           const next = applyFullSnapshot(s, checked);
           changed = next !== s;
           return changed
-            ? { ...next, watchVerifiedAt: new Date().toISOString() }
+            ? {
+                ...next,
+                watchVerifiedAt: new Date().toISOString(),
+                // Advance only together with the snapshot it describes.
+                changesCursor: response.changesCursor ?? undefined,
+              }
             : s;
         },
         e,
@@ -2274,6 +2364,8 @@ export function useFamilyPilot(
       }
       successfulSync.current++;
       failures.current = 0;
+      lastFamilyRead.current = Date.now();
+      if (scope !== "sleep-feed") setLastSyncedAt(lastFamilyRead.current);
       // The fresh snapshot can materialize a timer stop that was waiting for
       // its original create/update receipt. Any work beyond this round's bound
       // stays durable and is eligible for the next foreground round.
@@ -2350,6 +2442,7 @@ export function useFamilyPilot(
         await persist(revokeCache, e, false).catch(() => {});
       }
       failures.current = Math.min(5, failures.current + 1);
+      lastFamilyRead.current = 0;
       nextRefresh.current =
         Date.now() + Math.min(300000, 15000 * 2 ** failures.current);
       syncConnectionError.current =
@@ -2765,10 +2858,18 @@ export function useFamilyPilot(
       }
     });
     const timer = setInterval(() => {
+      if (!availableSession.current || !foreground.current) return;
+      const now = Date.now();
       if (
-        availableSession.current &&
-        foreground.current &&
-        Date.now() >= nextRefresh.current
+        now >= nextRefresh.current ||
+        // Only after a healthy family read: never shortens a failure backoff
+        // or the slower no-family invitation check.
+        (todayOnScreen.current &&
+          failures.current === 0 &&
+          !!knownFamily() &&
+          lastFamilyRead.current > 0 &&
+          now - lastFamilyRead.current >= todayRefreshMs &&
+          nextRefresh.current - now <= familyRefreshMs)
       )
         void sync("family", "poll");
     }, 5000);
@@ -4201,6 +4302,9 @@ export function useFamilyPilot(
       canEditSharedFeed(state.snapshot, feed),
     busy,
     syncing,
+    // When this phone last confirmed the complete family data with the
+    // service in this session; null before the first confirmation.
+    lastSyncedAt: state.snapshot && !state.transition ? lastSyncedAt : null,
     error,
     notice,
     dismissedFeedback: currentFeedback.dismissedKey,

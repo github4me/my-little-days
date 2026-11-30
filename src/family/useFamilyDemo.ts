@@ -147,6 +147,7 @@ export function useFamilyDemo(scenario: FamilyDemoScenario): ReturnType<
       !!state.snapshot && canEditSharedFeed(state.snapshot, feed),
     busy: false,
     syncing: false,
+    lastSyncedAt: null,
     error,
     notice: state.notice,
     dismissedFeedback: null,

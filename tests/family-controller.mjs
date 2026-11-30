@@ -474,12 +474,14 @@ function makeWorld({ offline = true, queued = false, userId = "user-a" } = {}) {
     api: {
       PilotApiError,
       familyConditionalRead: async (url, etag, signal) => {
+        const changes = url.includes("/changes?after=");
         const full = url.endsWith("/snapshot");
-        let responseEtag = full
-          ? (world.fullEtag ?? null)
-          : world.sleepFeedEtag === undefined
-            ? `"scope-${world.server.revision}"`
-            : world.sleepFeedEtag;
+        let responseEtag =
+          full || changes
+            ? (world.fullEtag ?? null)
+            : world.sleepFeedEtag === undefined
+              ? `"scope-${world.server.revision}"`
+              : world.sleepFeedEtag;
         const requestIndex = world.http.length;
         const pending = overrides.api.familyRequest(url, undefined, signal);
         world.http[requestIndex].etag = etag;
@@ -492,7 +494,15 @@ function makeWorld({ offline = true, queued = false, userId = "user-a" } = {}) {
         if (override) return structuredClone(override);
         return etag !== null && etag === responseEtag
           ? { status: "not_modified", etag: responseEtag }
-          : { status: "modified", value, etag: responseEtag };
+          : {
+              status: "modified",
+              value,
+              etag: responseEtag,
+              // Only a service with the change-set route sends a cursor.
+              ...(full && !url.startsWith("/v3/") && world.changesCursor
+                ? { changesCursor: world.changesCursor }
+                : {}),
+            };
       },
       familyRequest: async (url, operation, signal, method, reason) => {
         world.http.push({ url, operation, ...(reason ? { reason } : {}) });
@@ -680,6 +690,12 @@ function makeWorld({ offline = true, queued = false, userId = "user-a" } = {}) {
               world.sleepFeedError.status ?? 0,
             );
           return result;
+        }
+        if (url.includes("/changes?after=")) {
+          // An API released before the route answers 404 with no code.
+          if (!world.changesRoute)
+            throw new PilotApiError("request_failed", 404);
+          return structuredClone(world.changesRoute(url, PilotApiError));
         }
         if (url.endsWith("/snapshot")) {
           await world.beforeSnapshot(signal);
@@ -981,7 +997,11 @@ function makeWorld({ offline = true, queued = false, userId = "user-a" } = {}) {
     function result() {
       cursor = 0;
       activeReact = react;
-      const value = useFamilyPilot(undefined, world.familyScreenVisible);
+      const value = useFamilyPilot(
+        undefined,
+        world.familyScreenVisible,
+        world.todayVisible,
+      );
       activeReact = undefined;
       return value;
     }
@@ -10244,6 +10264,322 @@ test("published feed discard conflict preserves the remote winner and offers no 
     );
     assert.equal(world.server.entries[0].entry.note, "remote winner");
     assert.equal(c.result().sharedState.entries[0].note, "remote winner");
+  } finally {
+    c.unmount();
+  }
+});
+
+// The service's record digest (FamilyService.RecordDigest); its vectors are
+// pinned in src/familyChanges.test.ts and FamilyChangesSqlTests.cs.
+function changeDigest(snapshot) {
+  let first = 0;
+  let second = 0;
+  const add = (collection, id, version) => {
+    const text = `${collection}\n${id}\n${version}`;
+    let a = 2166136261;
+    let b = 0x9747b28c;
+    for (let i = 0; i < text.length; i++) {
+      a = Math.imul(a ^ text.charCodeAt(i), 16777619) >>> 0;
+      b = (Math.imul(b ^ text.charCodeAt(i), 0x01000193) + 0x9e3779b9) >>> 0;
+    }
+    first = (first + a) >>> 0;
+    second = (second + b) >>> 0;
+  };
+  for (const item of snapshot.entries)
+    add("entry", item.entry.id, item.version);
+  for (const item of snapshot.careRecords)
+    add("care", item.record.id, item.version);
+  for (const item of snapshot.extraRecords ?? [])
+    add("extra", item.record.id, item.version);
+  return (
+    first.toString(16).padStart(8, "0") + second.toString(16).padStart(8, "0")
+  );
+}
+/** What the service returns for the current fake server state. */
+function changeSetFor(world, cursor, changedIds, deletedEntryIds = []) {
+  const server = world.server;
+  return {
+    schemaVersion: 1,
+    cursor,
+    reset: false,
+    snapshot: {
+      ...server,
+      entries: server.entries.filter(({ entry }) =>
+        changedIds.includes(entry.id),
+      ),
+      careRecords: [],
+      extraRecords: [],
+    },
+    deletedEntryIds,
+    deletedCareRecordIds: [],
+    deletedExtraRecordIds: [],
+    recordCount:
+      server.entries.length +
+      server.careRecords.length +
+      (server.extraRecords ?? []).length,
+    recordDigest: changeDigest(server),
+  };
+}
+function changesWorld() {
+  const world = makeWorld({ offline: false });
+  world.now = Date.now();
+  world.fullEtag = '"full-1"';
+  world.changesCursor = "100";
+  world.server.revision = "1";
+  world.server.careSchemaVersion = 2;
+  world.server.careRecords = [];
+  world.server.extraRecords = [];
+  world.server.entries = [
+    refreshSharedEntry(refreshEntry("feed-1", "feed"), "AAAAAAAAAGQ="),
+    refreshSharedEntry(refreshEntry("old-diaper", "diaper"), "AAAAAAAAAGU="),
+  ];
+  return world;
+}
+const familyReads = (world) =>
+  world.http
+    .filter(({ url }) => url.startsWith("/v2/families/family-a/"))
+    .map(({ url, etag }) => [url.replace("/v2/families/family-a", ""), etag]);
+
+test("a complete read stores the service cursor and later refreshes read only the changes", async () => {
+  const world = changesWorld();
+  const c = await boot(world);
+  try {
+    assert.equal(world.read().changesCursor, "100");
+    assert.deepEqual(familyReads(world), [["/snapshot", null]]);
+    // A partner adds a sleep and deletes the nappy; the baby is renamed.
+    world.server.revision = "2";
+    world.fullEtag = '"full-2"';
+    world.server.profile.name = "Renamed by partner";
+    world.server.entries = [
+      world.server.entries[0],
+      refreshSharedEntry(
+        refreshEntry("partner-sleep", "sleep"),
+        "AAAAAAAAAGk=",
+      ),
+    ];
+    world.changesRoute = () =>
+      changeSetFor(world, "105", ["partner-sleep"], ["old-diaper"]);
+    world.http.length = 0;
+    await c.result().refresh();
+    assert.deepEqual(familyReads(world), [["/changes?after=100", '"full-1"']]);
+    assert.equal(c.result().sharedState.profile.name, "Renamed by partner");
+    assert.deepEqual(
+      Array.from(c.result().sharedState.entries, ({ id }) => id).sort(),
+      ["feed-1", "partner-sleep"],
+    );
+    // Compared as text: the controller runs in its own realm.
+    assert.equal(
+      JSON.stringify(
+        c
+          .result()
+          .fullSnapshot.entries.map(({ entry, version }) => [entry, version]),
+      ),
+      JSON.stringify(
+        world.server.entries.map(({ entry, version }) => [entry, version]),
+      ),
+    );
+    assert.equal(c.result().fullSnapshot.revision, "2");
+    assert.equal(world.read().changesCursor, "105");
+    assert.equal(c.result().error, null);
+    assert.equal(c.result().ready, true);
+    // Unchanged: the same validator answers the change-set route with a 304.
+    world.http.length = 0;
+    await c.result().refresh();
+    assert.deepEqual(familyReads(world), [["/changes?after=105", '"full-2"']]);
+    assert.equal(world.read().changesCursor, "105");
+    // The cursor survives a restart with its snapshot, so opening the app
+    // does not download the whole history again.
+    c.unmount();
+    world.http.length = 0;
+    const reopened = await boot(world);
+    try {
+      assert.deepEqual(familyReads(world), [["/changes?after=105", null]]);
+      assert.equal(reopened.result().error, null);
+      assert.equal(world.read().changesCursor, "105");
+    } finally {
+      reopened.unmount();
+    }
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a change set that cannot be proven is replaced by one complete read", async () => {
+  const world = changesWorld();
+  const c = await boot(world);
+  try {
+    world.server.revision = "2";
+    world.fullEtag = '"full-2"';
+    world.changesCursor = "200";
+    world.server.entries = [
+      world.server.entries[0],
+      refreshSharedEntry(
+        refreshEntry("partner-sleep", "sleep"),
+        "AAAAAAAAAGk=",
+      ),
+      refreshSharedEntry(refreshEntry("missed", "diaper"), "AAAAAAAAAGo="),
+    ];
+    // The service omits one changed record: count and digest disagree with
+    // the merged copy, exactly as after a hard-deleted or missed row.
+    world.changesRoute = () => ({
+      ...changeSetFor(world, "105", ["partner-sleep"], ["old-diaper"]),
+    });
+    world.http.length = 0;
+    await c.result().refresh();
+    assert.deepEqual(familyReads(world), [
+      ["/changes?after=100", '"full-1"'],
+      ["/snapshot", '"full-1"'],
+    ]);
+    // Compared as text: the controller runs in its own realm.
+    assert.equal(
+      JSON.stringify(
+        c
+          .result()
+          .fullSnapshot.entries.map(({ entry, version }) => [entry, version]),
+      ),
+      JSON.stringify(
+        world.server.entries.map(({ entry, version }) => [entry, version]),
+      ),
+    );
+    assert.equal(world.read().changesCursor, "200");
+    assert.equal(c.result().error, null);
+    // A service that asks for a reset is treated the same way.
+    world.server.revision = "3";
+    world.fullEtag = '"full-3"';
+    world.changesCursor = "300";
+    world.server.profile.name = "After reset";
+    world.changesRoute = () => ({
+      ...changeSetFor(world, "250", []),
+      reset: true,
+      snapshot: null,
+    });
+    world.http.length = 0;
+    await c.result().refresh();
+    assert.deepEqual(familyReads(world), [
+      ["/changes?after=200", '"full-2"'],
+      ["/snapshot", '"full-2"'],
+    ]);
+    assert.equal(c.result().sharedState.profile.name, "After reset");
+    assert.equal(world.read().changesCursor, "300");
+  } finally {
+    c.unmount();
+  }
+});
+
+test("an API without the change-set route is asked once and complete reads continue", async () => {
+  const world = changesWorld();
+  const c = await boot(world);
+  try {
+    // The stored cursor outlives an API rollback to a build without the route.
+    world.changesRoute = undefined;
+    world.changesCursor = undefined;
+    world.server.revision = "2";
+    world.fullEtag = '"full-2"';
+    world.server.profile.name = "From the older API";
+    world.http.length = 0;
+    await c.result().refresh();
+    assert.deepEqual(familyReads(world), [
+      ["/changes?after=100", '"full-1"'],
+      ["/snapshot", '"full-1"'],
+    ]);
+    assert.equal(c.result().sharedState.profile.name, "From the older API");
+    assert.equal(c.result().error, null);
+    // The complete read came without a cursor, so none is kept.
+    assert.equal(world.read().changesCursor, undefined);
+    world.server.revision = "3";
+    world.fullEtag = '"full-3"';
+    world.http.length = 0;
+    await c.result().refresh();
+    assert.deepEqual(familyReads(world), [["/snapshot", '"full-2"']]);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a refused change-set read keeps the complete snapshot's error handling", async () => {
+  const world = changesWorld();
+  const c = await boot(world);
+  try {
+    world.changesRoute = (_url, ApiError) => {
+      throw new ApiError("membership_revoked", 403);
+    };
+    world.http.length = 0;
+    await c
+      .result()
+      .refresh()
+      .catch(() => {});
+    await until(() => !c.result().syncing, "refused change-set read");
+    // No complete read is attempted behind an authorization refusal.
+    assert.equal(
+      world.http.filter(({ url }) => url.endsWith("/snapshot")).length,
+      0,
+    );
+    assert.equal(c.result().fullSnapshot, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("Today checks every ten seconds while healthy without rewriting an unchanged cache more often", async () => {
+  const world = changesWorld();
+  world.changesRoute = () => changeSetFor(world, "100", []);
+  world.todayVisible = true;
+  const c = await boot(world);
+  try {
+    const verifiedAt = world.read().watchVerifiedAt;
+    world.http.length = 0;
+    world.now += 9_999;
+    world.runIntervals();
+    await tick();
+    assert.equal(world.http.length, 0);
+    world.now++;
+    world.runIntervals();
+    world.runIntervals();
+    await until(() => !c.result().syncing, "first Today check");
+    assert.deepEqual(familyReads(world), [["/changes?after=100", '"full-1"']]);
+    // Unchanged ten seconds after the last verification: nothing is rewritten.
+    assert.equal(world.read().watchVerifiedAt, verifiedAt);
+    world.http.length = 0;
+    world.now += 10_000;
+    world.runIntervals();
+    await until(() => !c.result().syncing, "second Today check");
+    world.now += 10_000;
+    world.runIntervals();
+    await until(() => !c.result().syncing, "third Today check");
+    assert.equal(familyReads(world).length, 2);
+    // Thirty seconds after the last stored verification it is renewed, at
+    // the cadence it had before the faster check existed.
+    assert.equal(
+      world.read().watchVerifiedAt,
+      new Date(world.now).toISOString(),
+    );
+    // Away from Today the ordinary thirty-second interval applies again.
+    world.todayVisible = false;
+    c.result();
+    world.http.length = 0;
+    world.now += 29_999;
+    world.runIntervals();
+    await tick();
+    assert.equal(world.http.length, 0);
+    world.now++;
+    world.runIntervals();
+    await until(() => !c.result().syncing, "ordinary interval");
+    assert.equal(familyReads(world).length, 1);
+    // A failure hands control back to the existing backoff.
+    world.todayVisible = true;
+    c.result();
+    world.snapshotOffline = true;
+    world.changesRoute = (_url, ApiError) => {
+      throw new ApiError("network_unavailable");
+    };
+    world.now += 10_000;
+    world.runIntervals();
+    await until(() => !c.result().syncing, "failed Today check");
+    world.http.length = 0;
+    world.now += 10_000;
+    world.runIntervals();
+    await tick();
+    assert.equal(world.http.length, 0);
   } finally {
     c.unmount();
   }

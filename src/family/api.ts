@@ -11,7 +11,14 @@ export class PilotApiError extends Error {
 }
 
 export type FamilyReadResult<T> =
-  | { status: "modified"; value: T; etag: string | null }
+  | {
+      status: "modified";
+      value: T;
+      etag: string | null;
+      // Sent only with a complete V2 family snapshot by an API that supports
+      // GET /v2/families/{id}/changes. Absent on older APIs.
+      changesCursor?: string | null;
+    }
   | { status: "not_modified"; etag: string };
 
 const uuidPathPart = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
@@ -24,6 +31,9 @@ const childResourcePath = new RegExp(
   "i",
 );
 
+function responseCursor(value: string | null | undefined): string | null {
+  return typeof value === "string" && /^\d{1,19}$/.test(value) ? value : null;
+}
 function responseEtag(value: string | null | undefined): string | null {
   return typeof value === "string" &&
     value.length <= 512 &&
@@ -301,10 +311,16 @@ async function executeRequest<T>(
         response.status === 204
           ? (undefined as T)
           : ((await response.json()) as T);
+      const cursor = conditional
+        ? responseCursor(response.headers?.get("X-LittleDays-Changes-Cursor"))
+        : null;
       return {
         status: "modified" as const,
         value,
         etag: conditional ? responseEtag(response.headers?.get("ETag")) : null,
+        // Present only when the service sent one, so results from an older
+        // API keep their original shape.
+        ...(cursor ? { changesCursor: cursor } : {}),
       };
     };
     const result = await Promise.race([send(), aborted]);

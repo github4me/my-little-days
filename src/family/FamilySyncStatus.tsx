@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import Modal from "../AccessibleModal";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { localize, useI18n, type AppLocale } from "../i18n";
+import { formatTime, localize, useI18n, type AppLocale } from "../i18n";
 import { Button, Card, T, Theme } from "../ui";
 import {
   familyErrorMessage,
@@ -242,6 +242,55 @@ function IssueMessages({
         </T>
       ) : null}
     </>
+  );
+}
+
+// A routine check every few seconds must not flicker. The spinner appears only
+// when what is on screen may be meaningfully behind: nothing confirmed yet in
+// this session, or the last confirmation is older than this.
+const freshnessSpinnerAfterMs = 20_000;
+
+/**
+ * Quiet Today status for shared families: when the records on screen were last
+ * confirmed with the service, and whether a refresh is under way. Cached
+ * records stay visible and usable throughout; problems are reported by
+ * FamilySyncBanner, not here.
+ */
+export function FamilyFreshness({ pilot }: { pilot: Pilot }) {
+  const c = useContext(Theme);
+  const { locale } = useI18n();
+  if (!pilot.sharedMode || pilot.authStatus !== "authenticated") return null;
+  const at = pilot.lastSyncedAt;
+  const refreshing =
+    pilot.syncing && (at === null || Date.now() - at > freshnessSpinnerAfterMs);
+  if (at === null && !refreshing) return null;
+  const refreshingLabel = fullFamilyMessage(locale, "refreshing");
+  const updated =
+    at === null
+      ? null
+      : fullFamilyMessage(locale, "lastUpdated", {
+          time: formatTime(new Date(at).toISOString()),
+        });
+  return (
+    <View
+      testID="family-freshness"
+      accessible
+      accessibilityLabel={
+        refreshing
+          ? updated
+            ? `${refreshingLabel} ${updated}`
+            : refreshingLabel
+          : (updated ?? undefined)
+      }
+      style={styles.freshness}
+    >
+      {refreshing ? <ActivityIndicator size="small" color={c.muted} /> : null}
+      {updated ? (
+        <T raw style={[styles.freshnessText, { color: c.muted }]}>
+          {updated}
+        </T>
+      ) : null}
+    </View>
   );
 }
 
@@ -878,6 +927,15 @@ export function FamilySyncDetails({ pilot }: { pilot: Pilot }) {
 }
 
 const styles = StyleSheet.create({
+  freshness: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
+    minHeight: 20,
+    paddingHorizontal: 4,
+  },
+  freshnessText: { fontSize: 13, lineHeight: 18 },
   card: { padding: 16, borderRadius: 20, gap: 12 },
   stack: { gap: 12 },
   headingRow: { flexDirection: "row", alignItems: "center", gap: 12 },

@@ -82,6 +82,7 @@ import FamilyScreen from "./src/family/FamilyScreen";
 import FamilyScreenView from "./src/family/FamilyScreenView";
 import {
   FamilyConflictPrompt,
+  FamilyFreshness,
   FamilySyncBanner,
 } from "./src/family/FamilySyncStatus";
 import { useFamilyPilot } from "./src/family/useFamilyPilot";
@@ -426,6 +427,7 @@ function BabyApp({
   const family = useFamilyPilot(
     locale,
     tab === "settings" && settingsPage === "family",
+    tab === "today",
   );
   // A permanently deleted original profile stays in the directory only as a
   // compatibility placeholder; it is never listed, selected or managed.
@@ -2091,6 +2093,7 @@ function BabyApp({
               }}
             />
             <FamilyConflictPrompt pilot={family} />
+            {tab === "today" ? <FamilyFreshness pilot={family} /> : null}
             {deleting ? (
               <Modal
                 transparent
