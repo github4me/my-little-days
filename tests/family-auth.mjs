@@ -11,6 +11,20 @@ const tokenKey = "my-little-days.family-pilot.tokens";
 const identityKey = "my-little-days.family-pilot.identity";
 const guardKey = "my-little-days.family-pilot.cache-guard";
 const logoutKey = "my-little-days.family-pilot.signed-out";
+const deviceKey = "my-little-days.family-pilot.device-session";
+const credential = (generation) =>
+  `ldc1.${"a".repeat(32)}.${generation}.${"s".repeat(43)}.${"t".repeat(43)}`;
+const access = (name) => `lda1.${"a".repeat(32)}.${name.padEnd(43, "x")}`;
+const grant = (generation, name, verifiedFor = 600) => ({
+  status: 200,
+  body: {
+    schemaVersion: 1,
+    credential: credential(generation),
+    accessToken: access(name),
+    accessExpiresIn: 900,
+    verifiedFor,
+  },
+});
 const origin = {
   userId: "user-a",
   familyId: "family-a",
@@ -59,6 +73,10 @@ function nativeWorld() {
     afterGet: async () => {},
     beforeDelete: async () => {},
     prompt: { type: "success", params: { code: "synthetic-code" } },
+    // The family service. An API without device sessions answers 404, which is
+    // also what every older API version does.
+    requests: [],
+    service: async () => ({ status: 404, body: null }),
     config: {
       apiUrl: "https://pilot.example.invalid",
       tenantId: "tenant-a",
@@ -128,6 +146,24 @@ function nativeWorld() {
     },
   }).outputText;
   world.runtime = {
+    AbortController,
+    fetch: async (url, init) => {
+      const request = {
+        path: url.replace(world.config.apiUrl, ""),
+        method: init.method,
+        bearer: init.headers.Authorization.replace("Bearer ", ""),
+        body: init.body === undefined ? undefined : JSON.parse(init.body),
+      };
+      world.requests.push(request);
+      const response = await world.service(request, init.signal);
+      return {
+        status: response.status,
+        json: async () => {
+          if (response.body === null) throw new Error("no body");
+          return response.body;
+        },
+      };
+    },
     Date: class extends Date {
       static now() {
         return world.now;
@@ -785,4 +821,302 @@ test("an obsolete failed identity write cannot invalidate a queued replacement l
   assert.equal(await world.auth.loadIdentity(), null);
   assert.equal(await world.auth.getAccessToken(), "account-b");
   assert.equal(await world.auth.loadCacheGuard("user-b"), null);
+});
+
+// Device sessions: after one Microsoft sign-in the family service keeps this
+// phone signed in. Microsoft limits an email-code sign-in to 24 hours.
+function deviceWorld(routes = {}) {
+  const world = nativeWorld();
+  world.routes = {
+    "/v1/device-sessions": async () => grant(1, "first"),
+    ...routes,
+  };
+  world.service = async (request, signal) => {
+    const route = world.routes[request.path];
+    return route ? route(request, signal) : { status: 404, body: null };
+  };
+  world.stored = () =>
+    world.secure.has(deviceKey)
+      ? JSON.parse(world.secure.get(deviceKey))
+      : null;
+  world.paths = () => world.requests.map((request) => request.path);
+  return world;
+}
+
+test("one Microsoft sign-in starts a device session that later launches use instead of the Microsoft token", async () => {
+  const world = deviceWorld();
+  await world.login();
+  assert.equal(await world.auth.getAccessToken(), access("first"));
+  assert.deepEqual(plain(world.requests), [
+    { path: "/v1/device-sessions", method: "POST", bearer: "account-a" },
+  ]);
+  assert.equal(world.stored().credential, credential(1));
+
+  // A later launch, long after Microsoft's 24-hour limit: no Microsoft refresh,
+  // no sign-in, and no request while the access token is still valid.
+  world.reload();
+  world.expire();
+  assert.equal(await world.auth.hasSession(), true);
+  assert.equal(await world.auth.getAccessToken(), access("first"));
+  assert.equal(world.requests.length, 1);
+
+  // Near expiry the long-lived credential is exchanged and replaced.
+  world.routes["/v1/device-sessions/token"] = async () => grant(2, "second", 0);
+  world.now += 14 * 60_000 + 1;
+  assert.equal(await world.auth.getAccessToken(), access("second"));
+  assert.deepEqual(plain(world.requests[1]), {
+    path: "/v1/device-sessions/token",
+    method: "POST",
+    bearer: credential(1),
+  });
+  assert.equal(world.stored().credential, credential(2));
+  assert.equal(await world.auth.getAccessToken(), access("second"));
+  assert.equal(world.requests.length, 2);
+  assert.equal(world.refreshes.length, 0);
+  assert.equal(
+    world.discoveries,
+    1,
+    "only the original sign-in used Microsoft",
+  );
+});
+
+test("only the service's refusal ends a device session, and then nothing signs in silently", async () => {
+  const world = deviceWorld();
+  await world.login();
+  await world.auth.getAccessToken();
+  world.now += 15 * 60_000;
+  for (const failure of [
+    async () => {
+      throw new Error("offline");
+    },
+    async () => ({ status: 503, body: { code: "service_unavailable" } }),
+    async () => ({ status: 429, body: { code: "rate_limited" } }),
+    async () => ({ status: 404, body: null }),
+    async () => ({ status: 200, body: { schemaVersion: 1 } }),
+    async () => ({
+      ...grant(2, "bad"),
+      body: { ...grant(2, "bad").body, accessToken: "eyJ.not.device" },
+    }),
+  ]) {
+    world.routes["/v1/device-sessions/token"] = failure;
+    await assert.rejects(world.auth.getAccessToken(), /network_unavailable/);
+    assert.equal(world.stored().credential, credential(1));
+  }
+  // The Keychain being unreadable for a moment is not a refusal either.
+  world.beforeGet = async (key) => {
+    if (key === deviceKey) throw new Error("keychain_locked");
+  };
+  await assert.rejects(world.auth.getAccessToken(), /keychain_locked/);
+  world.beforeGet = async () => {};
+  assert.equal(world.stored().credential, credential(1));
+
+  world.routes["/v1/device-sessions/token"] = async () => ({
+    status: 401,
+    body: { code: "device_session_invalid" },
+  });
+  await assert.rejects(world.auth.getAccessToken(), /sign_in_required/);
+  assert.equal(world.stored(), null);
+  // The Microsoft token was still valid, yet it must not start a new session.
+  const before = world.requests.length;
+  await assert.rejects(world.auth.getAccessToken(), /sign_in_required/);
+  world.reload();
+  await assert.rejects(world.auth.getAccessToken(), /sign_in_required/);
+  assert.equal(world.requests.length, before);
+  assert.equal(
+    await world.auth.hasSession(),
+    true,
+    "the account stays recognisable",
+  );
+  // An explicit sign-in starts again.
+  world.routes["/v1/device-sessions"] = async () => grant(1, "again");
+  await world.login("account-a-again");
+  assert.equal(await world.auth.getAccessToken(), access("again"));
+});
+
+test("a refused access token is exchanged before it is used again", async () => {
+  const world = deviceWorld({
+    "/v1/device-sessions/token": async () => grant(2, "second"),
+  });
+  await world.login();
+  assert.equal(await world.auth.getAccessToken(), access("first"));
+  assert.equal(world.auth.rejectAccessToken("eyJ.microsoft.token"), false);
+  assert.equal(await world.auth.getAccessToken(), access("first"));
+  assert.equal(world.auth.rejectAccessToken(access("first")), true);
+  assert.equal(await world.auth.getAccessToken(), access("second"));
+  assert.deepEqual(world.paths(), [
+    "/v1/device-sessions",
+    "/v1/device-sessions/token",
+  ]);
+});
+
+test("an API without device sessions leaves the Microsoft path unchanged", async () => {
+  const world = deviceWorld({ "/v1/device-sessions": undefined });
+  await world.login();
+  assert.equal(await world.auth.getAccessToken(), "account-a");
+  assert.equal(await world.auth.getAccessToken(), "account-a");
+  assert.equal(world.requests.length, 1, "asked once per launch");
+  assert.equal(world.stored(), null);
+  assert.equal(await world.auth.verificationRequired(), false);
+  await world.auth.verifyIdentity("a@example.invalid");
+  assert.equal(
+    world.exchanges.length,
+    1,
+    "no verification sheet without a device session",
+  );
+  world.reload();
+  assert.equal(await world.auth.getAccessToken(), "account-a");
+  assert.equal(world.requests.length, 2);
+
+  // A temporary failure or a refusal is retried later, never treated as "unsupported",
+  // and the request the caller is about to make reports the real reason.
+  const flaky = deviceWorld({
+    "/v1/device-sessions": async () => ({ status: 503, body: null }),
+  });
+  await flaky.login();
+  assert.equal(await flaky.auth.getAccessToken(), "account-a");
+  assert.equal(await flaky.auth.getAccessToken(), "account-a");
+  assert.equal(flaky.requests.length, 1);
+  flaky.routes["/v1/device-sessions"] = async () => grant(1, "first");
+  flaky.now += 60_001;
+  assert.equal(await flaky.auth.getAccessToken(), access("first"));
+});
+
+test("signing out and signing in again discard the device session and tell the service", async () => {
+  const world = deviceWorld({
+    "/v1/device-sessions/revoke": async () => ({
+      status: 200,
+      body: { ok: true },
+    }),
+  });
+  await world.login();
+  await world.auth.getAccessToken();
+  await world.auth.signOut();
+  assert.equal(world.stored(), null);
+  await until(() => world.paths().includes("/v1/device-sessions/revoke"));
+  assert.equal(world.requests.at(-1).bearer, credential(1));
+  await assert.rejects(world.auth.getAccessToken(), /sign_in_required/);
+
+  // Offline: sign-out still completes; the service is simply not told.
+  const offline = deviceWorld({
+    "/v1/device-sessions/revoke": async () => {
+      throw new Error("offline");
+    },
+  });
+  await offline.login();
+  await offline.auth.getAccessToken();
+  await offline.auth.signOut();
+  assert.equal(offline.stored(), null);
+
+  // A replacement login ends the previous session and starts its own.
+  const replaced = deviceWorld({
+    "/v1/device-sessions/revoke": async () => ({
+      status: 200,
+      body: { ok: true },
+    }),
+  });
+  await replaced.login();
+  await replaced.auth.getAccessToken();
+  replaced.routes["/v1/device-sessions"] = async () => grant(1, "replacement");
+  await replaced.login("account-b");
+  assert.equal(replaced.stored(), null);
+  await until(() => replaced.paths().includes("/v1/device-sessions/revoke"));
+  assert.equal(await replaced.auth.getAccessToken(), access("replacement"));
+  assert.equal(replaced.requests.at(-1).bearer, "account-b");
+});
+
+test("a device session issued for a login that has since ended is never kept", async () => {
+  const world = deviceWorld();
+  const gate = deferred();
+  world.routes["/v1/device-sessions"] = async () => {
+    await gate.promise;
+    return grant(1, "late");
+  };
+  await world.login();
+  const pending = world.auth.getAccessToken();
+  await until(() => world.requests.length === 1);
+  await world.auth.signOut();
+  gate.resolve();
+  await assert.rejects(pending, /session_changed/);
+  assert.equal(world.stored(), null);
+});
+
+test("an irreversible action verifies the same account's email again without changing the session", async () => {
+  // The service, not this phone's clock, says how long the verification lasts.
+  let remaining = 600;
+  let generation = 1;
+  const world = deviceWorld({
+    "/v1/device-sessions/token": async () =>
+      grant(++generation, "current", remaining),
+  });
+  await world.login();
+  await world.auth.getAccessToken();
+  assert.equal(await world.auth.verificationRequired(), false);
+  assert.equal(world.requests.at(-1).path, "/v1/device-sessions/token");
+  // Less than two minutes left counts as stale: the operation must not outlast it.
+  remaining = 119;
+  assert.equal(await world.auth.verificationRequired(), true);
+  remaining = 0;
+  assert.equal(await world.auth.verificationRequired(), true);
+  // Unreachable service: no guess, and nothing irreversible is started.
+  world.routes["/v1/device-sessions/token"] = async () => {
+    throw new Error("offline");
+  };
+  await assert.rejects(
+    world.auth.verificationRequired(),
+    /network_unavailable/,
+  );
+  world.routes["/v1/device-sessions/token"] = async () =>
+    grant(++generation, "current", remaining);
+  const tokensBefore = world.secure.get(tokenKey);
+
+  const verify = async (name, outcome) => {
+    const count = world.exchanges.length;
+    const verifying = world.auth.verifyIdentity("a@example.invalid");
+    if (outcome !== "cancel") {
+      await until(() => world.exchanges.length > count);
+      world.exchanges[count].resolve(world.token(name));
+    }
+    return verifying;
+  };
+  // Cancelled: nothing changes, and it is not reported as a sign-in problem.
+  world.prompt = { type: "cancel" };
+  await assert.rejects(verify("unused", "cancel"), /verification_cancelled/);
+  world.prompt = { type: "success", params: { code: "synthetic-code" } };
+  assert.equal(await world.auth.verificationRequired(), true);
+
+  // A code entered for another account is refused by the service.
+  world.routes["/v1/device-sessions/verification"] = async () => ({
+    status: 403,
+    body: { code: "account_mismatch" },
+  });
+  await assert.rejects(
+    verify("other-account"),
+    /verification_account_mismatch/,
+  );
+  world.routes["/v1/device-sessions/verification"] = async () => {
+    throw new Error("offline");
+  };
+  await assert.rejects(verify("proof"), /network_unavailable/);
+  assert.equal(await world.auth.verificationRequired(), true);
+
+  world.routes["/v1/device-sessions/verification"] = async () => {
+    remaining = 600;
+    return { status: 200, body: { verifiedFor: 600 } };
+  };
+  await verify("fresh-proof");
+  assert.deepEqual(plain(world.requests.at(-1)), {
+    path: "/v1/device-sessions/verification",
+    method: "POST",
+    bearer: "fresh-proof",
+    body: { accessToken: access("current") },
+  });
+  assert.equal(await world.auth.verificationRequired(), false);
+  // The proof was used once and not kept; the session is the same one.
+  assert.equal(world.secure.get(tokenKey), tokensBefore);
+  assert.equal(await world.auth.getAccessToken(), access("current"));
+  assert.equal(
+    world.exchanges.length,
+    4,
+    "one sign-in and three completed verification codes",
+  );
 });

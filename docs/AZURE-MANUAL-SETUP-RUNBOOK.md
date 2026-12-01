@@ -12137,3 +12137,187 @@ still update only when the app is opened.
   seconds applies; set it to `0` (steps above) to turn the reuse off. Rollback
   is a redeploy of `3646069`.
 
+## App publication and TestFlight 0.2.18 (110), 30 November 2026
+
+**App source published.** At the owner's request the app work that existed
+only on the owner's Mac was published to `feature/family-invitations` at
+05:25 UTC (16:25 AEDT), as a fast-forward from `6a91c22`:
+
+- `15fa36f8f710d9bc8034ad5a1c126d56101c91fb`: the app as released in 0.2.17
+  with later local work (app, widgets, Watch, native bridge, tests, documents).
+- `3a7270dcd3d1a120aeca258bf50b09d09f6ebcfc`: the app half of the faster
+  family refresh (change-set read, 10-second Today check, freshness line).
+- Verified first on a clean copy with every step of the CI job (1,447 checks,
+  Swift tests, four browser suites), then by
+  [Family sharing CI run 46359538619](https://github.com/github4me/my-little-days/actions/runs/46359538619).
+- Two browser suites had gone stale against the released app and were
+  corrected without removing an assertion: `tests/ui-review-browser.mjs`
+  (Records is the second tab) and `tests/family-demo-browser.mjs` (current
+  English account-deletion wording). TestFlight release checks never ran
+  these suites, which is why the drift was not seen earlier.
+- Not published: `.impeccable/`, `.codex/` and `.github/hooks/`, which are
+  local tooling. The repository is public; the published files were scanned
+  for secrets and private contact details first.
+- The local branch pointer was moved from `43e7885` to the published commit
+  without touching working files, so `git status` is meaningful again.
+
+**TestFlight 0.2.18 (110).** Apple reported 0.2.17 as READY_FOR_SALE at
+05:46 UTC, so this is a new version. Evidence: `work/sync-refresh-testflight-110/`.
+
+- **Frozen source:** tree `4bd77e8956de7f207436aa6c8cc8c1089e5f9a3d`, the
+  released 0.2.17 (109) tree `84438ce` plus 12 JavaScript and test files taken
+  from the published commit and the three version files. No native file,
+  plugin or dependency changed. `app-110-source.tar.gz` holds the source.
+- **Tested on that tree:** `npm ci`, then `npm run verify` with 1,447 checks,
+  20 widget tests and the Swift tests, none failed or skipped.
+- **Built locally:** `eas build --local`, production profile, managed
+  credentials downloaded for this run only; no Expo cloud build. IPA
+  `artifacts/MyLittleDays-0.2.18-110.ipa`, SHA-256
+  `a8c58afa036af8ddd94c5503356bb2b6ab885ee818702a4a9f6e5caeee302371`.
+- **Inspected before upload:** three targets at 0.2.18 (110), store signed
+  with the same profiles, entitlements identical to the released 109 IPA,
+  production API, tenant, client and scope embedded, demo off, OTA off, and
+  the change-set route, cursor header and freshness markers present in the
+  signed bundle. Temporary signing copies removed.
+- **Uploaded:** Apple validation passed with the known notice (from April 2027
+  uploads need the iOS 27 SDK). Delivery and build ID
+  `480b22d6-c4a2-48f6-a535-196785e2db2d`, 05:59 UTC (16:59 AEDT).
+- **Apple processed:** VALID and IN_BETA_TESTING by 06:03 UTC (17:03 AEDT) in
+  the two existing internal groups (Early Birds, Team (Expo)). Tester notes
+  written in en-AU and zh-Hans and read back. External testing is
+  READY_FOR_BETA_SUBMISSION and was not submitted.
+- **App Review:** at the owner's request, before any device verification.
+  Version `450340c6-599f-4da4-84ea-ac8668ede438`, submission
+  `ae4f2385-ef8b-42b3-b5f6-ac960cedf9ee`, submitted 06:13:42 UTC
+  (17:13 AEDT), state WAITING_FOR_REVIEW, release type AFTER_APPROVAL
+  (automatic, as for 0.2.14 to 0.2.17). Listing, 13 screenshots and review
+  contacts are copied from 0.2.17; only What's New and the review notes
+  changed (`work/sync-refresh-review110/`). To withdraw before review, remove
+  the submission in App Store Connect, My Little Days, version 0.2.18. To hold
+  the release after approval, change the version's release option there to
+  manual before Apple approves it.
+- **Released:** the owner chose to keep the automatic release. A read-only
+  status check at 17:31 UTC on 1 December 2026 (04:31 AEDT, 2 December)
+  returned version state READY_FOR_SALE with no open submission, so 0.2.18
+  (110) is on the App Store. The approval time itself was not read. The
+  release option was not changed.
+- **Not done:** no install on a device.
+- **Outstanding:** installing 110 from TestFlight; two-phone acceptance of the
+  refresh time with a disposable test family; the freshness line in both
+  appearances, with VoiceOver and at large text sizes; behaviour on poor or no
+  signal; the still-unverified 0.2.17 items (Live Activity and widgets on a
+  real Lock Screen). The frozen build folder under the macOS temporary
+  directory (`little-days-testflight-110-x54bbU`, about 4.3 GB) is kept, as is
+  the one for 109.
+
+## Device sessions: staying signed in after one email sign-in, 2 December 2026
+
+**Status when written: implemented, tested locally and published in the same
+commit as this text. Not deployed, not enabled, no app build and nothing
+verified on a device.** Later steps are recorded at the end of this section.
+
+**Why:** users had to enter an email code again every day. Microsoft's own
+documentation ([refresh tokens](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens),
+read 2 December 2026) gives a 24-hour refresh token to apps that use the email
+one-time-passcode flow, and refresh token lifetime cannot be configured. The
+app stored and rotated that token correctly. Whether the 24 hours slides with
+each refresh is not stated and was not measured on this tenant.
+
+**Owner decision, 2 December 2026:** the family service issues its own device
+session after one verified Microsoft sign-in, with two limits: a device unused
+for 12 months signs in again, and irreversible operations (account deletion,
+family closure, ownership transfer and its acceptance, permanent child
+deletion) need an email verification within the last 10 minutes.
+
+**What changed (see [the contract](FAMILY-API-CONTRACT.md#device-sessions-2-december-2026-implementation-not-deployed)):**
+
+- Database: one additive script, `0020_DeviceSessions.sql`, creating
+  `dbo.DeviceSessions` (hashes only, no family or profile data) with row access
+  for `family_pilot_runtime`. The previous API never reads it.
+- API: five `/v1/device-sessions` routes, a second authentication handler used
+  only for bearer values that start with `lda1.` or `ldc1.`, and the
+  verification rule on five irreversible routes. Directory admission and all
+  SQL account, grant and history checks are unchanged and still run on every
+  request. Off by default.
+- App (not released): `src/family/auth.native.ts` keeps the device session in
+  the Keychain (this device only), `src/family/api.ts` repeats a request once
+  after a refused device access token, and the controller verifies the email
+  before an irreversible action. The five confirmation dialogs say that an
+  email code may be requested first.
+
+**Deployment order.** The script and the API can be deployed together through
+the normal **Deploy family API and database** workflow; the migration job must
+report exactly one pending script, `0020_DeviceSessions.sql`, before it applies
+it and zero afterwards. With the setting below unset, nothing changes for any
+installed app. The new app build can ship before or after: against an API
+without the feature it stays on Microsoft tokens.
+
+**Manual step to turn the feature on (after the API is deployed):**
+
+1. Hosting tenant `7b7e6e31-a778-4334-aee2-e969fa27fd0e`. Open **App Services →
+   little-days-api-522fpstfbtds2 → Settings → Environment variables → App
+   settings**.
+2. Add `DeviceSessions__Enabled` with the value `true`. It is not a secret.
+   Leave the other `DeviceSessions__*` values unset to use the defaults
+   (inactivity 365 days, access token 15 minutes, verification window 10
+   minutes, 10 devices per account). Out-of-range values stop the API from
+   starting.
+3. Select **Apply**. The API restarts once; allow the usual startup time before
+   checking, with one health check in flight.
+4. Expected result without signing in: `/health/live` returns 200;
+   `POST /v1/device-sessions` with no token returns 401;
+   `POST /v1/device-sessions/token` with no token returns 401. Before the
+   setting is applied the same two requests also return 401, so these checks
+   prove only that the routes are deployed, not that the feature is on.
+5. Verification that the feature is on needs a signed-in phone running the new
+   app build: sign in once, wait more than 24 hours without signing in again,
+   and confirm the family still refreshes. `SELECT COUNT(*) FROM
+   dbo.DeviceSessions WHERE RevokedAt IS NULL` rises by one per signed-in
+   device; do not read or copy any column values.
+
+**Switch off (also the rollback):** set `DeviceSessions__Enabled` to `false`
+or remove it, then **Apply**. Every device token is refused at once and nothing
+is deleted. Each phone on the new app build asks for one email sign-in and then
+continues on Microsoft tokens, with the daily sign-in this feature removed.
+Setting it back to `true` makes the same sessions usable again, but phones that
+were refused in between have already discarded theirs. Redeploying an older API
+build has the same effect as switching off.
+
+**Lost or stolen phone:** `POST /v1/device-sessions/revoke-all` ends the
+account's sessions. The app has no button for it yet; until it does, the
+operator can end a specific account's sessions in SQL by setting `RevokedAt`
+and `RevokedReason = 'all_devices'` on that account's rows, after confirming
+the account with its owner. Account deletion ends them automatically.
+
+**Tested locally on 2 December 2026:**
+
+- Server, in Docker against a disposable SQL Server
+  (`work/device-sessions-20261202/run.cjs`): 1,007 API tests and 163 migrator
+  tests passed, none skipped. 12 of the API tests are new
+  (`DeviceSessionSqlTests.cs`); 2 migrator tests are new and three existing
+  ones now expect the twentieth script. The tests caught two defects before
+  anything left this machine: a check constraint that accepted a revoked row
+  with no reason (SQL treats an unknown comparison as passing), and a malformed
+  token that raised an error instead of an ordinary refusal.
+- Released apps: the real network client and state code of 0.2.14, 0.2.15,
+  0.2.16, 0.2.17 and 0.2.18 read this build's real responses over local HTTP
+  (`work/device-sessions-20261202/compat.sh`): 20 of 20 checks passed.
+- App: `npm run verify` passed 1,459 checks, including 7 new sign-in module
+  tests, 2 new request tests and 3 new controller tests. The existing 27
+  sign-in tests run against a service that answers 404 for device sessions,
+  which is what every earlier API build does.
+- Browser suites of the CI workflow (`work/device-sessions-20261202/browser.sh`,
+  cleared Metro cache, no public build variables): `test:browser`,
+  `test:apple-browser`, `test:sleep-chart` and `test:family-demo-browser` all
+  passed.
+- Apple guidance: the [alerts](https://developer.apple.com/design/human-interface-guidelines/alerts)
+  page was reread on 2 December 2026 (keep the message as short as possible,
+  avoid an alert that scrolls); the added sentence in the five confirmations
+  was shortened to one line for that reason.
+
+**Outstanding when written:** not deployed; the setting is not
+applied; no new app build exists; nothing was verified on a phone, including
+the 24-hour case, the verification sheet before an irreversible action in both
+appearances and with VoiceOver, sign-out while offline, and a reused credential
+on a real device. The app has no "sign out of all devices" control. The privacy
+policy has not been reviewed for the new server-side session record.

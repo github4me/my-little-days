@@ -54,6 +54,7 @@ public sealed record PilotConfiguration(EntraSettings Entra, FamilySettings Fami
     public PublicIdentitySettings Admission { get; init; } = new() { Mode = "Static" };
     public PushSettings Push { get; init; } = new();
     public FamilyChildrenSettings Children { get; init; } = new();
+    public DeviceSessionSettings DeviceSessions { get; init; } = new();
 
     public static PilotConfiguration Load(IConfiguration configuration)
     {
@@ -89,7 +90,8 @@ public sealed record PilotConfiguration(EntraSettings Entra, FamilySettings Fami
             pilot.Identities.Select(x => x.Email).Distinct(StringComparer.Ordinal).Count() != pilot.Identities.Length)
             throw new InvalidOperationException("Pilot object IDs and recipient emails must be unique.");
         family.PublicBaseUrl = uri.GetLeftPart(UriPartial.Authority);
-        return new(entra, family, pilot) { Admission = admission, Push = PushSettings.Load(configuration), Children = children };
+        return new(entra, family, pilot) { Admission = admission, Push = PushSettings.Load(configuration), Children = children,
+            DeviceSessions = DeviceSessionSettings.Load(configuration) };
     }
 
     public PilotIdentity Admit(ClaimsPrincipal principal)

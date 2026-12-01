@@ -365,6 +365,9 @@ public sealed partial class FamilyService(PilotDatabase db, PilotConfiguration c
         // Failed output can contain a family's observed sleep times. Without
         // record-level provenance, erase affected-family diagnostic copies too.
         await PurgeSleepAiFailuresForAccount(user.ObjectId, ct);
+        // Every signed-in device loses its session with the account.
+        await db.DeviceSessions.Where(x => x.UserId == user.ObjectId && x.RevokedAt == null).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.RevokedAt, Now).SetProperty(x => x.RevokedReason, "account_deleted"), ct);
         // Revoke device access and pending notifications, including old grants.
         // Shared record content remains with the family after account deletion.
         await db.PushInstallations.Where(x => x.UserId == user.ObjectId).ExecuteUpdateAsync(s => s

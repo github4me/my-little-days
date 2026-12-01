@@ -35,3 +35,12 @@ export async function markReauthenticationRequired(
 export async function saveCacheOrigin(_origin: SharingOrigin): Promise<void> {
   throw new Error("native_required");
 }
+export function rejectAccessToken(_token: string): boolean {
+  return false;
+}
+export async function verificationRequired(): Promise<boolean> {
+  return false;
+}
+export async function verifyIdentity(_emailHint?: string): Promise<void> {
+  throw new Error("native_required");
+}

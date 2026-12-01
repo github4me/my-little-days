@@ -1,5 +1,5 @@
 import { familyConfig } from "./config";
-import { getAccessToken } from "./auth";
+import { getAccessToken, rejectAccessToken } from "./auth";
 
 export class PilotApiError extends Error {
   constructor(
@@ -248,14 +248,15 @@ async function executeRequest<T>(
       abortWait = () => reject(knownClientError() ?? connectionError());
       timeout.signal.addEventListener("abort", abortWait, { once: true });
     });
-    const token = await Promise.race([getAccessToken(), aborted]);
+    let token = await Promise.race([getAccessToken(), aborted]);
+    let repeated = false;
     if (timeout.signal.aborted) throw connectionError();
     clearTimeout(timer);
     reportPhase(diagnosticOperation, phase, startedAt, "ok");
     phase = "api";
     startedAt = Date.now();
     timer = setTimeout(expire, apiTimeout);
-    const send = async () => {
+    const send = async (): Promise<FamilyReadResult<T>> => {
       const response = await fetch(`${config.apiUrl}${path}`, {
         method: method ?? (body === undefined ? "GET" : "POST"),
         headers: {
@@ -275,6 +276,16 @@ async function executeRequest<T>(
         redirect: "error",
       });
       if (timeout.signal.aborted) throw connectionError();
+      // A refused device access token is exchanged and the request repeated
+      // once. A 401 is decided before the service does any work, so repeating
+      // even a write cannot apply it twice. A refused exchange, a second
+      // refusal, or a refused Microsoft token still requires a new sign-in.
+      if (response.status === 401 && !repeated && rejectAccessToken(token)) {
+        repeated = true;
+        token = await getAccessToken();
+        if (timeout.signal.aborted) throw connectionError();
+        return send();
+      }
       responseStatus = response.status;
       reportServerTiming(
         diagnosticOperation,

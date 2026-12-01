@@ -428,7 +428,7 @@ export function useFamilyPilot(
     if (noticeTimer.current !== null) clearTimeout(noticeTimer.current);
     noticeTimer.current = null;
     if (mounted.current) setNoticeValue(value);
-    if (value === "sign_in_cancelled") {
+    if (value === "sign_in_cancelled" || value === "verification_cancelled") {
       const e = epoch.current;
       noticeTimer.current = setTimeout(() => {
         if (isCurrent(e) && token === noticeToken.current) {
@@ -2667,10 +2667,17 @@ export function useFamilyPilot(
     } catch (cause) {
       if (isCurrent(e)) {
         const code = errorCode(cause);
-        if (code === "sign_in_cancelled") setNotice(code);
+        if (code === "sign_in_cancelled" || code === "verification_cancelled")
+          setNotice(code);
         else {
           if (authenticationRequired(cause)) pauseAuthentication();
-          else if (cause instanceof PilotApiError && cause.status === 403) {
+          else if (
+            cause instanceof PilotApiError &&
+            cause.status === 403 &&
+            // The account and its family access are unchanged; only this
+            // irreversible operation needs the email to be verified again.
+            code !== "verification_required"
+          ) {
             clearRecognition();
             markReady(false);
             setAuthStatus("unverified");
@@ -2905,6 +2912,17 @@ export function useFamilyPilot(
     }
   }, [familyScreenVisible]);
 
+  // Irreversible operations need the account's email to have been verified
+  // within the last few minutes. Verify BEFORE the operation is saved as a
+  // durable intent, so a cancelled or failed verification changes nothing.
+  // While this phone still uses a Microsoft token nothing is asked here.
+  async function ensureVerifiedSignIn(e: number) {
+    requireAuthentication();
+    if (!(await auth.verificationRequired())) return;
+    check(e);
+    await auth.verifyIdentity(who.current?.user.email);
+    check(e);
+  }
   async function mutate(
     path: string,
     body: Record<string, unknown>,
@@ -3641,6 +3659,7 @@ export function useFamilyPilot(
         // A confirmed deletion removes the child from the directory, so an
         // interrupted request can only be resumed from its saved intent.
         if (retry?.path === path) {
+          await ensureVerifiedSignIn(e);
           await manageChild(e, path, retry.fields);
         } else {
           const child = workspace?.directory.children.find(
@@ -3656,6 +3675,7 @@ export function useFamilyPilot(
               .length <= 1
           )
             throw new Error("last_child");
+          await ensureVerifiedSignIn(e);
           await manageChild(e, path, {
             childId: id,
             childEpoch: child.epoch,
@@ -4630,6 +4650,8 @@ export function useFamilyPilot(
       }),
     nominateOwner: (userId: string) =>
       action(async (e) => {
+        ownerFamily();
+        await ensureVerifiedSignIn(e);
         await mutate(
           `/v1/families/${ownerFamily().id}/ownership-transfer`,
           { userId },
@@ -4653,6 +4675,7 @@ export function useFamilyPilot(
           transfer = current.current.snapshot?.ownershipTransfer;
         if (!transfer || transfer.toUserId !== who.current?.user.id)
           throw new Error("transfer_unavailable");
+        await ensureVerifiedSignIn(e);
         await mutate(
           `/v1/families/${f.id}/ownership-transfer/${transfer.id}/accept`,
           {},
@@ -4668,12 +4691,14 @@ export function useFamilyPilot(
           )
         )
           throw new Error("family_has_members");
+        await ensureVerifiedSignIn(e);
         await mutate(`/v1/families/${f.id}/close`, {}, e, "close");
       }),
     deleteAccount: () =>
       action(async (e) => {
         if (current.current.snapshot?.family.role === "owner")
           throw new Error("family_owner_cannot_delete");
+        await ensureVerifiedSignIn(e);
         await mutate("/v1/account/delete", {}, e, "delete-account");
       }),
     beginFeed: (feed?: SharedFeed) =>

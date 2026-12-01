@@ -16,6 +16,24 @@ const key = "my-little-days.family-pilot.tokens";
 const identityKey = "my-little-days.family-pilot.identity";
 const logoutKey = "my-little-days.family-pilot.signed-out";
 const guardKey = "my-little-days.family-pilot.cache-guard";
+// A device session is issued by the family service after one verified Microsoft
+// sign-in. Microsoft limits an email-code sign-in to 24 hours; the device session
+// is what keeps this phone signed in after that. See docs/FAMILY-API-CONTRACT.md.
+const deviceKey = "my-little-days.family-pilot.device-session";
+type StoredDeviceSession = {
+  binding: string;
+  credential: string;
+  accessToken: string;
+  accessExpiresAt: number;
+  // Until when the service treats this session's email as recently verified.
+  verifiedUntil: number;
+};
+type DeviceGrant = {
+  credential: string;
+  accessToken: string;
+  accessExpiresIn: number;
+  verifiedFor: number;
+};
 const binding = JSON.stringify(familyConfig);
 const options = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
@@ -24,6 +42,13 @@ let refresh: Promise<string> | null = null;
 let generation = 0;
 let signedOut = false;
 let reauthenticationUser: string | null = null;
+// The service answered that it has no device sessions (an older API, or the
+// feature is off). Asked again after the next launch.
+let deviceUnsupported = false;
+let deviceRetryAt = 0;
+// An access token that must be exchanged before any further use: the service
+// refused it, or a fresh answer from the service is needed.
+let rejectedAccess: string | null = null;
 // Order native mutations across refresh, login and logout. An obsolete write
 // must finish before the replacement session is stored, never erase it later.
 let mutations: Promise<void> = Promise.resolve();
@@ -199,8 +224,11 @@ async function store(
   return mutate(async () => {
     if (generation !== expectedGeneration) throw new Error("session_changed");
     if (!token.accessToken) throw new Error("sign_in_required");
-    if (replaceIdentity)
+    if (replaceIdentity) {
       await SecureStore.deleteItemAsync(identityKey, options);
+      // An explicit login starts a new device session, also for the same account.
+      await discardDeviceSession();
+    }
     if (generation !== expectedGeneration) throw new Error("session_changed");
     await SecureStore.setItemAsync(
       key,
@@ -234,10 +262,11 @@ async function store(
 export async function hasSession(): Promise<boolean> {
   return !!(await load());
 }
-export async function signIn(emailHint?: string): Promise<void> {
-  const c = config(),
-    current = ++generation;
-  refresh = null;
+// The Microsoft-hosted email-code sign-in. Returns tokens; stores nothing.
+async function authorize(
+  c: NonNullable<typeof familyConfig>,
+  emailHint?: string,
+): Promise<AuthSession.TokenResponse> {
   const discovery = await AuthSession.fetchDiscoveryAsync(c.authority);
   const redirectUri = AuthSession.makeRedirectUri({
     native: "mylittledays://auth",
@@ -256,7 +285,7 @@ export async function signIn(emailHint?: string): Promise<void> {
     throw new Error("sign_in_cancelled");
   if (result.type !== "success" || !result.params.code || !request.codeVerifier)
     throw new Error("sign_in_failed");
-  const token = await AuthSession.exchangeCodeAsync(
+  return AuthSession.exchangeCodeAsync(
     {
       clientId: c.clientId,
       code: result.params.code,
@@ -265,6 +294,12 @@ export async function signIn(emailHint?: string): Promise<void> {
     },
     discovery,
   );
+}
+export async function signIn(emailHint?: string): Promise<void> {
+  const c = config(),
+    current = ++generation;
+  refresh = null;
+  const token = await authorize(c, emailHint);
   // A newly authenticated account must be server-identified before cached data is shown.
   await store(token, current, undefined, true);
 }
@@ -282,6 +317,7 @@ export async function signOut(): Promise<void> {
     const results = await Promise.allSettled([
       SecureStore.deleteItemAsync(key, options),
       SecureStore.deleteItemAsync(identityKey, options),
+      discardDeviceSession(),
     ]);
     if (markerFailed || results.some((result) => result.status === "rejected"))
       throw new Error("sign_out_failed");
@@ -354,6 +390,307 @@ async function tokenNetworkStep<T>(
   }
 }
 
+function parseDeviceGrant(value: unknown): DeviceGrant | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const grant = value as Partial<DeviceGrant> & { schemaVersion?: unknown };
+  return grant.schemaVersion === 1 &&
+    typeof grant.credential === "string" &&
+    /^ldc1\.[A-Za-z0-9._-]{100,160}$/.test(grant.credential) &&
+    typeof grant.accessToken === "string" &&
+    /^lda1\.[A-Za-z0-9._-]{60,100}$/.test(grant.accessToken) &&
+    typeof grant.accessExpiresIn === "number" &&
+    grant.accessExpiresIn >= 120 &&
+    grant.accessExpiresIn <= 3600 &&
+    typeof grant.verifiedFor === "number" &&
+    grant.verifiedFor >= 0 &&
+    grant.verifiedFor <= 3600
+    ? {
+        credential: grant.credential,
+        accessToken: grant.accessToken,
+        accessExpiresIn: grant.accessExpiresIn,
+        verifiedFor: grant.verifiedFor,
+      }
+    : null;
+}
+// Unreadable or foreign data is treated as no device session; it is never erased
+// here, so a Keychain that is locked for a moment cannot sign this phone out.
+async function loadDeviceSession(): Promise<StoredDeviceSession | null> {
+  await mutations;
+  const raw = await SecureStore.getItemAsync(deviceKey, options);
+  if (!raw) return null;
+  try {
+    const data = JSON.parse(raw) as StoredDeviceSession;
+    return data.binding === binding &&
+      typeof data.credential === "string" &&
+      typeof data.accessToken === "string" &&
+      Number.isFinite(data.accessExpiresAt) &&
+      Number.isFinite(data.verifiedUntil)
+      ? data
+      : null;
+  } catch {
+    return null;
+  }
+}
+// Inside the mutation queue only.
+async function discardDeviceSession(): Promise<void> {
+  rejectedAccess = null;
+  let credential: string | null = null;
+  try {
+    const raw = await SecureStore.getItemAsync(deviceKey, options);
+    const data = raw ? (JSON.parse(raw) as StoredDeviceSession) : null;
+    if (data?.binding === binding && typeof data.credential === "string")
+      credential = data.credential;
+  } catch {
+    /* Deleting below is what matters locally. */
+  }
+  await SecureStore.deleteItemAsync(deviceKey, options);
+  // Best effort and never awaited: signing out must work offline. An unreachable
+  // service keeps a session this phone can no longer use until it expires.
+  if (credential)
+    void deviceRequest(
+      "/v1/device-sessions/revoke",
+      credential,
+      undefined,
+      Date.now() + 10_000,
+    ).catch(() => {});
+}
+async function storeDeviceSession(
+  grant: DeviceGrant,
+  expectedGeneration: number,
+): Promise<void> {
+  await mutate(async () => {
+    if (generation !== expectedGeneration || signedOut)
+      throw new Error("session_changed");
+    const now = Date.now();
+    await SecureStore.setItemAsync(
+      deviceKey,
+      JSON.stringify({
+        binding,
+        credential: grant.credential,
+        accessToken: grant.accessToken,
+        accessExpiresAt: now + grant.accessExpiresIn * 1000,
+        verifiedUntil: now + grant.verifiedFor * 1000,
+      } satisfies StoredDeviceSession),
+      options,
+    );
+    if (generation !== expectedGeneration || signedOut) {
+      // Still inside the mutation queue: a session issued for a login that has
+      // since ended must not outlive it.
+      await SecureStore.deleteItemAsync(deviceKey, options);
+      throw new Error("session_changed");
+    }
+  });
+}
+async function deviceRequest(
+  path: string,
+  bearer: string,
+  body: unknown,
+  deadline: number,
+): Promise<{ status: number; value: unknown }> {
+  const cancel = new AbortController();
+  try {
+    return await tokenNetworkStep(async () => {
+      const response = await fetch(`${config().apiUrl}${path}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${bearer}`,
+          Accept: "application/json",
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: cancel.signal,
+        redirect: "error",
+      });
+      return {
+        status: response.status,
+        value: await response.json().catch(() => null),
+      };
+    }, deadline);
+  } catch {
+    cancel.abort();
+    throw new Error("network_unavailable");
+  }
+}
+// Exchanges the long-lived credential for a fresh access token when needed.
+// Only the service's explicit refusal ends the session; anything else is a
+// connection problem and leaves it in place.
+async function deviceAccess(
+  device: StoredDeviceSession,
+  current: number,
+  deadline: number,
+): Promise<string> {
+  if (
+    device.accessExpiresAt > Date.now() + 60_000 &&
+    device.accessToken !== rejectedAccess
+  )
+    return device.accessToken;
+  const response = await deviceRequest(
+    "/v1/device-sessions/token",
+    device.credential,
+    undefined,
+    deadline,
+  );
+  if (reauthenticationUser) throw new Error("sign_in_required");
+  if (current !== generation || signedOut) throw new Error("session_changed");
+  if (response.status === 401) {
+    // Signed out everywhere, unused for too long, or a copy of the credential
+    // was used. This phone must verify its email again.
+    await mutate(async () => {
+      if (current !== generation || signedOut) return;
+      await SecureStore.deleteItemAsync(deviceKey, options);
+      // The refusal must hold: a Microsoft token that happens to be valid still
+      // must not quietly start a new session. Keep the entry so this account
+      // stays recognisable, but leave nothing in it that grants access.
+      const raw = await SecureStore.getItemAsync(key, options);
+      if (raw)
+        await SecureStore.setItemAsync(
+          key,
+          JSON.stringify({
+            binding,
+            accessToken: "",
+            expiresAt: 0,
+          } satisfies StoredTokens),
+          options,
+        );
+    });
+    throw new Error("sign_in_required");
+  }
+  const grant =
+    response.status === 200 ? parseDeviceGrant(response.value) : null;
+  if (!grant) throw new Error("network_unavailable");
+  await storeDeviceSession(grant, current);
+  if (reauthenticationUser) throw new Error("sign_in_required");
+  return grant.accessToken;
+}
+// Asks the service for a device session with a valid Microsoft token. Never
+// fails the caller: without one, the Microsoft token is used as before.
+async function startDeviceSession(
+  microsoft: string,
+  current: number,
+  deadline: number,
+): Promise<string | null> {
+  if (deviceUnsupported || Date.now() < deviceRetryAt) return null;
+  let response: { status: number; value: unknown };
+  try {
+    response = await deviceRequest(
+      "/v1/device-sessions",
+      microsoft,
+      undefined,
+      Math.min(deadline, Date.now() + 8000),
+    );
+  } catch {
+    deviceRetryAt = Date.now() + 60_000;
+    return null;
+  }
+  if (reauthenticationUser) throw new Error("sign_in_required");
+  if (current !== generation || signedOut) throw new Error("session_changed");
+  if (response.status === 404) {
+    deviceUnsupported = true;
+    return null;
+  }
+  const grant =
+    response.status === 200 ? parseDeviceGrant(response.value) : null;
+  if (!grant) {
+    // A refusal here is reported, with its real reason, by the request the
+    // caller is about to make with the Microsoft token.
+    deviceRetryAt = Date.now() + 60_000;
+    return null;
+  }
+  await storeDeviceSession(grant, current);
+  if (reauthenticationUser) throw new Error("sign_in_required");
+  return grant.accessToken;
+}
+/**
+ * The family service refused this access token (401). Returns true when it is a
+ * device access token: the next getAccessToken() exchanges the credential, so
+ * the caller may repeat its request once. A Microsoft token returns false.
+ */
+export function rejectAccessToken(token: string): boolean {
+  if (!token.startsWith("lda1.")) return false;
+  rejectedAccess = token;
+  return true;
+}
+/**
+ * Whether an irreversible operation would be refused until the account's email
+ * is verified again. The service is asked each time (one credential exchange),
+ * so the answer does not depend on this phone's clock. False while this phone
+ * still uses a Microsoft token, which is itself proof of a recent verification.
+ * Throws when the service cannot be reached: nothing irreversible is started
+ * on a guess.
+ */
+export async function verificationRequired(): Promise<boolean> {
+  const device = await loadDeviceSession();
+  if (!device) return false;
+  rejectedAccess = device.accessToken;
+  await getAccessToken();
+  const current = await loadDeviceSession();
+  // Two minutes must remain, so the operation that follows cannot outlast it.
+  return !current || current.verifiedUntil <= Date.now() + 120_000;
+}
+/**
+ * Verifies the signed-in account's email again without changing the session.
+ * The service accepts the verification only for the same account.
+ */
+export async function verifyIdentity(emailHint?: string): Promise<void> {
+  const c = config(),
+    current = generation;
+  if (!(await loadDeviceSession())) return;
+  let token: AuthSession.TokenResponse;
+  try {
+    token = await authorize(c, emailHint);
+  } catch (error) {
+    throw new Error(
+      (error as Error | null)?.message === "sign_in_cancelled"
+        ? "verification_cancelled"
+        : "verification_failed",
+    );
+  }
+  if (current !== generation || signedOut) throw new Error("session_changed");
+  const access = await getAccessToken();
+  const response = await deviceRequest(
+    "/v1/device-sessions/verification",
+    token.accessToken,
+    { accessToken: access },
+    Date.now() + 15000,
+  );
+  if (current !== generation || signedOut) throw new Error("session_changed");
+  const verifiedFor = (response.value as { verifiedFor?: unknown } | null)
+    ?.verifiedFor;
+  if (
+    response.status === 200 &&
+    typeof verifiedFor === "number" &&
+    verifiedFor > 0 &&
+    verifiedFor <= 3600
+  ) {
+    await mutate(async () => {
+      if (current !== generation || signedOut)
+        throw new Error("session_changed");
+      const raw = await SecureStore.getItemAsync(deviceKey, options);
+      if (!raw) throw new Error("session_changed");
+      await SecureStore.setItemAsync(
+        deviceKey,
+        JSON.stringify({
+          ...(JSON.parse(raw) as StoredDeviceSession),
+          verifiedUntil: Date.now() + verifiedFor * 1000,
+        }),
+        options,
+      );
+    });
+    return;
+  }
+  const code = (response.value as { code?: unknown } | null)?.code;
+  // The code was entered for a different account than the one signed in here.
+  if (response.status === 403 && code === "account_mismatch")
+    throw new Error("verification_account_mismatch");
+  if (
+    response.status >= 400 &&
+    response.status < 500 &&
+    response.status !== 429
+  )
+    throw new Error("verification_failed");
+  throw new Error("network_unavailable");
+}
+
 export async function getAccessToken(): Promise<string> {
   if (refresh) return refresh;
   const current = generation;
@@ -368,7 +705,17 @@ export async function getAccessToken(): Promise<string> {
       throw new Error("sign_in_required");
     if (guard?.reauthRequired) reauthenticationUser = guard.userId;
     if (reauthenticationUser) throw new Error("sign_in_required");
-    if (token.expiresAt > Date.now() + 60_000) return token.accessToken;
+    // Once this phone has a device session, that session is the sign-in. The
+    // Microsoft token below is used only until one exists.
+    const device = await loadDeviceSession();
+    if (current !== generation || signedOut)
+      throw new Error("sign_in_required");
+    if (device) return deviceAccess(device, current, deadline);
+    if (token.expiresAt > Date.now() + 60_000)
+      return (
+        (await startDeviceSession(token.accessToken, current, deadline)) ??
+        token.accessToken
+      );
     if (!token.refreshToken) throw new Error("sign_in_required");
     const discovery = await tokenNetworkStep(
       () => AuthSession.fetchDiscoveryAsync(c.authority),
@@ -376,6 +723,7 @@ export async function getAccessToken(): Promise<string> {
     );
     if (reauthenticationUser || current !== generation || signedOut)
       throw new Error("sign_in_required");
+    let microsoft: string;
     try {
       const updated = await tokenNetworkStep(
         () =>
@@ -392,7 +740,7 @@ export async function getAccessToken(): Promise<string> {
       await store(updated, current, token.refreshToken);
       if (reauthenticationUser || current !== generation || signedOut)
         throw new Error("sign_in_required");
-      return updated.accessToken;
+      microsoft = updated.accessToken;
     } catch (error) {
       if (reauthenticationUser) throw new Error("sign_in_required");
       if (current !== generation || signedOut)
@@ -406,6 +754,9 @@ export async function getAccessToken(): Promise<string> {
         throw new Error("sign_in_required");
       throw new Error("network_unavailable");
     }
+    return (
+      (await startDeviceSession(microsoft, current, deadline)) ?? microsoft
+    );
   };
   const pending = work();
   refresh = pending;

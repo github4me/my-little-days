@@ -68,6 +68,18 @@ public static class PublicIdentityAdmission
     // result; every other endpoint performs the full directory check.
     public static async Task AdmitRequestAsync(HttpContext context)
     {
+        // The long-lived device credential is never an API credential.
+        if (DeviceSessionPrincipal.IsCredential(context.User)) throw new ApiException(401, "unauthorized");
+        // Irreversible operations: a device session must have had its email verified
+        // again within the configured window. Checked before the directory is asked.
+        if (context.GetEndpoint()?.Metadata.GetMetadata<VerifiedSignInMetadata>() is not null &&
+            DeviceSessionPrincipal.IsDevice(context.User))
+        {
+            var settings = context.RequestServices.GetRequiredService<PilotConfiguration>().DeviceSessions;
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            if (!DeviceSessionPrincipal.VerifiedWithin(context.User, TimeSpan.FromMinutes(settings.VerificationMinutes), clock.GetUtcNow()))
+                throw new ApiException(403, "verification_required");
+        }
         var admission = context.RequestServices.GetRequiredService<IPublicIdentityAdmission>();
         var cache = context.RequestServices.GetService<AdmissionReadCache>();
         var reuse = context.GetEndpoint()?.Metadata.GetMetadata<AdmissionReadCacheMetadata>() is not null;

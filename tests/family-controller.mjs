@@ -143,6 +143,11 @@ function makeWorld({ offline = true, queued = false, userId = "user-a" } = {}) {
     feedsSent: [],
     authSignOutCalls: 0,
     authSignInCalls: 0,
+    // Whether the device session's email verification has gone stale, and the
+    // verification attempts made for irreversible actions.
+    verificationRequired: false,
+    verifications: [],
+    beforeVerification: async () => {},
     deleteCalls: 0,
     readCalls: 0,
     beforeCommit: async () => {},
@@ -445,6 +450,12 @@ function makeWorld({ offline = true, queued = false, userId = "user-a" } = {}) {
       saveIdentity: async (identity) => {
         await world.beforeIdentitySave();
         world.cachedIdentity = structuredClone(identity);
+      },
+      verificationRequired: async () => world.verificationRequired,
+      verifyIdentity: async (email) => {
+        world.verifications.push(email ?? null);
+        await world.beforeVerification();
+        world.verificationRequired = false;
       },
       signIn: async () => {
         world.authSignInCalls++;
@@ -10582,5 +10593,80 @@ test("Today checks every ten seconds while healthy without rewriting an unchange
     assert.equal(world.http.length, 0);
   } finally {
     c.unmount();
+  }
+});
+
+test("an irreversible action verifies the email first, and a cancelled verification changes nothing", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    world.verificationRequired = true;
+    world.beforeVerification = async () => {
+      throw new Error("verification_cancelled");
+    };
+    const requests = world.http.length;
+    await assert.rejects(c.result().closeFamily(), /verification_cancelled/);
+    assert.equal(world.verifications.length, 1);
+    assert.equal(world.http.length, requests, "nothing was sent");
+    assert.equal(world.read().transition, null, "no intent was saved");
+    assert.equal(c.result().notice, "verification_cancelled");
+    assert.equal(c.result().error, null);
+    assert.equal(c.result().authStatus, "authenticated");
+    assert.notEqual(c.result().snapshot, null);
+
+    // A code for another account, or an unreachable service, is an error that
+    // leaves the account and its family exactly as they were.
+    world.beforeVerification = async () => {
+      throw new Error("verification_account_mismatch");
+    };
+    await assert.rejects(
+      c.result().closeFamily(),
+      /verification_account_mismatch/,
+    );
+    assert.equal(c.result().error, "verification_account_mismatch");
+    assert.equal(c.result().authStatus, "authenticated");
+    assert.equal(world.http.length, requests);
+    assert.equal(world.read().transition, null);
+
+    world.beforeVerification = async () => {};
+    await c.result().closeFamily();
+    assert.equal(world.verifications.length, 3);
+    assert.equal(
+      world.http.filter((request) => request.url.endsWith("/close")).length,
+      1,
+    );
+    assert.equal(c.result().snapshot, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("a recently verified session performs irreversible actions without asking again", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    await c.result().closeFamily();
+    assert.deepEqual(world.verifications, []);
+    assert.equal(c.result().snapshot, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("known expired authentication never opens an email verification", async () => {
+  const world = ownerWorld();
+  const controller = await boot(world);
+  try {
+    world.verificationRequired = true;
+    world.identityError = { code: "token_expired", status: 401 };
+    await controller.result().refresh();
+    assert.equal(controller.result().authStatus, "reauth_required");
+    await assert.rejects(
+      controller.result().deleteAccount(),
+      /sign_in_required|family_owner_cannot_delete/,
+    );
+    assert.deepEqual(world.verifications, []);
+  } finally {
+    controller.unmount();
   }
 });

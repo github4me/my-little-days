@@ -436,6 +436,78 @@ Profile request:
 
 All three profile fields are required. Only the owner can update them. Success returns current FamilySummary; refresh the full snapshot. Retry returns the current authorized summary without storing profile content in its receipt.
 
+## Device sessions (2 December 2026 implementation, not deployed)
+
+Microsoft limits the refresh token of an email one-time-passcode sign-in to 24
+hours and does not allow that to be configured
+([refresh tokens](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens),
+read 2 December 2026), so a phone that relied on it had to verify its email
+again every day. After one verified Microsoft sign-in the service now issues its
+own device session. The owner approved this on 2 December 2026 with two limits:
+a device unused for 12 months signs in again, and irreversible operations still
+need a recent email verification.
+
+The feature is off unless `DeviceSessions:Enabled` is true. Released apps keep
+sending Microsoft tokens and are validated exactly as before; a bearer value is
+treated as a device token only when it starts with `lda1.` or `ldc1.`.
+
+**What a device session is and is not.** It identifies a directory account. It
+grants no family access: every protected request still performs directory
+admission and the SQL account, grant and history checks, so a disabled or
+deleted account, a removed member and a closed family are refused as before.
+
+| Route | Credential | Result |
+| --- | --- | --- |
+| `POST /v1/device-sessions` | Microsoft token (directory-admitted) | `DeviceSessionGrant`. Starts a session. A device token is refused with 403 `verification_required`. |
+| `POST /v1/device-sessions/token` | Device credential (`ldc1.`), no body | `DeviceSessionGrant` with a replacement credential and a new access token. |
+| `POST /v1/device-sessions/verification` | Microsoft token; body `{ "accessToken": "lda1..." }` | `{ "verifiedFor": 600 }`. Marks that session's email as verified now. 403 `account_mismatch` when the Microsoft token belongs to another account; 409 `device_session_invalid`. |
+| `POST /v1/device-sessions/revoke` | Device credential, no body | `{ "ok": true }`. Sign-out; idempotent; any credential the service issued for that session is accepted. |
+| `POST /v1/device-sessions/revoke-all` | Access token or Microsoft token; body `{ "keepCurrent": bool }` | `{ "revoked": n }`. Ends the account's other sessions, or all of them. |
+
+`DeviceSessionGrant` is `{ schemaVersion: 1, credential, accessToken,
+accessExpiresIn, verifiedFor }`; both durations are seconds.
+
+- **Access token** (`lda1.<session>.<secret>`): sent as the bearer on ordinary
+  requests, valid 15 minutes (`AccessMinutes`). The token it replaced keeps
+  working until its own expiry, so requests in flight during an exchange succeed.
+- **Credential** (`ldc1.<session>.<generation>.<secret>.<tag>`): accepted only
+  by the exchange and revoke routes, never as an API credential. Each exchange
+  replaces it. The replacement becomes current when the device first presents
+  it, so a lost response is repeated with the credential the device still holds.
+  Any other credential the service issued for the session has been replaced:
+  presenting it means two parties hold copies, and the session ends for both
+  (`RevokedReason = reuse`). A forged or unknown credential changes nothing.
+- **Storage:** `dbo.DeviceSessions` holds SHA-256 hashes of the credential and
+  access tokens, never a usable value. `ReuseKey` authenticates credentials the
+  service issued earlier; it cannot create one.
+- **Lifetime:** no fixed end. A session expires when it has not been exchanged
+  for `InactivityDays` (365). An account holds at most `MaxPerAccount` (10)
+  sessions; the least recently used one makes room. Account deletion ends all of
+  the account's sessions in the same transaction.
+- **Refusals:** an unusable access token is 401 `unauthorized`; an unusable
+  credential is 401 `device_session_invalid` (or `unauthorized` when it is not
+  one the service issued). A database failure is 503, never 401, because a 401
+  makes the phone ask its owner to sign in again.
+
+**Irreversible operations.** These need the session's email to have been
+verified within `VerificationMinutes` (10), otherwise 403
+`verification_required`: `POST /v1/account/delete`, `POST
+/v1/families/{id}/close`, `POST /v1/families/{id}/ownership-transfer`, `POST
+/v1/families/{id}/ownership-transfer/{transferId}/accept` and `POST
+/v3/families/{id}/children/{childId}/delete`. A session is verified when it is
+created and when `/verification` succeeds. A Microsoft token is accepted on
+these routes as before, because Microsoft issues one only after a verification.
+
+**The app (first build after 0.2.18).** After sign-in it asks for a device
+session and from then on uses only that; an API that answers 404 leaves it on
+Microsoft tokens. It exchanges the credential one minute before the access
+token expires. A 401 for a device access token is followed by one exchange and
+one repeat of the request; a refused exchange requires a new sign-in and leaves
+no Microsoft token that could start a session silently. Connection failures,
+429, 5xx and an unreadable Keychain never end the session. Before an
+irreversible action the app opens the email verification when needed, before
+anything is saved or sent; cancelling changes nothing.
+
 ## Domain bounds
 
 | Value | Accepted content |

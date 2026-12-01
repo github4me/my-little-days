@@ -20,7 +20,7 @@ public sealed class FamilyChildrenMigrationTests
         var before = await db.Count(legacy);
         var upgrade = db.Runner();
         Assert.Equal(["0015_FamilyChildren.sql", "0016_SleepStartControl.sql", "0017_PrimaryChildArchive.sql", "0018_SleepAiChildScope.sql",
-            "0019_FamilyChildDeletion.sql"], upgrade.Pending());
+            "0019_FamilyChildDeletion.sql", "0020_DeviceSessions.sql"], upgrade.Pending());
         upgrade.Apply();
         Assert.Equal(before, await db.Count(legacy));
         Assert.Empty(upgrade.Pending());
@@ -57,7 +57,7 @@ public sealed class FamilyChildrenMigrationTests
         const string record = "SELECT BINARY_CHECKSUM(FamilyId,IdHash,Version,Deleted) FROM dbo.FamilyRecords";
         var before = (await db.Count(profile), await db.Count(record));
         var upgrade = db.Runner();
-        Assert.Equal(["0017_PrimaryChildArchive.sql", "0018_SleepAiChildScope.sql", "0019_FamilyChildDeletion.sql"], upgrade.Pending());
+        Assert.Equal(["0017_PrimaryChildArchive.sql", "0018_SleepAiChildScope.sql", "0019_FamilyChildDeletion.sql", "0020_DeviceSessions.sql"], upgrade.Pending());
         upgrade.Apply();
         Assert.Empty(upgrade.Pending());
         upgrade.Apply();
@@ -87,7 +87,7 @@ public sealed class FamilyChildrenMigrationTests
         const string sibling = "SELECT BINARY_CHECKSUM(FamilyId,Id,Epoch,Name,Revision,ProfileVersion) FROM dbo.FamilyChildren";
         var before = (await db.Count(profile), await db.Count(record), await db.Count(sibling));
         var upgrade = db.Runner();
-        Assert.Equal(["0019_FamilyChildDeletion.sql"], upgrade.Pending());
+        Assert.Equal(["0019_FamilyChildDeletion.sql", "0020_DeviceSessions.sql"], upgrade.Pending());
         upgrade.Apply();
         Assert.Empty(upgrade.Pending());
         upgrade.Apply();

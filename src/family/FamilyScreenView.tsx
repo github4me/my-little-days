@@ -645,9 +645,19 @@ export default function FamilyScreenView({
     if (requiresAuthentication && !authenticated) return;
     setConfirmationError(null);
     setAcknowledged(false);
+    // These are the operations the service allows only shortly after an email
+    // verification; say so before the sign-in sheet can appear.
+    const verifies = (
+      [
+        "deleteAccount",
+        "closeFamily",
+        "nominateOwner",
+        "acceptOwnership",
+      ] as FamilyMessageKey[]
+    ).includes(label);
     setConfirmation({
       title: m(title),
-      body,
+      body: verifies ? `${body}\n\n${m("verificationNote")}` : body,
       label: m(label),
       action,
       acknowledgement: acknowledgement ? m(acknowledgement) : undefined,

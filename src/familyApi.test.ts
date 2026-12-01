@@ -29,6 +29,9 @@ function clientBoundary() {
   let jsonFails = false;
   let jsonCalls = 0;
   let tokenRequest = async () => "synthetic-test-only";
+  let rejectToken = (_token: string) => false;
+  const statusQueue: number[] = [];
+  const authorizations: string[] = [];
   const module = {
     exports: {} as {
       familyRequest<T>(
@@ -63,7 +66,11 @@ function clientBoundary() {
     require(id: string) {
       if (id === "./config")
         return { familyConfig: { apiUrl: "https://family.example.invalid" } };
-      if (id === "./auth") return { getAccessToken: () => tokenRequest() };
+      if (id === "./auth")
+        return {
+          getAccessToken: () => tokenRequest(),
+          rejectAccessToken: (token: string) => rejectToken(token),
+        };
       throw new Error(`Unexpected dependency: ${id}`);
     },
     AbortController,
@@ -89,6 +96,8 @@ function clientBoundary() {
       },
     ) => {
       requestCount++;
+      authorizations.push(options.headers.Authorization);
+      const status = statusQueue.length ? statusQueue.shift()! : responseStatus;
       request = {
         url,
         signal: options.signal,
@@ -102,8 +111,8 @@ function clientBoundary() {
           ),
         );
       return {
-        ok: responseStatus >= 200 && responseStatus < 300,
-        status: responseStatus,
+        ok: status >= 200 && status < 300,
+        status,
         headers: {
           get: (name: string) =>
             name.toLowerCase() === "etag"
@@ -143,6 +152,13 @@ function clientBoundary() {
       serverTiming = value;
     },
     request: () => request,
+    authorizations,
+    statuses: (...values: number[]) => {
+      statusQueue.push(...values);
+    },
+    rejected: (handler: (token: string) => boolean) => {
+      rejectToken = handler;
+    },
     token: (request: () => Promise<string>) => {
       tokenRequest = request;
     },
@@ -1002,4 +1018,75 @@ test("oversized server timing headers are ignored without affecting conditional 
     false,
   );
   assert.equal(client.jsonCalls(), 0);
+});
+
+test("a refused device access token is exchanged and the request repeated exactly once", async () => {
+  const client = clientBoundary();
+  const tokens = ["lda1.first", "lda1.second", "lda1.third"];
+  const rejected: string[] = [];
+  client.token(async () => tokens.shift()!);
+  client.rejected((token) => {
+    rejected.push(token);
+    return token.startsWith("lda1.");
+  });
+  client.statuses(401);
+  client.response(200, { ok: true });
+  assert.deepEqual(
+    await client.api.familyRequest("/v1/families/family-a/leave", {}),
+    { ok: true },
+  );
+  assert.deepEqual(client.authorizations, [
+    "Bearer lda1.first",
+    "Bearer lda1.second",
+  ]);
+  assert.deepEqual(rejected, ["lda1.first"]);
+
+  // A second refusal is final: no further exchange, no third request.
+  client.statuses(401, 401);
+  await assert.rejects(
+    client.api.familyRequest("/v1/me"),
+    (error: any) => error.code === "sign_in_required" && error.status === 401,
+  );
+  assert.equal(client.requestCount(), 4);
+  assert.deepEqual(rejected, ["lda1.first", "lda1.third"]);
+});
+
+test("a refused Microsoft token and a refused exchange still require sign-in without a repeat", async () => {
+  const microsoft = clientBoundary();
+  microsoft.token(async () => "synthetic-microsoft-token");
+  microsoft.rejected(() => false);
+  microsoft.response(401);
+  await assert.rejects(
+    microsoft.api.familyRequest("/v1/me"),
+    (error: any) => error.code === "sign_in_required" && error.status === 401,
+  );
+  assert.equal(microsoft.requestCount(), 1);
+
+  const device = clientBoundary();
+  let calls = 0;
+  device.token(async () => {
+    if (calls++ === 0) return "lda1.first";
+    throw new Error("sign_in_required");
+  });
+  device.rejected(() => true);
+  device.response(401);
+  await assert.rejects(
+    device.api.familyRequest("/v1/me"),
+    (error: any) => error.code === "sign_in_required",
+  );
+  assert.equal(device.requestCount(), 1);
+
+  // A connection failure during the exchange is not a refusal.
+  const offline = clientBoundary();
+  calls = 0;
+  offline.token(async () => {
+    if (calls++ === 0) return "lda1.first";
+    throw new Error("network_unavailable");
+  });
+  offline.rejected(() => true);
+  offline.response(401);
+  await assert.rejects(
+    offline.api.familyRequest("/v1/me"),
+    (error: any) => error.code === "network_unavailable",
+  );
 });

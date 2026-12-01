@@ -22,6 +22,7 @@ public sealed partial class PilotDatabase(DbContextOptions<PilotDatabase> option
         ConfigurePush(model);
         ConfigureSleepAiJobs(model);
         ConfigureFamilyChildren(model);
+        ConfigureDeviceSessions(model);
         model.Entity<FamilyRow>(entity =>
         {
             entity.HasKey(x => x.Id);

@@ -20,7 +20,7 @@ internal static class SchemaVerifier
         "0011_SleepAiFailedOutputDiagnostics.sql", "0012_SleepAiAutomaticFailedOutputCapture.sql",
         "0013_SleepAiFailureFields.sql", "0014_SleepAiExchangeCapture.sql", "0015_FamilyChildren.sql",
         "0016_SleepStartControl.sql", "0017_PrimaryChildArchive.sql", "0018_SleepAiChildScope.sql",
-        "0019_FamilyChildDeletion.sql"
+        "0019_FamilyChildDeletion.sql", "0020_DeviceSessions.sql"
     ];
 
     internal static int Version(IEnumerable<string> applied) => applied
@@ -76,6 +76,20 @@ internal static class SchemaVerifier
             foreach (var name in new[] { "FamilyId", "ChildId" })
                 expected[("FamilyDeletedChildren", name)] = new(36, 16);
             expected[("FamilyDeletedChildren", "DeletedAt")] = new(43, 10, 34, 7);
+        }
+        if (version >= 20)
+        {
+            foreach (var name in new[] { "Id", "UserId" }) expected[("DeviceSessions", name)] = new(36, 16);
+            foreach (var name in new[] { "ReuseKey", "CredentialHash", "AccessHash" })
+                expected[("DeviceSessions", name)] = new(173, 32);
+            foreach (var name in new[] { "NextCredentialHash", "PreviousAccessHash" })
+                expected[("DeviceSessions", name)] = new(173, 32, Nullable: true);
+            expected[("DeviceSessions", "Generation")] = new(56, 4);
+            foreach (var name in new[] { "AccessExpiresAt", "CreatedAt", "VerifiedAt", "LastUsedAt" })
+                expected[("DeviceSessions", name)] = new(43, 10, 34, 7);
+            foreach (var name in new[] { "PreviousAccessExpiresAt", "RevokedAt" })
+                expected[("DeviceSessions", name)] = new(43, 10, 34, 7, true);
+            expected[("DeviceSessions", "RevokedReason")] = new(167, 16, Nullable: true);
         }
         if (legacyStage >= 3)
         {
@@ -360,6 +374,11 @@ internal static class SchemaVerifier
             ]);
         if (version >= 19)
             indexes.Add(new("FamilyDeletedChildren", "PK_FamilyDeletedChildren", ["FamilyId", "ChildId"], true, Primary: true));
+        if (version >= 20)
+            indexes.AddRange([
+                new("DeviceSessions", "PK_DeviceSessions", ["Id"], true, Primary: true),
+                new("DeviceSessions", "IX_DeviceSessions_UserId_LastUsedAt", ["UserId", "LastUsedAt"])
+            ]);
         return indexes;
     }
 
@@ -542,6 +561,14 @@ internal static class SchemaVerifier
                 """;
         if (version >= 19)
             expected["FamilyDeletedChildren.CK_FamilyDeletedChildren_ChildId"] = "ChildId <> FamilyId";
+        if (version >= 20)
+        {
+            expected["DeviceSessions.CK_DeviceSessions_Generation"] = "Generation >= 1";
+            expected["DeviceSessions.CK_DeviceSessions_PreviousAccess"] =
+                "(PreviousAccessHash IS NULL AND PreviousAccessExpiresAt IS NULL) OR (PreviousAccessHash IS NOT NULL AND PreviousAccessExpiresAt IS NOT NULL)";
+            expected["DeviceSessions.CK_DeviceSessions_Revoked"] =
+                "(RevokedAt IS NULL AND RevokedReason IS NULL) OR (RevokedAt IS NOT NULL AND RevokedReason IS NOT NULL AND RevokedReason IN ('signed_out','all_devices','reuse','limit','account_deleted'))";
+        }
         using var command = factory();
         command.CommandText = """
             SELECT t.name, cc.name, cc.definition, cc.is_disabled, cc.is_not_trusted, cc.is_not_for_replication

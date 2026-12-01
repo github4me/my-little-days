@@ -721,6 +721,26 @@ const messages = {
     "请先保存或丢弃当前私人草稿。",
     "Save or discard the current private draft first.",
   ],
+  errorVerificationRequired: [
+    "为保护你的家庭数据，继续前请再次用邮箱验证码确认身份。请重试此操作。",
+    "To protect your family’s data, confirm your email with a one-time code before continuing. Try this action again.",
+  ],
+  noticeVerificationCancelled: [
+    "已取消邮箱确认，未做任何更改。",
+    "Email confirmation was cancelled. Nothing was changed.",
+  ],
+  errorVerificationAccount: [
+    "验证码属于另一个账户，未做任何更改。请使用“我的账户”中显示的邮箱确认。",
+    "That code was for a different account. Nothing was changed. Confirm with the email shown under My account.",
+  ],
+  errorVerificationFailed: [
+    "暂时无法确认你的邮箱，未做任何更改。请稍后重试。",
+    "Your email could not be confirmed. Nothing was changed. Try again later.",
+  ],
+  verificationNote: [
+    "继续前可能需要先用邮箱验证码确认身份。",
+    "You may be asked to confirm your email with a one-time code first.",
+  ],
   errorSignInCancelled: [
     "登录已取消。可再次登录后继续。",
     "Sign-in was cancelled. Sign in again when you are ready.",
@@ -854,6 +874,10 @@ const errorMessages: Record<string, FamilyMessageKey> = {
   account_mismatch: "errorAccountMismatch",
   sign_in_required: "errorUnauthorized",
   sign_in_cancelled: "errorSignInCancelled",
+  verification_required: "errorVerificationRequired",
+  verification_cancelled: "noticeVerificationCancelled",
+  verification_account_mismatch: "errorVerificationAccount",
+  verification_failed: "errorVerificationFailed",
   sign_in_failed: "errorSignInFailed",
   network_unavailable: "errorNetwork",
   service_unavailable: "errorNetwork",
@@ -1141,6 +1165,7 @@ export function fullFamilyMessage(
 
 const noticeMessages: Record<string, FamilyMessageKey> = {
   sign_in_cancelled: "noticeSignInCancelled",
+  verification_cancelled: "noticeVerificationCancelled",
   sharing_context_changed: "noticeContextChanged",
   membership_revoked: "errorRevoked",
   change_not_shared: "noticeNotShared",

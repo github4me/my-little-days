@@ -59,7 +59,16 @@ builder.Services.AddPublicIdentityAdmission(config);
 builder.Services.AddAccountIdentityDeletion(builder.Configuration, config);
 builder.Services.AddScoped<DeletionProcessor>();
 if (builder.Configuration.GetValue("AccountDeletion:WorkerEnabled", true)) builder.Services.AddHostedService<DeletionWorker>();
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+builder.Services.AddScoped<DeviceSessionService>();
+// A bearer value with a device-token prefix goes to the device-session handler.
+// Everything else, including every released app, is validated as a Microsoft token
+// exactly as before.
+builder.Services.AddAuthentication("LittleDays").AddPolicyScheme("LittleDays", null, options =>
+    options.ForwardDefaultSelector = context => DeviceSessionTokens.IsDeviceToken(context.Request.Headers.Authorization.ToString())
+        ? DeviceSessionAuthenticationHandler.SchemeName : JwtBearerDefaults.AuthenticationScheme)
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, DeviceSessionAuthenticationHandler>(
+        DeviceSessionAuthenticationHandler.SchemeName, null)
+    .AddJwtBearer(options =>
 {
     options.Authority = config.Entra.Authority;
     options.Audience = config.Entra.Audience.ToString("D");
@@ -219,15 +228,18 @@ api.MapPost("/families/{familyId:guid}/feed-operations", (Guid familyId, HttpCon
 api.MapPost("/families/{familyId:guid}/profile", (Guid familyId, HttpContext context, ProfileRequest request, FamilyService service, CancellationToken ct) =>
     service.UpdateProfile(PublicIdentityAdmission.Get(context), familyId, request, ct));
 api.MapPost("/families/{familyId:guid}/ownership-transfer", (Guid familyId, HttpContext context, NominateOwnerRequest request, FamilyService service, CancellationToken ct) =>
-    service.NominateOwner(PublicIdentityAdmission.Get(context), familyId, request, ct));
+    service.NominateOwner(PublicIdentityAdmission.Get(context), familyId, request, ct)).WithMetadata(VerifiedSignIn.Required);
 api.MapPost("/families/{familyId:guid}/ownership-transfer/{transferId:guid}/accept", (Guid familyId, Guid transferId, HttpContext context, OperationRequest request, FamilyService service, CancellationToken ct) =>
-    service.AcceptOwnership(PublicIdentityAdmission.Get(context), familyId, transferId, request, ct));
+    service.AcceptOwnership(PublicIdentityAdmission.Get(context), familyId, transferId, request, ct)).WithMetadata(VerifiedSignIn.Required);
 api.MapPost("/families/{familyId:guid}/ownership-transfer/{transferId:guid}/cancel", (Guid familyId, Guid transferId, HttpContext context, OperationRequest request, FamilyService service, CancellationToken ct) =>
     service.CancelOwnership(PublicIdentityAdmission.Get(context), familyId, transferId, request, ct));
 api.MapPost("/families/{familyId:guid}/close", (Guid familyId, HttpContext context, OperationRequest request, FamilyService service, CancellationToken ct) =>
-    service.CloseFamily(PublicIdentityAdmission.Get(context), familyId, request, ct)).RequireRateLimiting("sensitive");
+    service.CloseFamily(PublicIdentityAdmission.Get(context), familyId, request, ct)).RequireRateLimiting("sensitive")
+    .WithMetadata(VerifiedSignIn.Required);
 api.MapPost("/account/delete", (HttpContext context, DeleteAccountRequest request, FamilyService service, CancellationToken ct) =>
-    service.DeleteAccount(PublicIdentityAdmission.Get(context), request, ct)).RequireRateLimiting("sensitive");
+    service.DeleteAccount(PublicIdentityAdmission.Get(context), request, ct)).RequireRateLimiting("sensitive")
+    .WithMetadata(VerifiedSignIn.Required);
+app.MapDeviceSessions(api);
 var fullApi = app.MapGroup("/v2").RequireAuthorization();
 fullApi.AddEndpointFilter(async (context, next) =>
 {
