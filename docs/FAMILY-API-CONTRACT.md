@@ -438,6 +438,10 @@ All three profile fields are required. Only the owner can update them. Success r
 
 ## Device sessions (2 December 2026 implementation, not deployed)
 
+Status after this heading was written: deployed and switched on in production
+on 2 December 2026; see the runbook's device sessions section for evidence.
+The heading is kept because other documents link to it.
+
 Microsoft limits the refresh token of an email one-time-passcode sign-in to 24
 hours and does not allow that to be configured
 ([refresh tokens](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens),

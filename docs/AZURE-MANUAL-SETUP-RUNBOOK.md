@@ -12321,3 +12321,128 @@ the 24-hour case, the verification sheet before an irreversible action in both
 appearances and with VoiceOver, sign-out while offline, and a reused credential
 on a real device. The app has no "sign out of all devices" control. The privacy
 policy has not been reviewed for the new server-side session record.
+
+### Published, deployed, switched on and TestFlight 0.2.19 (111), 2 December 2026
+
+At the owner's request ("deploy and activate the feature, push TestFlight";
+the owner declined the "sign out of other devices" button for now). Times are
+UTC on 1 December 2026; add 11 hours for Melbourne (AEDT), which makes them
+the morning of 2 December 2026.
+
+**Verified on a clean copy first.** Worktree
+`work/device-sessions-release-20261202` at `3a7270d` plus the 27 changed
+files; its tree hash matched the working checkout. Receipts are in
+`work/device-sessions-release-verify-20261202/`.
+
+- Server in Docker with a disposable SQL Server: 1,007 API tests and 163
+  migrator tests, none failed or skipped.
+- App: 35 Watch Swift tests, `npm run verify` with 1,459 checks, the two
+  infrastructure Node tests and the four browser suites, none failed or
+  skipped. The figure 1,460 written earlier in this section was a miscount;
+  the earlier and later logs list the same per-suite totals.
+- The first browser attempt failed at "signed-out users see no family entry"
+  because `npm run export:web` reused a Metro cache entry that carried the
+  production configuration. The same export with `--clear` passed. No
+  assertion was changed. This is the trap already listed in the lessons.
+- Not run locally: the PowerShell firewall lifecycle test. It ran in CI.
+
+**Published.** Commit `82495e5d22ec5bb6f03dcd1afdd154138c2cbe77`, parent
+`3a7270d`, tree `a8e618467b1588388a88f7200884f453c900c361`, pushed to
+`feature/family-invitations` at 20:10:43 as a fast-forward.
+
+- The GitHub plugin is in the catalog but not enabled. The session's
+  permission check refused the first command-line push for that reason; the
+  owner then wrote "allow push" and a one-off command-line `git push` was used
+  (GitHub CLI credential helper, no sign-in window).
+- [Family sharing CI run 46734739908](https://github.com/github4me/my-little-days/actions/runs/46734739908)
+  passed both jobs.
+- Not published: `.impeccable/`, `.codex/` and `.github/hooks/`. The staged
+  changes were scanned for secrets and private contact details first.
+
+**Deployed.** [Release run 46734767868](https://github.com/github4me/my-little-days/actions/runs/46734767868),
+`database_bootstrapped=true`, `adopt_ef=false`, all five jobs succeeded on
+the first attempt.
+
+- Migration: the job printed `Pending database scripts: 1` with
+  `0020_DeviceSessions.sql`, applied it, then printed
+  `Pending database scripts: 0` at 20:22:05.
+- API: the deploy job finished at 20:23:14. The new build began answering
+  between 20:24:26 and 20:24:41.
+- Checked without signing in. Before (20:11:13): `POST /v1/device-sessions`
+  and `POST /v1/device-sessions/token` returned 404. After: the start, token,
+  verification and revoke routes return 401, `/health/live` and
+  `/health/ready` return 200, `/v1/me` returns 401, and a made-up `lda1.`
+  bearer on `/v1/me` returns 401 `unauthorized` (not 503).
+
+**Switched on.** `DeviceSessions__Enabled=true` was added to
+`little-days-api-522fpstfbtds2` at 20:26:34. Receipts are in
+`work/device-sessions-enable-20261202/`.
+
+- How: `enable.cjs` signed in with a Microsoft device code that the owner
+  approved in their own browser (the page names "Microsoft Azure CLI"). The
+  token stayed in the script's memory.
+- Change: 31 app settings before, 32 after; every other name and value was
+  read back unchanged. The other four `DeviceSessions__*` values are not set,
+  so the defaults apply (365 days, 15 minutes, 10 minutes, 10 devices).
+- Restart: `health-watch.cjs` checked liveness then readiness every 10
+  seconds, one request at a time, from 20:26:50 to 20:38:47. All 71 rounds
+  returned 200, so no outage was seen and the moment the new setting took
+  effect could not be observed from outside. Afterwards an unauthenticated
+  `POST /v1/device-sessions` returned 401 with `WWW-Authenticate: Bearer`.
+- This cannot be proven from outside: with the feature on or off, a request
+  without a valid session gets 401. Only a signed-in phone on 0.2.19 (111) or
+  later can show that sessions are being issued.
+
+**TestFlight 0.2.19 (111).** Evidence: `work/device-sessions-testflight-111/`.
+
+- Frozen source: tree `925175dfed82a2e3cbd20a31984493f4459101aa`, the
+  released 0.2.18 (110) tree `4bd77e8` plus the 10 app and test files of the
+  commit above and the three version files. No native file, plugin or
+  dependency changed. `app-111-source.tar.gz` holds the source.
+- Tested on that tree: `npm ci`, `npm run verify` with 1,459 checks, 20 widget
+  tests and 11 Swift tests, none failed or skipped.
+- Built locally from 19:59: `eas build --local` (eas-cli 24.8.0), production
+  profile, managed credentials downloaded for this run only; no Expo cloud
+  build. IPA `artifacts/MyLittleDays-0.2.19-111.ipa`, SHA-256
+  `2d3dc6eef61acf43888594501dea9d2f35f534bc26df3518e6c26de0f4a53583`.
+- Inspected before upload: three targets at 0.2.19 (111), store signed with
+  the same profiles, entitlements identical to the released 110 IPA,
+  production API, tenant, client and scope embedded, demo off, OTA off, and
+  the device session routes, Keychain entry name and verification outcomes
+  present in the signed bundle. Temporary signing copies removed.
+- Uploaded: Apple validation passed with the known notice (from April 2027
+  uploads need the iOS 27 SDK). Delivery and build ID
+  `1794a0ee-42d7-46e7-900f-8640a6be05b3`, 20:09:41.
+- Apple processed: VALID and IN_BETA_TESTING by 20:13:10 in the two existing
+  internal groups (Early Birds, Team (Expo)). Tester notes written in en-AU
+  and zh-Hans and read back. External testing is READY_FOR_BETA_SUBMISSION and
+  was not submitted. No App Review submission was created; 0.2.18 remains the
+  public version.
+- Order: the IPA was built and uploaded while the push was waiting for the
+  owner. The commit and its tree did not change afterwards.
+
+**Privacy policy, read on 2 December 2026, not changed.**
+`docs/app-store/privacy-policy.md` says the service processes the account
+identifier, timestamps and synchronisation identifiers to authenticate users,
+and that hosting keeps operational and security information. The session
+record (account identifier, creation, verification and last-use times, and
+hashes of the device's tokens) does not make any of that false, but it is not
+named. A sentence naming it is recommended and is the owner's decision,
+because the policy is a public document.
+
+**Outstanding.**
+
+- Nothing is verified on a phone: staying signed in past 24 hours, the email
+  confirmation before an irreversible action in both appearances and with
+  VoiceOver, sign-out while offline, and a reused credential.
+- No signed-in request against the live API has been observed, so SQL-backed
+  session creation in production is unconfirmed.
+- Public users get nothing until a build with this change passes App Review;
+  0.2.19 (111) is internal TestFlight only.
+- The app has no "sign out of other devices" control (declined for now).
+- Rows of a deleted account stay as revoked rows (account identifier, times
+  and hashes); nothing removes them later. Decide whether to delete them at
+  account deletion or by a periodic cleanup.
+- Earlier items still open: two-phone refresh acceptance for 0.2.18, the
+  0.2.17 Lock Screen checks, and the intermittent demo browser test race
+  (it did not occur in this release).
