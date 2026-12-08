@@ -161,8 +161,8 @@ export default function PersonalChildrenSheet({
     const detail =
       deleteScope === "family"
         ? text(
-            "这会为所有家庭成员永久删除这个孩子的档案、记录、提醒和照片，且无法恢复。其他成员的设备会在下次同步时移除。\n\n继续前可能需要先用邮箱验证码确认身份。",
-            "This permanently deletes this child’s profile, records, reminders, and photo for every family member. It can’t be undone. Other members’ devices remove it the next time they sync.\n\nYou may be asked to confirm your email with a one-time code first.",
+            "这会为所有家庭成员永久删除这个孩子的档案、记录、提醒和照片，且无法恢复。其他成员的设备会在下次同步时移除。",
+            "This permanently deletes this child’s profile, records, reminders, and photo for every family member. It can’t be undone. Other members’ devices remove it the next time they sync.",
           )
         : text(
             "这会永久删除这台设备上的档案、记录、提醒和照片，且无法恢复。",

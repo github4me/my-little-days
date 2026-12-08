@@ -51,6 +51,9 @@ builder.Services.AddHttpClient<IPushGateway, ExpoPushGateway>(http => http.Timeo
 builder.Services.AddScoped<PushProcessor>();
 if (config.Push.RegistrationEnabled || config.Push.EventCreationEnabled || config.Push.DeliveryEnabled)
     builder.Services.AddHostedService<PushWorker>();
+builder.Services.AddSingleton<BackgroundRefreshQueue>();
+builder.Services.AddScoped<BackgroundRefreshSender>();
+if (config.Push.BackgroundRefreshEnabled) builder.Services.AddHostedService<BackgroundRefreshWorker>();
 builder.Services.AddSingleton<RecoveryGate>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<FamilyService>();
@@ -254,7 +257,9 @@ fullApi.MapGet("/push/capabilities", (HttpContext context) =>
     return new { registrationEnabled = config.Push.RegistrationEnabled && allowed,
         eventCreationEnabled = config.Push.EventCreationEnabled && allowed, categories = PushPolicy.Categories,
         supportedLocales = PushPolicy.SupportedLocales,
-        projectId = config.Push.RegistrationEnabled && allowed ? (Guid?)config.Push.ProjectId : null };
+        backgroundRefreshEnabled = config.Push.BackgroundRefreshEnabled && allowed,
+        projectId = (config.Push.RegistrationEnabled || config.Push.BackgroundRefreshEnabled) && allowed
+            ? (Guid?)config.Push.ProjectId : null };
 });
 fullApi.MapPut("/push/installations/{installationId:guid}", (Guid installationId, HttpContext context,
     RegisterPushRequest request, FamilyService service, CancellationToken ct) =>

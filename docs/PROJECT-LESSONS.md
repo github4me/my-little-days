@@ -245,11 +245,23 @@ Token recognition, current account access and family membership are distinct sta
 
 Users had to enter an email code again every day. The app was not at fault: it stored and rotated the Microsoft refresh token correctly. Microsoft documents a 24-hour refresh token for email one-time-passcode sign-in and no policy can lengthen it. Check the identity provider's documented limits before looking for a client bug or a tenant setting.
 
-The owner approved a device session issued by the family service after one verified Microsoft sign-in. Rules to keep: a device session identifies an account and nothing else, so directory admission and every SQL account, grant and history check still run on each request; only hashes are stored; the long-lived credential is accepted on its own two routes only and is replaced on every use, with a replayed one ending the session; irreversible operations need an email verification within ten minutes, checked by the service and requested by the app before any intent is saved. Only the service's explicit refusal may end a session on the phone: a connection failure, a 5xx or an unreadable Keychain must never look like one, and a database failure in authentication must surface as 503 rather than 401. A 403 `verification_required` is not lost access and must not mask the family. See [the contract](FAMILY-API-CONTRACT.md#device-sessions-2-december-2026-implementation-not-deployed).
+The owner approved a device session issued by the family service after one verified Microsoft sign-in. Rules to keep: a device session identifies an account and nothing else, so directory admission and every SQL account, grant and history check still run on each request; only hashes are stored; the long-lived credential is accepted on its own two routes only and is replaced on every use, with a replayed one ending the session; irreversible account and family operations (account deletion, family closure, ownership transfer and acceptance, but not child deletion since 3 December 2026) need an email verification within ten minutes, checked by the service and requested by the app before any intent is saved. Only the service's explicit refusal may end a session on the phone: a connection failure, a 5xx or an unreadable Keychain must never look like one, and a database failure in authentication must surface as 503 rather than 401. A 403 `verification_required` is not lost access and must not mask the family. See [the contract](FAMILY-API-CONTRACT.md#device-sessions-2-december-2026-implementation-not-deployed).
 
 ### Refresh speed is a transport problem; keep one application path (30 November 2026)
 
 Users reported that a partner's feeds and sleeps reached Today late. The review found no single fault: a 30-second foreground poll, a complete-history download on every change, two directory calls per request and no visible refresh state. The fix kept one rule: the incremental change set is only a faster way to obtain the complete snapshot. The phone merges it, proves the result against the service's count and digest of every live record, then runs the unchanged validation and application path; anything unproven falls back to a complete read. Do not let a partial read update state through a second, parallel reducer, and do not shorten a failure backoff to make polling look faster. Polling still cannot refresh a closed app, a widget or the Lock Screen; only a push or background mechanism can.
+
+### Background work runs into the Keychain lock (8 December 2026)
+
+Silent push can wake the app while the phone is locked, but nothing stored
+`WHEN_UNLOCKED` can be read then, so the read fails quietly. Check the
+protection class of everything a background path touches before promising it
+works when locked. iOS keeps an item's class when its value is updated, so a
+new class needs a new item, a fallback read of the old one, and a removal
+marker so an old copy that could not be deleted while locked never revives a
+signed-out session. Background reads use the ordinary verified path and never
+send queued writes. A wake signal can be best effort (in memory) when losing
+it only delays a refresh to the next open.
 
 ### Fast UI must remain truthful and durable
 

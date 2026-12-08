@@ -94,12 +94,15 @@ function latestReminder(group: readonly ScheduledReminder[]) {
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     const data = notification.request.content.data;
+    // A silent family refresh has nothing to show and must never be presented.
     const allowed =
-      data?.kind === "family-entry"
-        ? shouldShowFamilyEntryPush(data)
-        : isFamilyReminderData(data)
-          ? shouldShowFamilyNotification(data)
-          : !personalStorageIsBlocked();
+      data?.kind === "family-refresh"
+        ? false
+        : data?.kind === "family-entry"
+          ? shouldShowFamilyEntryPush(data)
+          : isFamilyReminderData(data)
+            ? shouldShowFamilyNotification(data)
+            : !personalStorageIsBlocked();
     return {
       shouldShowBanner: allowed,
       shouldShowList: allowed,

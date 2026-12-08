@@ -22,6 +22,8 @@ export type PushReply = {
   enabled: boolean;
   categories: PushCategory[];
   expiresAt: string;
+  // Newer APIs only: whether silent background refresh is on for this phone.
+  backgroundRefresh?: boolean;
 };
 export type PushRequest = {
   operationId: string;
@@ -36,6 +38,8 @@ export type PushRequest = {
   familyId?: string;
   membershipId?: string;
   historyId?: string;
+  // Sent only when true, so an alert registration keeps its original shape.
+  backgroundRefresh?: true;
 };
 export type PushRegistration = {
   schema: 1;
@@ -51,6 +55,8 @@ export type PushRegistration = {
   expiresAt: string;
   token: string | null;
   locale: PushRegistrationLocale | null;
+  // Server-confirmed silent refresh. Absent in registrations saved by older builds.
+  backgroundRefresh?: boolean;
   pending: { kind: "register" | "unregister"; body: PushRequest } | null;
 };
 export type PushCapabilities = {
@@ -61,6 +67,7 @@ export type PushCapabilities = {
   // Capability lists may contain locales added by a newer API. Older clients
   // validate the wire format, then intersect the list with their own catalog.
   supportedLocales?: string[];
+  backgroundRefreshEnabled?: boolean;
 };
 export const samePushScope = (a: PushScope | null, b: PushScope | null) =>
   !!a &&
@@ -154,7 +161,9 @@ export function readPushRegistration(
       (typeof s.token !== "string" || s.token.length > 300)) ||
     (s.locale !== undefined &&
       s.locale !== null &&
-      !validPushRegistrationLocale(s.locale))
+      !validPushRegistrationLocale(s.locale)) ||
+    (s.backgroundRefresh !== undefined &&
+      typeof s.backgroundRefresh !== "boolean")
   )
     throw new Error("push_storage_invalid");
   if (s.pending !== null) {
@@ -176,7 +185,9 @@ export function readPushRegistration(
           p.body.expoPushToken.length > 300 ||
           !uuid.test(p.body.projectId ?? "") ||
           !["ios", "android"].includes(p.body.platform ?? "") ||
-          !validPushRegistrationLocale(p.body.locale)))
+          !validPushRegistrationLocale(p.body.locale) ||
+          (p.body.backgroundRefresh !== undefined &&
+            p.body.backgroundRefresh !== true)))
     )
       throw new Error("push_storage_invalid");
   }
@@ -200,7 +211,13 @@ export function acceptPushReply(
     !Number.isFinite(Date.parse(r.expiresAt)) ||
     (p.kind === "register" &&
       JSON.stringify([...r.categories].sort()) !==
-        JSON.stringify([...p.body.categories!].sort()))
+        JSON.stringify([...p.body.categories!].sort())) ||
+    // A server that ignored the silent refresh request must not look like one
+    // that accepted it.
+    (p.kind === "register" &&
+      p.body.backgroundRefresh === true &&
+      r.enabled &&
+      r.backgroundRefresh !== true)
   )
     throw new Error("push_response_invalid");
   return {
@@ -211,6 +228,8 @@ export function acceptPushReply(
     expiresAt: r.expiresAt,
     token: p.kind === "register" && r.enabled ? p.body.expoPushToken! : null,
     locale: p.kind === "register" ? p.body.locale! : s.locale,
+    backgroundRefresh:
+      p.kind === "register" && r.enabled && r.backgroundRefresh === true,
     pending: null,
   };
 }
@@ -279,4 +298,65 @@ export function allowsFamilyEntryPushOpen(
     data.installationId === s.installationId &&
     data.generation <= s.generation
   );
+}
+
+export type FamilyRefreshPush = {
+  kind: "family-refresh";
+  familyId: string;
+  membershipId: string;
+  historyId: string;
+  installationId: string;
+  generation: number;
+};
+export function isFamilyRefreshPush(
+  value: unknown,
+): value is FamilyRefreshPush {
+  if (!value || typeof value !== "object") return false;
+  const p = value as FamilyRefreshPush;
+  return (
+    p.kind === "family-refresh" &&
+    [p.familyId, p.membershipId, p.historyId, p.installationId].every(
+      (v) => typeof v === "string" && uuid.test(v),
+    ) &&
+    Number.isSafeInteger(p.generation) &&
+    p.generation > 0
+  );
+}
+// A silent push only asks the phone to read its own family again with its own
+// credentials; it grants nothing. It must still name this phone's current
+// refresh registration, so a push meant for an earlier account or family on
+// this phone wakes nothing.
+export function allowsFamilyRefreshPush(
+  data: unknown,
+  s: PushRegistration | null,
+) {
+  return (
+    isFamilyRefreshPush(data) &&
+    !!s &&
+    s.enabled &&
+    s.backgroundRefresh === true &&
+    data.familyId === s.scope.familyId &&
+    data.membershipId === s.scope.membershipId &&
+    data.historyId === s.scope.historyId &&
+    data.installationId === s.installationId &&
+    data.generation === s.generation
+  );
+}
+
+// expo-notifications hands the task the provider payload in a platform shape:
+// the data object itself, nested under `body` or `data`, or as `dataString`.
+export function familyRefreshPayload(value: unknown): FamilyRefreshPush | null {
+  const candidates: unknown[] = [value];
+  if (value && typeof value === "object") {
+    const v = value as Record<string, unknown>;
+    candidates.push(v.body, v.data);
+    for (const text of [v.dataString, v.body])
+      if (typeof text === "string" && text.length <= 4096)
+        try {
+          candidates.push(JSON.parse(text));
+        } catch {
+          /* Not a refresh payload. */
+        }
+  }
+  return (candidates.find(isFamilyRefreshPush) as FamilyRefreshPush) ?? null;
 }

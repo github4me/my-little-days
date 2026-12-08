@@ -1,4 +1,4 @@
-import * as SecureStore from "expo-secure-store";
+import { moveEarlierItem, readItem, removeItem, writeItem } from "./keychain";
 import * as Notifications from "expo-notifications";
 import { getRandomBytesAsync, randomUUID } from "expo-crypto";
 import { Platform } from "react-native";
@@ -26,9 +26,6 @@ import type { FamilyPushView } from "./familyPush";
 
 const key = "my-little-days.family-entry-push.v1";
 const binding = JSON.stringify(familyConfig);
-const options = {
-  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-};
 const projectId = appConfig.expo.extra.eas.projectId;
 const familyChannelNames: Record<PushLocale, string> = {
   en: "Family records",
@@ -50,6 +47,12 @@ let generation = 0;
 let network: AbortController | null = null;
 let presentationSuspended = false;
 let mutations: Promise<unknown> = Promise.resolve();
+// Silent background refresh (iOS only for now). It needs no notification
+// permission and shows nothing. Renewed at most daily while the app is used.
+const refreshRenewMs = 6 * 24 * 3600000;
+// After the service says refresh is off for this account, ask again later
+// rather than on every foreground.
+let refreshUnavailableUntil = 0;
 function serial<T>(work: () => Promise<T>): Promise<T> {
   const result = mutations.then(work);
   mutations = result.catch(() => {});
@@ -66,16 +69,13 @@ export function setFamilyPushContext(scope: PushScope | null) {
   present();
 }
 async function read() {
-  cached = readPushRegistration(
-    await SecureStore.getItemAsync(key, options),
-    binding,
-  );
+  cached = readPushRegistration(await readItem(key), binding);
   present();
   return cached;
 }
 async function save(s: PushRegistration) {
   // Persist before network or presentation. Never erase unknown registration state.
-  await SecureStore.setItemAsync(key, JSON.stringify(s), options);
+  await writeItem(key, JSON.stringify(s));
   cached = s;
   present();
   return s;
@@ -213,7 +213,10 @@ async function disable(s: PushRegistration, signal?: AbortSignal) {
   });
   return sendPending(s, signal);
 }
-async function capabilities(signal: AbortSignal): Promise<PushCapabilities> {
+async function capabilities(
+  signal: AbortSignal,
+  refresh = false,
+): Promise<PushCapabilities> {
   let c: PushCapabilities;
   try {
     c = await familyRequest<PushCapabilities>(
@@ -228,7 +231,7 @@ async function capabilities(signal: AbortSignal): Promise<PushCapabilities> {
   }
   if (
     !c ||
-    !c.registrationEnabled ||
+    (refresh ? c.backgroundRefreshEnabled !== true : !c.registrationEnabled) ||
     c.projectId !== projectId ||
     !validCategories(c.categories) ||
     (c.supportedLocales !== undefined && !validPushLocales(c.supportedLocales))
@@ -236,7 +239,11 @@ async function capabilities(signal: AbortSignal): Promise<PushCapabilities> {
     throw new Error("push_unavailable");
   return c;
 }
-async function token(ask: boolean, locale: PushLocale) {
+async function token(ask: boolean, locale: PushLocale, refresh = false) {
+  // iOS issues a device token without notification permission; a silent push
+  // needs no permission because nothing is shown.
+  if (refresh)
+    return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   if (Platform.OS === "android")
     await Notifications.setNotificationChannelAsync("family-entries", {
       name: familyChannelNames[locale],
@@ -256,8 +263,12 @@ async function configure(
   categories: PushCategory[],
   locale: PushLocale,
   ask: boolean,
+  refresh = false,
 ) {
-  if (!validCategories(categories) || (enabled && categories.length === 0))
+  if (
+    !validCategories(categories) ||
+    (enabled && categories.length === 0 && !refresh)
+  )
     throw new Error("push_category_required");
   categories = pushCategories.filter((c) => categories.includes(c));
   const scope = active;
@@ -276,7 +287,7 @@ async function configure(
       current(e, scope);
       return view(s);
     }
-    const available = await capabilities(abort.signal);
+    const available = await capabilities(abort.signal, refresh);
     const registrationLocale = pushRegistrationLocale(
       locale,
       available.supportedLocales,
@@ -316,7 +327,10 @@ async function configure(
         pending: null,
       });
     }
-    const expoPushToken = await abortable(token(ask, locale), abort.signal);
+    const expoPushToken = await abortable(
+      token(ask, locale, refresh),
+      abort.signal,
+    );
     current(e, scope);
     if (abort.signal.aborted) throw new Error("network_unavailable");
     s = await save({
@@ -340,9 +354,14 @@ async function configure(
       s.enabled &&
       s.token === expoPushToken &&
       s.locale === registrationLocale &&
+      (s.backgroundRefresh === true) === refresh &&
       JSON.stringify(s.categories) === JSON.stringify(categories);
-    if (unchanged && Date.parse(s.expiresAt) > Date.now() + 12 * 3600000) {
-      presentationSuspended = false;
+    if (
+      unchanged &&
+      Date.parse(s.expiresAt) >
+        Date.now() + (refresh ? refreshRenewMs : 12 * 3600000)
+    ) {
+      if (!refresh) presentationSuspended = false;
       present();
       return view(s);
     }
@@ -364,6 +383,7 @@ async function configure(
             familyId: scope.familyId,
             membershipId: scope.membershipId,
             historyId: scope.historyId,
+            ...(refresh ? { backgroundRefresh: true as const } : {}),
           },
         },
       });
@@ -372,12 +392,22 @@ async function configure(
       if (s.generation !== 0) break;
     }
     current(e, scope);
-    presentationSuspended = false;
+    if (!refresh) presentationSuspended = false;
     present();
     return view(s);
   } finally {
     clearTimeout(timer);
     if (network === abort) network = null;
+  }
+}
+// For the background task: the saved registration, read without waiting for a
+// registration change in progress. Null when it cannot be read (for example
+// while the Keychain is unavailable), which makes the task do nothing.
+export async function familyRefreshRegistration(): Promise<PushRegistration | null> {
+  try {
+    return readPushRegistration(await readItem(key), binding);
+  } catch {
+    return null;
   }
 }
 export async function loadFamilyPush(): Promise<FamilyPushView> {
@@ -403,7 +433,36 @@ export async function reconcileFamilyPush(locale: PushLocale) {
     setFamilyPushPresentation(null, null);
   }
   return serial(async () => {
-    const s = await read();
+    let s = await read();
+    // With visible alerts retired, a signed-in family member's iPhone keeps a
+    // silent refresh registration instead, when the service offers it.
+    if (
+      !FAMILY_ENTRY_PUSH_ENABLED &&
+      Platform.OS === "ios" &&
+      active &&
+      Date.now() >= refreshUnavailableUntil
+    ) {
+      if (
+        s &&
+        samePushScope(s.scope, active) &&
+        s.desiredEnabled &&
+        s.enabled &&
+        s.backgroundRefresh === true &&
+        !s.pending &&
+        Date.parse(s.expiresAt) > Date.now() + refreshRenewMs
+      )
+        return view(s);
+      try {
+        return await configure(true, [], locale, false, true);
+      } catch (cause) {
+        if (!(cause instanceof Error && cause.message === "push_unavailable"))
+          throw cause;
+        // Off for this account or this service: remove any earlier
+        // registration below, and do not ask again on every foreground.
+        refreshUnavailableUntil = Date.now() + 6 * 3600000;
+      }
+      s = await read();
+    }
     if (!s) return view(s);
     if (
       !FAMILY_ENTRY_PUSH_ENABLED &&
@@ -453,4 +512,9 @@ export async function prepareFamilyPushLogout(): Promise<void> {
       setFamilyPushPresentation(null, null);
     }
   });
+}
+
+/** Moves this module's Keychain record to after-first-unlock (see keychain). */
+export async function moveKeychainRecords(): Promise<void> {
+  await moveEarlierItem(key);
 }

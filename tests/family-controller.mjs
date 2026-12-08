@@ -11,6 +11,16 @@ import { createHash } from "node:crypto";
 // identity, HTTP and SQLite boundaries. No network, secrets or device are used.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+// The Keychain protection move has its own tests (tests/keychain.mjs). Here the
+// records are read and written by name, as before.
+function passThroughKeychain(store) {
+  return {
+    readItem: (key) => store.getItemAsync(key),
+    writeItem: (key, value) => store.setItemAsync(key, value),
+    removeItem: (key) => store.deleteItemAsync(key),
+  };
+}
+
 function deferred() {
   let resolve;
   let reject;
@@ -289,6 +299,15 @@ function makeWorld({ offline = true, queued = false, userId = "user-a" } = {}) {
         ]
       : []);
   const overrides = {
+    "./backgroundRefreshBridge": {
+      setBackgroundRefreshHandler: (handler) => {
+        world.backgroundRefresh = handler;
+        return () => {
+          if (world.backgroundRefresh === handler)
+            world.backgroundRefresh = null;
+        };
+      },
+    },
     "./familyPush": { prepareFamilyPushLogout: async () => {} },
     "../watchBridge": {
       suspendWatchContext: async () => {
@@ -3327,6 +3346,67 @@ test("opening Family Sharing checks invitations immediately and shares a pending
     );
   } finally {
     gate.resolve();
+    c.unmount();
+  }
+});
+
+test("a silent refresh push reads the family in the background through the ordinary path, and only then", async () => {
+  const world = makeWorld({ offline: false });
+  world.now = Date.now();
+  world.fullEtag = '"full-0"';
+  const c = await boot(world);
+  try {
+    await until(() => !c.result().syncing, "initial read");
+    world.changeAppState("background");
+    world.http.length = 0;
+    world.server.revision = "1";
+    world.fullEtag = '"full-1"';
+    world.server.entries = [
+      refreshSharedEntry(refreshEntry("partner-feed", "feed")),
+    ];
+    // Polling stays foreground-only.
+    world.now += 60_000;
+    world.runIntervals();
+    await tick();
+    assert.equal(world.http.length, 0);
+
+    assert.equal(await world.backgroundRefresh(), "new");
+    assert.deepEqual(
+      world.http.map(({ url, etag }) => [url, etag]),
+      [["/v2/families/family-a/snapshot", '"full-0"']],
+    );
+    assert.deepEqual(
+      Array.from(c.result().sharedState.entries, ({ id }) => id),
+      ["partner-feed"],
+    );
+    // The allowance ends with the read.
+    world.http.length = 0;
+    world.now += 60_000;
+    world.runIntervals();
+    await tick();
+    assert.equal(world.http.length, 0);
+
+    // A connection failure in the background is not shown as an error.
+    world.offline = true;
+    assert.equal(await world.backgroundRefresh(), "none");
+    assert.equal(c.result().error, null);
+  } finally {
+    c.unmount();
+  }
+  assert.equal(world.backgroundRefresh, null, "handler removed on unmount");
+});
+
+test("a silent refresh push does nothing after sign-out", async () => {
+  const world = makeWorld({ offline: false });
+  const c = await boot(world);
+  try {
+    await until(() => !c.result().syncing, "initial read");
+    await c.result().signOut();
+    world.changeAppState("background");
+    world.http.length = 0;
+    assert.equal(await world.backgroundRefresh(), "none");
+    assert.equal(world.http.length, 0);
+  } finally {
     c.unmount();
   }
 });
@@ -9452,6 +9532,9 @@ function nativeAuthWorld() {
     },
     "./config": { familyConfig: config },
   };
+  dependencies["./keychain"] = passThroughKeychain(
+    dependencies["expo-secure-store"],
+  );
   const filename = path.join(root, "src/family/auth.native.ts");
   const code = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
     compilerOptions: {
@@ -10648,6 +10731,37 @@ test("a recently verified session performs irreversible actions without asking a
     await c.result().closeFamily();
     assert.deepEqual(world.verifications, []);
     assert.equal(c.result().snapshot, null);
+  } finally {
+    c.unmount();
+  }
+});
+
+test("deleting a child never asks for an email verification, even when one would be needed", async () => {
+  const { world, a, directory } = childrenWorld();
+  directory.canDeleteChild = true;
+  const c = await boot(world);
+  try {
+    await until(
+      () => c.result().childDirectory?.children.length === 3,
+      "family child directory",
+    );
+    world.verificationRequired = true;
+    world.beforeVerification = async () => {
+      throw new Error("verification_cancelled");
+    };
+    await c.result().deleteFamilyChild(a);
+    assert.deepEqual(world.verifications, []);
+    assert.equal(
+      world.http.filter(({ url }) => url.endsWith("/delete")).length,
+      1,
+    );
+    assert.equal(
+      c.result().childDirectory.children.some(({ id }) => id === a),
+      false,
+    );
+    // The account and family operations still ask.
+    await assert.rejects(c.result().closeFamily(), /verification_cancelled/);
+    assert.equal(world.verifications.length, 1);
   } finally {
     c.unmount();
   }

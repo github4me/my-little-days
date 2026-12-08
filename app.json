@@ -149,7 +149,13 @@
     },
     "plugins": [
       "expo-sqlite",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
+      "./plugins/without-background-fetch",
       "expo-document-picker",
       [
         "expo-image-picker",

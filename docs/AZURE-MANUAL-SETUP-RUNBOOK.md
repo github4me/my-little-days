@@ -12446,3 +12446,174 @@ because the policy is a public document.
 - Earlier items still open: two-phone refresh acceptance for 0.2.18, the
   0.2.17 Lock Screen checks, and the intermittent demo browser test race
   (it did not occur in this release).
+
+### Documentation pushed and 0.2.19 (111) submitted to App Review, 2 December 2026
+
+At the owner's request ("allow push; if not yet, push for Apple review"). Times
+are UTC on 2 December 2026 (add 11 hours for Melbourne).
+
+- The deployment record above was committed in a clean worktree as
+  `3c49c6886a17f325eaaeb6d4b62ab095ce446db6` (documentation only) and pushed
+  to `feature/family-invitations` at 05:53:40 as a fast-forward from
+  `82495e5`. The first attempt was refused by the session's permission check
+  because the GitHub plugin is not enabled; the owner allowed a one-off
+  command-line push.
+- App Review: `work/device-sessions-review111/operator.cjs`, adapted from the
+  0.2.18 operator. Preflight confirmed build 111 is VALID, App Store
+  eligible, not expired, the newest upload and backed by the receipts and IPA
+  inspection above. Version 0.2.19 (`9b85ac8b-5a3c-4364-b057-f3546fb705a7`)
+  was created with release type AFTER_APPROVAL (automatic release, as chosen
+  for 0.2.18), description, keywords, URLs, screenshots and review contacts
+  copied unchanged from 0.2.18, new What's New and review notes
+  (`whats-new.txt`, `review-notes.txt`), build 111 attached. Review submission
+  `0b1aa438-b17d-4956-be53-4ff9f6f4852f` was submitted at 05:56:10 and read
+  back as WAITING_FOR_REVIEW.
+- The review notes tell Apple about the session record kept per phone. The
+  public privacy policy was not changed (see above).
+- If Apple approves, 0.2.19 is released automatically. Nothing has yet been
+  verified on a phone, so a problem found by testers after approval would
+  need a further build.
+
+### Android 0.2.19 (versionCode 4) direct-install APK, 2 December 2026
+
+At the owner's request ("build the prod version for .apk"). Built locally with
+the Android SDK, JDK 17 and Gradle on this Mac; no Expo cloud build. Receipts
+and scripts are in `work/android-0.2.19-4/`.
+
+- Source: the archive frozen for iOS 0.2.19 (111), tree
+  `925175dfed82a2e3cbd20a31984493f4459101aa`; all 322 source files matched
+  their recorded hashes. That tree already has the Android settings
+  (`allowBackup=false`, blocked `SYSTEM_ALERT_WINDOW`) and `expo-system-ui`
+  57.0.4, so no overlay was applied. Only the Android `versionCode` was set
+  (4; 0.2.15 was 3).
+- Build: clean `npm ci`, Android-only prebuild, `assembleRelease` for
+  arm64-v8a and x86_64, successful in 5 minutes 18 seconds, with the public
+  production settings from `scripts/android-play-prepare.cjs` and
+  `EXPO_NO_DOTENV=1`.
+- Checked (`verify-apk.cjs`): package `com.littledays.babylog`, version
+  0.2.19, versionCode 4, min SDK 24, target SDK 36, not debuggable, backup
+  off and SecureStore excluded from backup rules, OTA off, no overlay, camera,
+  microphone, billing or advertising ID permission, production API, tenant,
+  client and scope in the Hermes bundle, demo off, device session markers
+  present, 38 native libraries with 16 KiB page alignment.
+- Signed (`sign-release.py`): re-signed with the existing private release key
+  (alias `my-little-days-release`, password in the login Keychain); the
+  script refuses any other certificate. Release certificate SHA-256
+  `99bc42777b974441958ad663e13aa89218936856fabbe1e2d11838be2153f92b`, the
+  same as 0.2.15 (3), so it can update that install. APK Signature Scheme v2
+  verified, one signer, 16 KiB zip alignment, and every non-signature entry
+  identical to the checked build.
+- Output: `artifacts/My-Little-Days-0.2.19-4-Android-Release.apk`, SHA-256
+  `2f4a5d0c8573a79e49400842da05c5db2342a60a4b89cd6d53e44ea4a2721f45`,
+  58,126,380 bytes. The test-signed copy
+  `My-Little-Days-0.2.19-4-Android-Test.apk` was kept beside it and must not
+  be distributed.
+- Installed on 2 December 2026 at 19:39 AEDT by USB on the Redmi Note 9 Pro
+  (Android 12). The package was absent, with no retained data, so this was a
+  fresh install. The installed APK read back with the same SHA-256, version
+  0.2.19, versionCode 4. A cold start displayed the main screen in 662 ms
+  with no crash entry. The owner then opened the family sign-in on the
+  phone; staying signed in and the rest of family sharing are not yet
+  checked on Android.
+- Not done: not uploaded to Google Play (Play needs
+  an AAB and a separate upload key). The build stage folder with
+  `node_modules` and the Gradle output was left in
+  `work/android-0.2.19-4/stage-*` for reruns.
+
+### Expo push sending token created, 8 December 2026
+
+Preparation for silent push (family updates in the background). No Azure
+setting, server switch or app build was changed.
+
+- Location: **expo.dev → expo4chao → Account settings → Access tokens**.
+- The owner added the robot user `family-push-sender` and created its token
+  `azure-family-api` (created 8 December 2026 10:14 AEDT, Active, not used
+  yet). The token value is kept only in the owner's password manager; it is
+  not in chat, source, artifacts or Azure.
+- The owner switched on **Enhanced security for push notifications** on the
+  same page (read back as on). From now on Expo refuses any push request
+  without a valid access token. Nothing is affected today because every
+  `Push__*` switch on the API is off and nothing is sent.
+- Read back on 8 December 2026: the robot shows the role **Developer**. Lower
+  it to the lowest role through the robot's menu → **Edit robot**, because
+  the token is only needed for sending. If Expo then refuses sends with that
+  role, raise it one step; do not create a personal access token instead.
+- Not done: putting the token into `Push__AccessToken` on
+  `little-days-api-522fpstfbtds2` (this restarts the API and belongs to the
+  rollout steps), and the Android Firebase setup.
+- Revocation: delete the token under the robot on the same page, then clear
+  `Push__AccessToken`. While enhanced security is on, a missing or revoked
+  token stops every push.
+
+### Azure push sender settings for silent push, prepared 8 December 2026
+
+Owner step. All push switches stay off, so saving these values sends nothing.
+Follow the existing practice for server secrets: encrypted App Service
+application settings, no Key Vault or other paid secret service.
+
+1. Location: [Azure portal](https://portal.azure.com), infrastructure tenant
+   `7b7e6e31-a778-4334-aee2-e969fa27fd0e`, subscription
+   `4768a858-f23f-4a39-bb64-eabc9c142627` → **App Services →
+   little-days-api-522fpstfbtds2 → Settings → Environment variables → App
+   settings**. Resource group `my-little-days-pilot-rg` (legacy name,
+   production data).
+2. Make the encryption key on the Mac in Terminal: `openssl rand -base64 32`.
+   Copy the 44-character output into the password manager first (it must never
+   change once phones register; losing it makes stored push tokens unreadable),
+   then into the portal. Do not paste it into chat, files or logs.
+3. Add or update, then select **Apply** once for all of them:
+
+   | Name | Value |
+   | --- | --- |
+   | `Push__ProjectId` | `a5210f78-8729-46d4-82a4-7d1d40d30ac6` |
+   | `Push__Environment` | `production` |
+   | `Push__TokenEncryptionKey` | the key from step 2 |
+   | `Push__AccessToken` | the Expo robot token `azure-family-api` from the password manager |
+   | `Push__AllowAllUsers` | `false` |
+   | `Push__AllowedUserIds__0` | Object ID of the first test account |
+   | `Push__AllowedUserIds__1` | Object ID of the second test account |
+
+   Object IDs: customer tenant `deab2578-7cd3-4152-b5db-f430d6b638f8` →
+   **Microsoft Entra ID → Users →** the account → **Object ID**. Not the app
+   registration client ID or an Azure admin ID.
+4. Leave `Push__RegistrationEnabled`, `Push__EventCreationEnabled` and
+   `Push__DeliveryEnabled` absent or `false`. Do not add
+   `Push__BackgroundRefreshEnabled` yet; it arrives with the silent push
+   release.
+5. Expected result: the API restarts once (about one minute).
+   `/health/live` and `/health/ready` return 200 afterwards. Tell the operator
+   the names were saved, never the values.
+
+### Silent push implemented locally, not deployed, 8 December 2026
+
+Source only: not committed, pushed, deployed or built. Contract:
+[silent background refresh](FAMILY-API-CONTRACT.md#silent-background-refresh-8-december-2026-implementation-not-deployed).
+
+- Tested locally: server in Docker with a disposable SQL Server, 1,013 API
+  tests and 163 migrator tests, none failed or skipped; app `npm run verify`
+  with 1,465 checks, none failed or skipped. No database migration.
+- Native change: `expo-task-manager` 57.0.24 added; `UIBackgroundModes` is
+  `remote-notification` only (the task manager's `fetch` mode is removed by
+  `plugins/without-background-fetch.js`). Needs a new iOS build; an OTA cannot
+  deliver it.
+- Order when released: deploy the API (no migration), confirm health, then add
+  `Push__BackgroundRefreshEnabled` = `true` beside the values in the previous
+  section (only after those are saved and the cohort holds just the test
+  accounts), let the API restart, then install the new build on both test
+  iPhones. `Push__BackgroundRefreshSeconds` may stay unset (300).
+- Expected result: after the new build opens once while signed in to the
+  family, a change by one test account makes the other test iPhone's widget
+  and Today update without opening the app, also while that phone is locked
+  (after its first unlock since starting).
+- Keychain (owner decision, 8 December 2026): family sign-in, push and
+  deletion records move to after-first-unlock under new item names, so the
+  refresh also works while the phone is locked. After installing the new
+  build, open it once while unlocked so older records move. Tests: 1,470 app
+  checks, none failed or skipped.
+- Device checks still needed: stays signed in after the update and after a
+  restart (no new email code), sign-out while locked does not come back,
+  app in background, locked phone, app swiped away (iOS does not wake a
+  force-quit app), Low Power Mode, and before the first unlock after a
+  restart (nothing can be read then; the next open refreshes).
+- Turning it off: set `Push__BackgroundRefreshEnabled` to `false`. Phones
+  revoke their registration the next time they open.

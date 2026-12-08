@@ -44,6 +44,16 @@ class TokenError extends Error {
     this.code = error;
   }
 }
+// The Keychain protection move has its own tests (tests/keychain.mjs). Here the
+// records are read and written by name, as before.
+function passThroughKeychain(store) {
+  return {
+    readItem: (key) => store.getItemAsync(key),
+    writeItem: (key, value) => store.setItemAsync(key, value),
+    removeItem: (key) => store.deleteItemAsync(key),
+  };
+}
+
 function deferred() {
   let resolve, reject;
   const promise = new Promise((a, b) => {
@@ -182,6 +192,9 @@ function nativeWorld() {
       if (world.timers[id - 1]) world.timers[id - 1].active = false;
     },
   };
+  dependencies["./keychain"] = passThroughKeychain(
+    dependencies["expo-secure-store"],
+  );
   world.reload = () => {
     const module = { exports: {} };
     vm.runInNewContext(

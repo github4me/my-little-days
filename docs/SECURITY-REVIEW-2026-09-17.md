@@ -248,7 +248,7 @@ Relevant implementation: [authentication configuration](../server/LittleDays.Fam
 ### Controls worth preserving
 
 - JWT signature, issuer, audience, expiry, tenant, mobile client and delegated-scope checks; directory-backed identity and uniqueness checks instead of trusting generic email claims.
-- OAuth authorization-code flow with PKCE; callback state verification in the installed Expo implementation. Tokens and durable account/cache guards use `WHEN_UNLOCKED_THIS_DEVICE_ONLY`.
+- OAuth authorization-code flow with PKCE; callback state verification in the installed Expo implementation. Tokens and durable account/cache guards use `WHEN_UNLOCKED_THIS_DEVICE_ONLY`. Later change, 8 December 2026: these family records move to `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` (still this device only) so silent background refresh can sign in while the phone is locked; owner decision, see the API contract.
 - HTTPS-origin-constrained API requests, redirect rejection, no raw token/body exception logging, and no-store responses.
 - Per-account/family/membership/history cache and queue binding; versioned writes, durable receipts, activation journals and fail-closed known-revocation handling.
 - Server-side owner/author checks, new grants on re-invitation, and transactionally consistent removal/retry authorization.

@@ -11,3 +11,5 @@ export async function saveDeletionReceipt(
   throw new Error("native_required");
 }
 export async function clearDeletionReceipt(): Promise<void> {}
+
+export async function moveKeychainRecords(): Promise<void> {}

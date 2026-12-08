@@ -34,6 +34,17 @@ public sealed class PushSqlTests(SqlFixture sql) : IClassFixture<SqlFixture>
         public string Secret { get; } = PushTests.Secret();
         public RegisterPushRequest Registration { get; private set; } = null!;
         public Task<T> Call<T>(Func<FamilyService, Task<T>> action) => sql.Call(Config, action, Clock);
+        public void UsePush(PushSettings push) => Config = Config with { Push = push };
+        public async Task<T> CallWith<T>(BackgroundRefreshQueue queue, Func<FamilyService, Task<T>> action)
+        {
+            await using var db = sql.Open();
+            return await action(new FamilyService(db, Config, Clock, null, null, queue));
+        }
+        public async Task<int> SendRefresh(BackgroundRefreshQueue.Due due)
+        {
+            await using var db = sql.Open();
+            return await new BackgroundRefreshSender(db, Config, Clock, new RecoveryGate(Maintenance), Gateway).Send(due, default);
+        }
         public async Task Initialize()
         {
             Config = Scenario.Config with { Push = PushTests.Settings() };
@@ -398,5 +409,62 @@ public sealed class PushSqlTests(SqlFixture sql) : IClassFixture<SqlFixture>
             Assert.Empty(await db.PushInstallations.Where(x => x.UserId == s.Scenario.Caregiver.ObjectId).ToArrayAsync());
             Assert.Empty(await db.FamilyNotificationEvents.Where(x => x.ActorUserId == s.Scenario.Caregiver.ObjectId).ToArrayAsync());
         }
+    }
+
+    [SqlFact]
+    public async Task SilentRefreshWakesOtherMembersRefreshPhonesOnlyAndNeedsNoAlertSwitch()
+    {
+        var s = new Setup(sql); await s.Initialize();
+        var visibleOnly = s.DeviceId; // The caregiver's earlier alert-only registration.
+        var push = PushTests.Settings();
+        push.ProjectId = s.Config.Push.ProjectId; push.TokenEncryptionKey = s.Config.Push.TokenEncryptionKey;
+        push.RegistrationEnabled = false; push.EventCreationEnabled = false; push.DeliveryEnabled = false;
+        push.BackgroundRefreshEnabled = true;
+        s.UsePush(push);
+        var queue = new BackgroundRefreshQueue(push, s.Clock);
+
+        // Visible alerts stay closed; a refresh-only registration is admitted.
+        var alert = PushTests.Registration(push, s.OwnerGrant, s.Config.Family.HistoryId, PushTests.Secret());
+        var refused = await Assert.ThrowsAsync<ApiException>(() => s.Call(x => x.RegisterPush(s.Scenario.Owner, Guid.NewGuid(), alert, default)));
+        Assert.Equal("push_unavailable", refused.Code);
+        Guid ownerPhone = Guid.NewGuid(), memberPhone = Guid.NewGuid();
+        var owner = await s.Call(x => x.RegisterPush(s.Scenario.Owner, ownerPhone,
+            alert with { Categories = [], BackgroundRefresh = true }, default));
+        Assert.True(owner.Enabled && owner.BackgroundRefresh);
+        Assert.Empty(owner.Categories);
+        Assert.Equal(s.Clock.Now.AddDays(7), owner.ExpiresAt);
+        var member = await s.Call(x => x.RegisterPush(s.Scenario.Caregiver, memberPhone,
+            PushTests.Registration(push, s.MemberGrant, s.Config.Family.HistoryId, PushTests.Secret()) with { Categories = [], BackgroundRefresh = true }, default));
+        Assert.True(member.BackgroundRefresh);
+
+        // Reads queue nothing. A committed write by the owner wakes the caregiver's refresh phone only.
+        await s.CallWith(queue, x => x.FullSnapshot(s.Scenario.Owner, s.OwnerGrant.Id, default));
+        Assert.Empty(queue.TakeDue());
+        var operation = s.Record();
+        await s.CallWith(queue, x => x.ApplyFullRecord(s.Scenario.Owner, s.OwnerGrant.Id, operation, default));
+        var due = Assert.Single(queue.TakeDue());
+        Assert.Equal(new BackgroundRefreshQueue.Due(s.OwnerGrant.Id, s.Scenario.Owner.ObjectId), due);
+        Assert.Equal(1, await s.SendRefresh(due));
+        var sent = Assert.Single(s.Gateway.Sent);
+        Assert.Equal((PushEnvelope.RefreshKind, memberPhone, s.MemberGrant.MembershipId), (sent.Kind, sent.InstallationId, sent.MembershipId));
+        Assert.DoesNotContain(s.Gateway.Sent, x => x.InstallationId == visibleOnly || x.InstallationId == ownerPhone);
+
+        // A refused write wakes nobody.
+        s.Clock.Now += TimeSpan.FromMinutes(10);
+        await Assert.ThrowsAnyAsync<ApiException>(() => s.CallWith(queue, x => x.ApplyFullRecord(s.Scenario.Owner, s.OwnerGrant.Id,
+            s.Record() with { MembershipId = Guid.NewGuid() }, default)));
+        Assert.Empty(queue.TakeDue());
+
+        // An uninstalled app stops future pushes to that phone.
+        s.Gateway.Result = new("unregistered", Error: "device_not_registered");
+        Assert.Equal(0, await s.SendRefresh(new(s.OwnerGrant.Id, s.Scenario.Owner.ObjectId)));
+        s.Gateway.Result = new("accepted", "synthetic-ticket");
+        s.Gateway.Sent.Clear();
+        Assert.Equal(1, await s.SendRefresh(new(s.OwnerGrant.Id, null)));
+        Assert.Equal(ownerPhone, Assert.Single(s.Gateway.Sent).InstallationId);
+
+        // With the switch off nothing is sent, even for a queued family.
+        push.BackgroundRefreshEnabled = false;
+        Assert.Equal(0, await s.SendRefresh(new(s.OwnerGrant.Id, null)));
     }
 }

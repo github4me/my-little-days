@@ -182,8 +182,7 @@ public sealed class DeviceSessionSqlTests(SqlFixture sql) : IClassFixture<SqlFix
             "/v1/account/delete",
             "/v1/families/{familyId:guid}/close",
             "/v1/families/{familyId:guid}/ownership-transfer",
-            "/v1/families/{familyId:guid}/ownership-transfer/{transferId:guid}/accept",
-            "/v3/families/{familyId:guid}/children/{childId:guid}/delete"
+            "/v1/families/{familyId:guid}/ownership-transfer/{transferId:guid}/accept"
         }, marked);
     }
 

@@ -21,7 +21,10 @@ public sealed partial class FamilyService
                 if (row.LastRequestHash != hash) throw new ApiException(409, "operation_reused");
                 return PushResult(row);
             }
-            if (!config.Push.RegistrationEnabled || !config.Push.Allows(user.ObjectId)) throw new ApiException(503, "push_unavailable");
+            // Visible alerts and silent background refresh have separate switches.
+            // A refresh-only registration (no categories) needs only the latter.
+            var admitted = request.BackgroundRefresh ? config.Push.BackgroundRefreshEnabled : config.Push.RegistrationEnabled;
+            if (!admitted || !config.Push.Allows(user.ObjectId)) throw new ApiException(503, "push_unavailable");
             PushPolicy.Validate(request, installationId, config.Push);
             await RequireGrant(user, request.FamilyId, request.MembershipId, ct);
             if (request.HistoryId != config.Family.HistoryId) throw new ApiException(409, "history_changed");
@@ -58,8 +61,10 @@ public sealed partial class FamilyService
             row.HistoryId = request.HistoryId; row.ProjectId = config.Push.ProjectId; row.Environment = config.Push.Environment;
             row.TokenHash = tokenHash; row.ProtectedToken = new PushTokenProtector(config.Push).Protect(request.ExpoPushToken);
             row.Platform = request.Platform; row.Locale = request.Locale; row.Generation = checked(row.Generation + 1);
-            row.Enabled = request.Enabled; row.CategoryMask = PushPolicy.CategoryMask(request.Categories);
-            row.ExpiresAt = Now.AddHours(24); row.LastOperationId = request.OperationId; row.LastRequestHash = hash;
+            row.Enabled = request.Enabled;
+            row.CategoryMask = PushPolicy.CategoryMask(request.Categories);
+            // A refresh-only phone may stay closed for days; it renews on each open.
+            row.ExpiresAt = request.BackgroundRefresh ? Now.AddDays(7) : Now.AddHours(24); row.LastOperationId = request.OperationId; row.LastRequestHash = hash;
             return PushResult(row);
         }, ct);
     }
@@ -91,7 +96,8 @@ public sealed partial class FamilyService
     }
 
     private static PushRegistrationResult PushResult(PushInstallationRow row) =>
-        new(row.LastOperationId, row.Id, row.Generation, row.Enabled, PushPolicy.ReadCategories(row.CategoryMask), row.ExpiresAt);
+        new(row.LastOperationId, row.Id, row.Generation, row.Enabled, PushPolicy.ReadCategories(row.CategoryMask), row.ExpiresAt,
+            PushPolicy.RefreshOnly(row.Enabled, row.CategoryMask));
     private Task<int> CancelInstallationPush(Guid installationId, CancellationToken ct) =>
         db.NotificationSummaryBuckets.Where(x => x.InstallationId == installationId && (x.State == "pending" || x.State == "leased"))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.State, "cancelled"), ct);

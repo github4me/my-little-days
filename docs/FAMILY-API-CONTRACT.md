@@ -497,8 +497,7 @@ accessExpiresIn, verifiedFor }`; both durations are seconds.
 verified within `VerificationMinutes` (10), otherwise 403
 `verification_required`: `POST /v1/account/delete`, `POST
 /v1/families/{id}/close`, `POST /v1/families/{id}/ownership-transfer`, `POST
-/v1/families/{id}/ownership-transfer/{transferId}/accept` and `POST
-/v3/families/{id}/children/{childId}/delete`. A session is verified when it is
+/v1/families/{id}/ownership-transfer/{transferId}/accept`. A session is verified when it is
 created and when `/verification` succeeds. A Microsoft token is accepted on
 these routes as before, because Microsoft issues one only after a verification.
 
@@ -511,6 +510,79 @@ no Microsoft token that could start a session silently. Connection failures,
 429, 5xx and an unreadable Keychain never end the session. Before an
 irreversible action the app opens the email verification when needed, before
 anything is saved or sent; cancelling changes nothing.
+
+**Child deletion, changed 3 December 2026.** At the owner's request, `POST
+/v3/families/{id}/children/{childId}/delete` no longer needs a recent email
+verification; the confirmation dialog is the safeguard. Build 0.2.19 (111)
+still asks for the verification before this request, which the service now
+accepts either way; later builds do not ask.
+
+## Silent background refresh (8 December 2026 implementation, not deployed)
+
+Lets an iPhone refresh family records, Today, the widget and the Watch while
+the app is in the background, when another member changes something. Visible
+family-entry alerts stay retired and unchanged.
+
+**Switch.** `Push:BackgroundRefreshEnabled` (off by default) is separate from
+`RegistrationEnabled`, `EventCreationEnabled` and `DeliveryEnabled`, which stay
+off. Turning it on needs the same project ID, token encryption key, Expo access
+token and cohort (`AllowedUserIds` or `AllowAllUsers`) as alerts.
+`Push:BackgroundRefreshSeconds` (default 300, 30 to 3600) is the shortest gap
+between two silent pushes for one family.
+
+**Capabilities.** `GET /v2/push/capabilities` adds `backgroundRefreshEnabled`
+(true only for an account in the cohort) and returns `projectId` when either
+alerts or refresh are on. Older apps ignore the new field.
+
+**Registration.** `PUT /v2/push/installations/{id}` accepts
+`backgroundRefresh: true` with `enabled: true` and `categories: []`. It is
+admitted by the refresh switch alone, needs no notification permission on the
+phone, and lasts 7 days (alerts: 24 hours). The reply adds `backgroundRefresh`.
+Stored as an enabled installation with category mask 0, a state the API
+refused before, so older API versions never send it an alert and the existing
+`CK_PushInstallations_CategoryMask` (0 to 7) holds without a migration. Refresh
+together with alerts on one phone is refused (422) and would need a schema
+change.
+
+**Sending.** After a write transaction commits, every family whose revision (or
+a child's revision) changed is queued in memory. The first change after a quiet
+gap goes out at once; later changes inside the gap share one trailing push.
+When one account made every change in the window, that account's phones are
+skipped. At send time the server re-checks the installation, active membership,
+live family, undeleted account, current history, project and cohort. The push
+has no title, body, sound or badge, `contentAvailable: true`, priority
+`normal` (APNs 5), TTL one hour, and data `{ kind: "family-refresh", familyId,
+membershipId, historyId, installationId, generation }`; no record content.
+`DeviceNotRegistered` disables the installation. Nothing is written to SQL per
+change; a restart loses at most one pending signal per family, which only
+delays the refresh until the app is opened.
+
+**The app.** With alerts retired, a signed-in family member's iPhone registers
+for refresh when the service offers it (renewed when fewer than 6 days remain,
+at most once a day) and revokes it otherwise; when the service says it is off,
+the app asks again after 6 hours. Android is not registered yet. The task
+`my-little-days.family-refresh` is defined at module scope in `index.ts`. It
+acts only on a payload that names this phone's current refresh registration,
+waits up to 8 seconds for a cold launch to restore the saved family, then runs
+the controller's ordinary verified family read within 22 seconds. Queued
+writes still wait for the foreground. The widget and Watch update through
+their existing record-change publication.
+
+**Locked phone (owner decision, 8 December 2026).** The family sign-in records
+(Microsoft tokens, identity, sign-out marker, cache guard, device session), the
+push registration and the account deletion receipt move from
+`WHEN_UNLOCKED_THIS_DEVICE_ONLY` to `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`
+(`src/family/keychain.ts`): readable while locked once the phone has been
+unlocked after starting, still never synced or restored to another device.
+iOS keeps an item's class on update, so each record gets a new item named
+`<key>.after-first-unlock`; the earlier item is read only while the new one is
+absent, is deleted on each write, and a removal stores a marker so an earlier
+item that could not be deleted while locked never returns. Records not
+written since are moved, serialized per record, while the app is open. Until
+a record has moved it is unreadable while locked, which is reported as an
+error, never as signed out. Other Keychain records (AI consent and jobs) are
+unchanged. A downgrade to an earlier build would not see moved records and
+would ask to sign in again.
 
 ## Domain bounds
 

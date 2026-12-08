@@ -30,3 +30,8 @@ export async function reconcileFamilyPush(
   return unsupportedPush;
 }
 export async function prepareFamilyPushLogout(): Promise<void> {}
+export async function familyRefreshRegistration(): Promise<null> {
+  return null;
+}
+
+export async function moveKeychainRecords(): Promise<void> {}

@@ -1,5 +1,5 @@
 import * as AuthSession from "expo-auth-session";
-import * as SecureStore from "expo-secure-store";
+import { moveEarlierItem, readItem, removeItem, writeItem } from "./keychain";
 import { familyConfig } from "./config";
 import type { PilotIdentity } from "./identity";
 import type { SharingOrigin } from "./pilotState";
@@ -35,9 +35,6 @@ type DeviceGrant = {
   verifiedFor: number;
 };
 const binding = JSON.stringify(familyConfig);
-const options = {
-  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-};
 let refresh: Promise<string> | null = null;
 let generation = 0;
 let signedOut = false;
@@ -81,7 +78,7 @@ function validOrigin(value: unknown): value is SharingOrigin {
 async function readCacheGuard(
   userId?: string,
 ): Promise<FamilyCacheGuard | null> {
-  const raw = await SecureStore.getItemAsync(guardKey, options);
+  const raw = await readItem(guardKey);
   if (raw === null) return null;
   let value;
   try {
@@ -108,21 +105,17 @@ async function readCacheGuard(
   };
 }
 async function writeCacheGuard(guard: FamilyCacheGuard): Promise<void> {
-  await SecureStore.setItemAsync(
-    guardKey,
-    JSON.stringify({ schema: 1, binding, ...guard }),
-    options,
-  );
+  await writeItem(guardKey, JSON.stringify({ schema: 1, binding, ...guard }));
 }
 // Used inside the mutation queue only. If one storage operation fails, another
 // may still durably deny stale cache on restart. Never erase recovery identity.
 async function invalidateStoredSession(): Promise<void> {
   try {
-    await SecureStore.setItemAsync(logoutKey, binding, options);
+    await writeItem(logoutKey, binding);
     signedOut = true;
   } catch {
     try {
-      await SecureStore.deleteItemAsync(key, options);
+      await removeItem(key);
     } catch {
       /* Memory barrier still denies this process if all native writes fail. */
     }
@@ -198,11 +191,11 @@ async function load(): Promise<StoredTokens | null> {
   await mutations;
   if (signedOut) return null;
   // A failed credential erase must not restore a signed-out session after process death.
-  if ((await SecureStore.getItemAsync(logoutKey, options)) === binding) {
+  if ((await readItem(logoutKey)) === binding) {
     signedOut = true;
     return null;
   }
-  const raw = await SecureStore.getItemAsync(key, options);
+  const raw = await readItem(key);
   if (!raw) return null;
   try {
     const data = JSON.parse(raw) as StoredTokens;
@@ -225,12 +218,12 @@ async function store(
     if (generation !== expectedGeneration) throw new Error("session_changed");
     if (!token.accessToken) throw new Error("sign_in_required");
     if (replaceIdentity) {
-      await SecureStore.deleteItemAsync(identityKey, options);
+      await removeItem(identityKey);
       // An explicit login starts a new device session, also for the same account.
       await discardDeviceSession();
     }
     if (generation !== expectedGeneration) throw new Error("session_changed");
-    await SecureStore.setItemAsync(
+    await writeItem(
       key,
       JSON.stringify({
         binding,
@@ -238,21 +231,20 @@ async function store(
         refreshToken: token.refreshToken ?? previousRefresh,
         expiresAt: (token.issuedAt + (token.expiresIn ?? 300)) * 1000,
       } satisfies StoredTokens),
-      options,
     );
     if (generation !== expectedGeneration) {
       // Still inside the mutation queue: no newer session can be written yet.
       // A known-expiry barrier keeps the local session recognizable, but never
       // permits this refreshed token to be returned or used without new login.
       if (replaceIdentity || signedOut || !reauthenticationUser)
-        await SecureStore.deleteItemAsync(key, options);
+        await removeItem(key);
       throw new Error("session_changed");
     }
     if (replaceIdentity) {
       // Only a successful, explicit new login can remove the durable logout barrier.
-      await SecureStore.deleteItemAsync(logoutKey, options);
+      await removeItem(logoutKey);
       if (generation !== expectedGeneration) throw new Error("session_changed");
-      await SecureStore.deleteItemAsync(guardKey, options);
+      await removeItem(guardKey);
       if (generation !== expectedGeneration) throw new Error("session_changed");
       reauthenticationUser = null;
       signedOut = false;
@@ -310,13 +302,13 @@ export async function signOut(): Promise<void> {
   await mutate(async () => {
     let markerFailed = false;
     try {
-      await SecureStore.setItemAsync(logoutKey, binding, options);
+      await writeItem(logoutKey, binding);
     } catch {
       markerFailed = true;
     }
     const results = await Promise.allSettled([
-      SecureStore.deleteItemAsync(key, options),
-      SecureStore.deleteItemAsync(identityKey, options),
+      removeItem(key),
+      removeItem(identityKey),
       discardDeviceSession(),
     ]);
     if (markerFailed || results.some((result) => result.status === "rejected"))
@@ -328,7 +320,7 @@ export async function signOut(): Promise<void> {
 export async function loadIdentity(): Promise<PilotIdentity | null> {
   const current = generation;
   if (!(await load())) return null;
-  const raw = await SecureStore.getItemAsync(identityKey, options);
+  const raw = await readItem(identityKey);
   if (current !== generation || signedOut) return null;
   try {
     const value = raw ? JSON.parse(raw) : null;
@@ -346,11 +338,7 @@ export async function saveIdentity(identity: PilotIdentity): Promise<void> {
   await mutate(async () => {
     if (current !== generation || signedOut) throw new Error("session_changed");
     try {
-      await SecureStore.setItemAsync(
-        identityKey,
-        JSON.stringify({ binding, identity }),
-        options,
-      );
+      await writeItem(identityKey, JSON.stringify({ binding, identity }));
     } catch (error) {
       // A fresh identity may revoke membership or narrow permissions. If it
       // cannot be stored, the older cached grants must not revive on restart.
@@ -362,7 +350,7 @@ export async function saveIdentity(identity: PilotIdentity): Promise<void> {
     }
     if (current !== generation) {
       if (signedOut || reauthenticationUser !== identity.user.id)
-        await SecureStore.deleteItemAsync(identityKey, options);
+        await removeItem(identityKey);
       throw new Error("session_changed");
     }
   });
@@ -416,7 +404,7 @@ function parseDeviceGrant(value: unknown): DeviceGrant | null {
 // here, so a Keychain that is locked for a moment cannot sign this phone out.
 async function loadDeviceSession(): Promise<StoredDeviceSession | null> {
   await mutations;
-  const raw = await SecureStore.getItemAsync(deviceKey, options);
+  const raw = await readItem(deviceKey);
   if (!raw) return null;
   try {
     const data = JSON.parse(raw) as StoredDeviceSession;
@@ -436,14 +424,14 @@ async function discardDeviceSession(): Promise<void> {
   rejectedAccess = null;
   let credential: string | null = null;
   try {
-    const raw = await SecureStore.getItemAsync(deviceKey, options);
+    const raw = await readItem(deviceKey);
     const data = raw ? (JSON.parse(raw) as StoredDeviceSession) : null;
     if (data?.binding === binding && typeof data.credential === "string")
       credential = data.credential;
   } catch {
     /* Deleting below is what matters locally. */
   }
-  await SecureStore.deleteItemAsync(deviceKey, options);
+  await removeItem(deviceKey);
   // Best effort and never awaited: signing out must work offline. An unreachable
   // service keeps a session this phone can no longer use until it expires.
   if (credential)
@@ -462,7 +450,7 @@ async function storeDeviceSession(
     if (generation !== expectedGeneration || signedOut)
       throw new Error("session_changed");
     const now = Date.now();
-    await SecureStore.setItemAsync(
+    await writeItem(
       deviceKey,
       JSON.stringify({
         binding,
@@ -471,12 +459,11 @@ async function storeDeviceSession(
         accessExpiresAt: now + grant.accessExpiresIn * 1000,
         verifiedUntil: now + grant.verifiedFor * 1000,
       } satisfies StoredDeviceSession),
-      options,
     );
     if (generation !== expectedGeneration || signedOut) {
       // Still inside the mutation queue: a session issued for a login that has
       // since ended must not outlive it.
-      await SecureStore.deleteItemAsync(deviceKey, options);
+      await removeItem(deviceKey);
       throw new Error("session_changed");
     }
   });
@@ -537,20 +524,19 @@ async function deviceAccess(
     // was used. This phone must verify its email again.
     await mutate(async () => {
       if (current !== generation || signedOut) return;
-      await SecureStore.deleteItemAsync(deviceKey, options);
+      await removeItem(deviceKey);
       // The refusal must hold: a Microsoft token that happens to be valid still
       // must not quietly start a new session. Keep the entry so this account
       // stays recognisable, but leave nothing in it that grants access.
-      const raw = await SecureStore.getItemAsync(key, options);
+      const raw = await readItem(key);
       if (raw)
-        await SecureStore.setItemAsync(
+        await writeItem(
           key,
           JSON.stringify({
             binding,
             accessToken: "",
             expiresAt: 0,
           } satisfies StoredTokens),
-          options,
         );
     });
     throw new Error("sign_in_required");
@@ -665,15 +651,14 @@ export async function verifyIdentity(emailHint?: string): Promise<void> {
     await mutate(async () => {
       if (current !== generation || signedOut)
         throw new Error("session_changed");
-      const raw = await SecureStore.getItemAsync(deviceKey, options);
+      const raw = await readItem(deviceKey);
       if (!raw) throw new Error("session_changed");
-      await SecureStore.setItemAsync(
+      await writeItem(
         deviceKey,
         JSON.stringify({
           ...(JSON.parse(raw) as StoredDeviceSession),
           verifiedUntil: Date.now() + verifiedFor * 1000,
         }),
-        options,
       );
     });
     return;
@@ -765,4 +750,10 @@ export async function getAccessToken(): Promise<string> {
   } finally {
     if (refresh === pending) refresh = null;
   }
+}
+
+/** Moves this module's Keychain records to after-first-unlock (see keychain). */
+export async function moveKeychainRecords(): Promise<void> {
+  for (const record of [key, identityKey, logoutKey, guardKey, deviceKey])
+    await moveEarlierItem(record);
 }

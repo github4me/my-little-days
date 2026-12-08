@@ -59,7 +59,9 @@ export function useFamilyPush(
   const retryOpen = useRef<(() => Promise<void>) | null>(null);
   // Update the foreground policy before any pending callback can observe a new
   // React identity with the old notification permission context.
-  setFamilyPushContext(FAMILY_ENTRY_PUSH_ENABLED ? scope : null);
+  // The scope is also needed for the silent refresh registration, which works
+  // while visible alerts stay retired (presentation stays suspended then).
+  setFamilyPushContext(scope);
   useEffect(() => {
     if (Platform.OS === "web") return;
     if (!FAMILY_ENTRY_PUSH_ENABLED) {

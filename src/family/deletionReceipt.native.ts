@@ -1,4 +1,4 @@
-import * as SecureStore from "expo-secure-store";
+import { moveEarlierItem, readItem, removeItem, writeItem } from "./keychain";
 import { familyConfig } from "./config";
 import {
   parseDeletionReceipt,
@@ -8,9 +8,6 @@ export type { DeletionReceipt } from "./deletionReceiptTypes";
 
 // Status-only receipt survives logout, without retaining identity or family data.
 const key = "my-little-days.family-pilot.deletion-receipt";
-const options = {
-  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-};
 let mutations: Promise<unknown> = Promise.resolve();
 function serialized<T>(task: () => Promise<T>): Promise<T> {
   const result = mutations.then(task);
@@ -19,10 +16,7 @@ function serialized<T>(task: () => Promise<T>): Promise<T> {
 }
 export function loadDeletionReceipt(): Promise<DeletionReceipt | null> {
   return serialized(async () =>
-    parseDeletionReceipt(
-      await SecureStore.getItemAsync(key, options),
-      familyConfig?.apiUrl,
-    ),
+    parseDeletionReceipt(await readItem(key), familyConfig?.apiUrl),
   );
 }
 export function saveDeletionReceipt(value: DeletionReceipt): Promise<void> {
@@ -31,10 +25,13 @@ export function saveDeletionReceipt(value: DeletionReceipt): Promise<void> {
     familyConfig?.apiUrl,
   );
   if (!receipt) return Promise.reject(new Error("invalid_deletion_receipt"));
-  return serialized(() =>
-    SecureStore.setItemAsync(key, JSON.stringify(receipt), options),
-  );
+  return serialized(() => writeItem(key, JSON.stringify(receipt)));
 }
 export function clearDeletionReceipt(): Promise<void> {
-  return serialized(() => SecureStore.deleteItemAsync(key, options));
+  return serialized(() => removeItem(key));
+}
+
+/** Moves this module's Keychain record to after-first-unlock (see keychain). */
+export async function moveKeychainRecords(): Promise<void> {
+  await moveEarlierItem(key);
 }

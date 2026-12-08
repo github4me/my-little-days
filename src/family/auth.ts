@@ -44,3 +44,5 @@ export async function verificationRequired(): Promise<boolean> {
 export async function verifyIdentity(_emailHint?: string): Promise<void> {
   throw new Error("native_required");
 }
+
+export async function moveKeychainRecords(): Promise<void> {}

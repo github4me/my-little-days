@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace LittleDays.FamilyApi;
@@ -10,6 +11,13 @@ public sealed class PushSettings
     public bool RegistrationEnabled { get; set; }
     public bool EventCreationEnabled { get; set; }
     public bool DeliveryEnabled { get; set; }
+    // Silent pushes that let a phone refresh family records in the background.
+    // Separate from the visible family-entry alerts, which stay off on their own
+    // switches. Best effort: queued in memory, coalesced per family.
+    public bool BackgroundRefreshEnabled { get; set; }
+    // Shortest gap between two silent pushes for one family. Apple recommends no
+    // more than a few background pushes an hour; extra ones are throttled.
+    public int BackgroundRefreshSeconds { get; set; } = 300;
     public Guid ProjectId { get; set; }
     public string Environment { get; set; } = "production";
     public string TokenEncryptionKey { get; set; } = "";
@@ -22,9 +30,10 @@ public sealed class PushSettings
     {
         var value = configuration.GetSection("Push").Get<PushSettings>() ?? new();
         if (value.MaxInstallationsPerAccount is < 1 or > 10 || value.AllowedUserIds.Length > 100 ||
+            value.BackgroundRefreshSeconds is < 30 or > 3600 ||
             value.AllowedUserIds.Contains(Guid.Empty) || !Regex.IsMatch(value.Environment, "^[a-z][a-z0-9-]{0,31}$"))
             throw new InvalidOperationException("Invalid push limits or environment.");
-        if (value.RegistrationEnabled || value.EventCreationEnabled || value.DeliveryEnabled)
+        if (value.RegistrationEnabled || value.EventCreationEnabled || value.DeliveryEnabled || value.BackgroundRefreshEnabled)
         {
             if (!value.AllowAllUsers && value.AllowedUserIds.Length == 0)
                 throw new InvalidOperationException("Push requires an explicit acceptance cohort or AllowAllUsers opt-in.");
@@ -32,7 +41,7 @@ public sealed class PushSettings
             try { if (Convert.FromBase64String(value.TokenEncryptionKey).Length != 32) throw new FormatException(); }
             catch (FormatException) { throw new InvalidOperationException("Push token encryption requires a persistent 32-byte base64 key."); }
         }
-        if (value.DeliveryEnabled && (string.IsNullOrWhiteSpace(value.AccessToken) || value.AccessToken.Any(char.IsControl)))
+        if ((value.DeliveryEnabled || value.BackgroundRefreshEnabled) && (string.IsNullOrWhiteSpace(value.AccessToken) || value.AccessToken.Any(char.IsControl)))
             throw new InvalidOperationException("Protected Expo push access token is required for delivery.");
         return value;
     }
@@ -40,14 +49,23 @@ public sealed class PushSettings
 
 public sealed record RegisterPushRequest(Guid OperationId, string InstallationSecret, int ExpectedGeneration,
     string ExpoPushToken, Guid ProjectId, string Platform, string Locale, bool Enabled, string[] Categories,
-    Guid FamilyId, Guid MembershipId, Guid HistoryId);
+    Guid FamilyId, Guid MembershipId, Guid HistoryId,
+    // Omitted when false, so an earlier client's request keeps its exact
+    // serialized form and its replay fingerprint.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool BackgroundRefresh = false);
 public sealed record UnregisterPushRequest(Guid OperationId, string InstallationSecret, int ExpectedGeneration);
 public sealed record PushRegistrationResult(Guid OperationId, Guid InstallationId, int Generation,
-    bool Enabled, string[] Categories, DateTimeOffset ExpiresAt);
+    bool Enabled, string[] Categories, DateTimeOffset ExpiresAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool BackgroundRefresh = false);
 
 public static class PushPolicy
 {
     public static readonly string[] Categories = ["feed", "diaper", "sleep"];
+    // Silent refresh is stored as an enabled installation with no visible
+    // category. That state was refused before, so older API versions never send
+    // it an alert, and it fits the existing CategoryMask check (0 to 7) without a
+    // schema change. Refresh plus alerts on one phone would need a new column.
+    public static bool RefreshOnly(bool enabled, int categoryMask) => enabled && categoryMask == 0;
     public static readonly string[] SupportedLocales =
         ["en", "zh-Hans", "zh-Hant", "fr", "de", "hi", "it", "ja", "ko", "es", "th", "vi"];
     public static bool IsSupportedLocale(string? locale) =>
@@ -73,7 +91,9 @@ public static class PushPolicy
         if (value.ExpoPushToken is null || !Regex.IsMatch(value.ExpoPushToken, "^(Expo|Exponent)PushToken\\[[A-Za-z0-9_-]{10,200}\\]$") ||
             value.ProjectId != settings.ProjectId || value.Platform is not ("ios" or "android") || !IsSupportedLocale(value.Locale) ||
             value.Categories is null || value.Categories.Length > 3 || value.Categories.Distinct().Count() != value.Categories.Length ||
-            value.Categories.Any(x => !Categories.Contains(x)) || value.Enabled && value.Categories.Length == 0 ||
+            value.Categories.Any(x => !Categories.Contains(x)) ||
+            value.Enabled && value.Categories.Length == 0 && !value.BackgroundRefresh ||
+            value.BackgroundRefresh && (!value.Enabled || value.Categories.Length > 0) ||
             value.FamilyId == Guid.Empty || value.MembershipId == Guid.Empty || value.HistoryId == Guid.Empty)
             throw new ApiException(422, "invalid_input");
     }

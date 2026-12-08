@@ -62,6 +62,8 @@ function world() {
     tokenWait: null,
     tokenAsked: false,
     featureEnabled: true,
+    backgroundRefresh: false,
+    permissionAsked: 0,
   };
 }
 function fixture(w = world()) {
@@ -89,8 +91,14 @@ function fixture(w = world()) {
       setNotificationChannelAsync: async (channelId, settings) => {
         w.channels.push({ channelId, ...plain(settings) });
       },
-      getPermissionsAsync: async () => ({ granted: w.allowed }),
-      requestPermissionsAsync: async () => ({ granted: w.allowed }),
+      getPermissionsAsync: async () => {
+        w.permissionAsked++;
+        return { granted: w.allowed };
+      },
+      requestPermissionsAsync: async () => {
+        w.permissionAsked++;
+        return { granted: w.allowed };
+      },
       getExpoPushTokenAsync: async () => {
         w.tokenAsked = true;
         if (w.tokenWait) await w.tokenWait.promise;
@@ -102,6 +110,14 @@ function fixture(w = world()) {
       getRandomBytesAsync: async (n) => new Uint8Array(n).fill(42),
     },
     "react-native": { Platform: { OS: w.platform } },
+    "./keychain": {
+      readItem: (key) => deps["expo-secure-store"].getItemAsync(key),
+      writeItem: (key, value) =>
+        deps["expo-secure-store"].setItemAsync(key, value, {
+          keychainAccessible: "device-only",
+        }),
+      removeItem: async () => {},
+    },
     "../locales": { SUPPORTED_LOCALES: supportedLocales },
     "../../app.json": { expo: { extra: { eas: { projectId } } } },
     "./config": {
@@ -122,6 +138,7 @@ function fixture(w = world()) {
             eventCreationEnabled: w.capabilities,
             projectId: w.capabilities ? projectId : null,
             categories: ["feed", "diaper", "sleep"],
+            backgroundRefreshEnabled: w.backgroundRefresh,
             ...(w.supportedLocales === undefined
               ? {}
               : { supportedLocales: w.supportedLocales }),
@@ -156,7 +173,13 @@ function fixture(w = world()) {
             generation: body.expectedGeneration + 1,
             enabled: method === "PUT" && body.enabled,
             categories: method === "PUT" ? body.categories : [],
-            expiresAt: new Date(Date.now() + 86400000).toISOString(),
+            expiresAt: new Date(
+              Date.now() +
+                (method === "PUT" && body.backgroundRefresh ? 7 : 1) * 86400000,
+            ).toISOString(),
+            ...(method === "PUT" && body.backgroundRefresh && !w.ignoreRefresh
+              ? { backgroundRefresh: true }
+              : {}),
           });
         }
         if (w.drop) {
@@ -202,7 +225,12 @@ function fixture(w = world()) {
   }
   const api = load("familyPush.native");
   api.setFamilyPushContext(scope);
-  return { api, w, presentation: load("familyPushPresentation") };
+  return {
+    api,
+    w,
+    presentation: load("familyPushPresentation"),
+    core: load("familyPushCore"),
+  };
 }
 test("native push is opt-in; storage load makes no remote request", async () => {
   const { api, w } = fixture();
@@ -491,6 +519,90 @@ test("retired family entry notifications hide, reject opt-in, and durably revoke
   const revocations = w.calls.filter((c) => c.route.endsWith("unregister"));
   assert.equal(revocations.length, 2);
   assert.ok(revocations.every((c) => c.body.operationId === operationId));
+});
+test("with alerts retired, a family member's iPhone keeps a silent refresh registration without asking permission", async () => {
+  const w = world();
+  w.featureEnabled = false;
+  w.backgroundRefresh = true;
+  w.allowed = false; // Notification permission declined: not needed.
+  let { api, presentation } = fixture(w);
+  api.setFamilyPushContext(scope);
+  const view = await api.reconcileFamilyPush("en");
+  assert.equal(view.enabled, true);
+  assert.equal(w.permissionAsked, 0);
+  const put = w.calls.filter((c) => c.method === "PUT");
+  assert.equal(put.length, 1);
+  assert.deepEqual(put[0].body.categories, []);
+  assert.equal(put[0].body.enabled, true);
+  assert.equal(put[0].body.backgroundRefresh, true);
+  const saved = JSON.parse(w.storage);
+  assert.equal(saved.backgroundRefresh, true);
+  assert.deepEqual(saved.categories, []);
+  const core = fixture(w).core;
+  const push = {
+    kind: "family-refresh",
+    familyId: scope.familyId,
+    membershipId: scope.membershipId,
+    historyId: scope.historyId,
+    installationId: saved.installationId,
+    generation: saved.generation,
+  };
+  const registration = await api.familyRefreshRegistration();
+  assert.equal(core.allowsFamilyRefreshPush(push, registration), true);
+  assert.equal(
+    core.allowsFamilyRefreshPush({ ...push, generation: 99 }, registration),
+    false,
+  );
+  assert.equal(
+    core.allowsFamilyRefreshPush({ ...push, familyId: id(7) }, registration),
+    false,
+  );
+  // Nothing is ever presented for it.
+  assert.equal(presentation.shouldShowFamilyEntryPush(push), false);
+
+  // Each later foreground uses the saved registration without a request.
+  const before = w.calls.length;
+  ({ api } = fixture(w));
+  api.setFamilyPushContext(scope);
+  assert.equal((await api.reconcileFamilyPush("en")).enabled, true);
+  assert.equal(w.calls.length, before);
+
+  // Turned off for this account: the registration is revoked, and the service
+  // is not asked again on every foreground.
+  w.backgroundRefresh = false;
+  w.storage = JSON.stringify({
+    ...JSON.parse(w.storage),
+    expiresAt: new Date(Date.now() + 3600000).toISOString(),
+  });
+  ({ api } = fixture(w));
+  api.setFamilyPushContext(scope);
+  assert.equal((await api.reconcileFamilyPush("en")).enabled, false);
+  assert.equal(JSON.parse(w.storage).enabled, false);
+  assert.equal(w.calls.filter((c) => c.route.endsWith("unregister")).length, 1);
+  const afterRevoke = w.calls.length;
+  await api.reconcileFamilyPush("en");
+  assert.equal(w.calls.length, afterRevoke);
+});
+test("silent refresh is not registered on Android, outside a family, or by a service that ignored it", async () => {
+  for (const setup of ["android", "no-family", "ignored"]) {
+    const w = world();
+    w.featureEnabled = false;
+    w.backgroundRefresh = true;
+    if (setup === "android") w.platform = "android";
+    if (setup === "ignored") w.ignoreRefresh = true;
+    const { api } = fixture(w);
+    api.setFamilyPushContext(setup === "no-family" ? null : scope);
+    if (setup === "ignored") {
+      await assert.rejects(
+        api.reconcileFamilyPush("en"),
+        /push_response_invalid/,
+      );
+      continue;
+    }
+    await api.reconcileFamilyPush("en");
+    assert.equal(w.calls.length, 0, setup);
+    assert.equal(w.storage, null, setup);
+  }
 });
 test("retired family entry notification controls are absent from iPhone and Watch settings", () => {
   const app = fs.readFileSync(path.join(root, "App.tsx"), "utf8");

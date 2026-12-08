@@ -6,7 +6,11 @@ using System.Text.Json;
 namespace LittleDays.FamilyApi;
 
 public sealed record PushEnvelope(string Token, string Locale, Guid EventId, Guid FamilyId, Guid MembershipId,
-    Guid HistoryId, Guid InstallationId, int Generation, DateTimeOffset ExpiresAt);
+    Guid HistoryId, Guid InstallationId, int Generation, DateTimeOffset ExpiresAt, string Kind = PushEnvelope.EntryKind)
+{
+    public const string EntryKind = "family-entry";
+    public const string RefreshKind = "family-refresh";
+}
 public sealed record PushContent(string Title, string Body);
 public sealed record PushGatewayResult(string Outcome, string? ReceiptId = null, string Error = "");
 public interface IPushGateway
@@ -19,6 +23,7 @@ public sealed class ExpoPushGateway(HttpClient http, PushSettings settings, Time
 {
     public Task<PushGatewayResult> Send(PushEnvelope envelope, CancellationToken ct)
     {
+        if (envelope.Kind == PushEnvelope.RefreshKind) return Request("send", RefreshPayload(envelope, clock.GetUtcNow()), null, ct);
         var content = Content(envelope.Locale);
         return Request("send", new
         {
@@ -33,6 +38,20 @@ public sealed class ExpoPushGateway(HttpClient http, PushSettings settings, Time
                 installationId = envelope.InstallationId, generation = envelope.Generation }
         }, null, ct);
     }
+
+    // A headless background push: no title, body, sound or badge, so nothing is
+    // shown and no notification permission is needed. Apple requires priority 5
+    // ("normal") for content-available pushes. The data holds only identifiers
+    // the phone already has; it never carries record content.
+    public static object RefreshPayload(PushEnvelope envelope, DateTimeOffset now) => new
+    {
+        to = envelope.Token,
+        contentAvailable = true,
+        priority = "normal",
+        ttl = Math.Clamp((int)(envelope.ExpiresAt - now).TotalSeconds, 0, 3600),
+        data = new { kind = PushEnvelope.RefreshKind, familyId = envelope.FamilyId, membershipId = envelope.MembershipId,
+            historyId = envelope.HistoryId, installationId = envelope.InstallationId, generation = envelope.Generation }
+    };
 
     public static PushContent Content(string? locale) => PushPolicy.DeliveryLocale(locale) switch
     {

@@ -146,6 +146,10 @@ import {
   type PilotState,
   type PilotTransition,
 } from "./pilotState";
+import {
+  setBackgroundRefreshHandler,
+  type BackgroundRefreshOutcome,
+} from "./backgroundRefreshBridge";
 
 const errorCode = (error: unknown) =>
   error instanceof Error && /^[a-z_]+$/.test(error.message)
@@ -250,6 +254,12 @@ export function useFamilyPilot(
   const verified = useRef(false);
   const verifiedSnapshots = useRef(0);
   const [booting, setBooting] = useState(configured && !webUnsupported);
+  // Readable from the background refresh handler, which outlives renders.
+  const restoring = useRef(configured && !webUnsupported);
+  function finishBooting() {
+    restoring.current = false;
+    setBooting(false);
+  }
   const [activationSerial, setActivationSerial] = useState(0);
   const [aiAccessRevision, setAiAccessRevision] = useState(0);
   const [notificationsEnabled, setNotificationsEnabledValue] = useState(false);
@@ -365,6 +375,12 @@ export function useFamilyPilot(
   const feedDiscardWrite = useRef<Promise<void> | null>(null);
   const requests = useRef(new AbortController());
   const foreground = useRef(AppState.currentState === "active");
+  // Reads a silent family refresh push asked for while the app is not in the
+  // foreground. Only reads: queued writes still wait for the foreground.
+  const backgroundReads = useRef(0);
+  const backgroundRefresh = useRef<() => Promise<BackgroundRefreshOutcome>>(
+    async () => "none",
+  );
   const backgroundGeneration = useRef(0);
   const reconnectRetry = useRef(false);
   const backgroundRetryPending = useRef(false);
@@ -490,7 +506,7 @@ export function useFamilyPilot(
     setSessionUnresolved(false);
     setAuthStatus("signed_out");
     setSyncing(false);
-    setBooting(false);
+    finishBooting();
     setError("account_mismatch");
     await stopNotificationDelivery(true).catch(() => {});
     if (isCurrent(nextEpoch)) await auth.signOut();
@@ -2079,7 +2095,7 @@ export function useFamilyPilot(
     if (
       !configured ||
       webUnsupported ||
-      !foreground.current ||
+      (!foreground.current && backgroundReads.current === 0) ||
       authenticating.current ||
       lifecycleActive.current ||
       signedOut.current ||
@@ -2493,6 +2509,35 @@ export function useFamilyPilot(
     });
     return promise;
   }
+  // The same verified read as a foreground refresh, so the cache, Today, the
+  // widget and the Watch update through the one application path. A cold
+  // background launch first waits for the saved family to be restored.
+  backgroundRefresh.current = async () => {
+    if (!configured || webUnsupported || signedOut.current) return "none";
+    for (let wait = 0; wait < 40 && restoring.current; wait++)
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    if (
+      !availableSession.current ||
+      !who.current ||
+      !isFullSnapshot(current.current.snapshot) ||
+      signedOut.current ||
+      authPaused.current ||
+      lifecycleActive.current ||
+      current.current.transition
+    )
+      return "none";
+    const e = epoch.current;
+    const before = verifiedSnapshots.current;
+    backgroundReads.current++;
+    try {
+      await refreshNow("family", "recovery");
+    } finally {
+      backgroundReads.current--;
+    }
+    // A failed read is not reported as an error in the background; the next
+    // foreground refresh retries it as usual.
+    return isCurrent(e) && verifiedSnapshots.current > before ? "new" : "none";
+  };
   async function refreshNow(
     scope: SyncScope = "family",
     reason: IdentityLookupReason = "recovery",
@@ -2809,7 +2854,7 @@ export function useFamilyPilot(
       // Do not let foreground/timer checks race a still-pending cache restore:
       // that old local result could otherwise replace a fresh server revocation.
       setSessionAvailable(true);
-      setBooting(false);
+      finishBooting();
       recognizeInBackground(e, cached?.user.id);
       await sync("family", "startup");
     } catch (cause) {
@@ -2827,7 +2872,7 @@ export function useFamilyPilot(
     } finally {
       if (isCurrent(e)) {
         setSessionAvailable(hasSession);
-        setBooting(false);
+        finishBooting();
       }
     }
   }, []);
@@ -2891,6 +2936,10 @@ export function useFamilyPilot(
       void stopNotificationDelivery().catch(() => {});
     };
   }, [start]);
+  useEffect(
+    () => setBackgroundRefreshHandler(() => backgroundRefresh.current()),
+    [],
+  );
   useEffect(() => {
     sharingScreen.current = familyScreenVisible;
     if (
@@ -3658,8 +3707,10 @@ export function useFamilyPilot(
         const path = `${childPath(parent.family.id, id)}/delete`;
         // A confirmed deletion removes the child from the directory, so an
         // interrupted request can only be resumed from its saved intent.
+        // The owner decided on 3 December 2026 that deleting a child does not
+        // need a fresh email verification, unlike the account and family
+        // operations; the confirmation dialog is the safeguard.
         if (retry?.path === path) {
-          await ensureVerifiedSignIn(e);
           await manageChild(e, path, retry.fields);
         } else {
           const child = workspace?.directory.children.find(
@@ -3675,7 +3726,6 @@ export function useFamilyPilot(
               .length <= 1
           )
             throw new Error("last_child");
-          await ensureVerifiedSignIn(e);
           await manageChild(e, path, {
             childId: id,
             childEpoch: child.epoch,

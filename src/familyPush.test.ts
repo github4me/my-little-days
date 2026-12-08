@@ -4,6 +4,7 @@ import {
   acceptPushReply,
   allowsFamilyEntryPush,
   allowsFamilyEntryPushOpen,
+  familyRefreshPayload,
   isFamilyEntryPush,
   pushRegistrationLocale,
   readPushRegistration,
@@ -197,4 +198,33 @@ test("registration acknowledgement must match exact pending operation and next g
   assert.equal(revoked.pending, null);
   assert.equal(revoked.enabled, false);
   assert.equal(revoked.token, null);
+});
+
+test("a silent refresh payload is found in each delivery shape and nothing else passes", () => {
+  const push = {
+    kind: "family-refresh",
+    familyId: id(2),
+    membershipId: id(3),
+    historyId: id(4),
+    installationId: id(5),
+    generation: 2,
+  };
+  assert.deepEqual(familyRefreshPayload(push), push);
+  assert.deepEqual(familyRefreshPayload({ body: push }), push);
+  assert.deepEqual(familyRefreshPayload({ data: push }), push);
+  assert.deepEqual(
+    familyRefreshPayload({ dataString: JSON.stringify(push) }),
+    push,
+  );
+  assert.deepEqual(familyRefreshPayload({ body: JSON.stringify(push) }), push);
+  for (const other of [
+    null,
+    "family-refresh",
+    { dataString: "{not json" },
+    { ...push, kind: "family-entry", eventId: id(6) },
+    { ...push, generation: 0 },
+    { ...push, familyId: "x" },
+    { dataString: "x".repeat(5000) },
+  ])
+    assert.equal(familyRefreshPayload(other), null);
 });

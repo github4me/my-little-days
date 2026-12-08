@@ -1,3 +1,6 @@
+// Must load first: iOS can start the app in the background only to handle a
+// silent family refresh push, and the task has to be defined by then.
+import './src/family/backgroundRefreshTask';
 import { registerRootComponent } from 'expo';
 
 import App from './App';

@@ -8,8 +8,11 @@ using Microsoft.EntityFrameworkCore;
 namespace LittleDays.FamilyApi;
 
 public sealed partial class FamilyService(PilotDatabase db, PilotConfiguration config, TimeProvider clock, PushWakeSignal? pushWake = null,
-    FamilySyncDiagnostics? diagnostics = null)
+    FamilySyncDiagnostics? diagnostics = null, BackgroundRefreshQueue? refreshQueue = null)
 {
+    // The account whose grant this request checked: the author of any family
+    // change it commits. Only used to avoid waking that account's own phones.
+    private Guid? changeActor;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private DateTimeOffset Now => clock.GetUtcNow();
 
@@ -76,9 +79,13 @@ public sealed partial class FamilyService(PilotDatabase db, PilotConfiguration c
                 IF @result < 0 THROW 51000, 'Family transaction lock unavailable.', 1;
                 """, ct);
         var result = await action();
+        var changedFamilies = !readOnly && refreshQueue is not null && config.Push.BackgroundRefreshEnabled
+            ? ChangedFamilies() : [];
         if (!readOnly) await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         if (!readOnly && config.Push.EventCreationEnabled) pushWake?.Notify();
+        // Only after the commit: a rolled-back change must not wake anyone.
+        foreach (var family in changedFamilies) refreshQueue!.Changed(family, changeActor);
         return result;
     }
 
@@ -596,8 +603,18 @@ public sealed partial class FamilyService(PilotDatabase db, PilotConfiguration c
         return result;
     }, ct);
 
+    // Every change other members can see advances a family or child revision.
+    private Guid[] ChangedFamilies() =>
+        db.ChangeTracker.Entries<FamilyRow>()
+            .Where(x => x.State == EntityState.Modified && x.Property(f => f.Revision).IsModified).Select(x => x.Entity.Id)
+            .Concat(db.ChangeTracker.Entries<FamilyChildRow>()
+                .Where(x => x.State == EntityState.Added || x.State == EntityState.Modified && x.Property(c => c.Revision).IsModified)
+                .Select(x => x.Entity.FamilyId))
+            .Distinct().ToArray();
+
     private async Task<MembershipRow> RequireGrant(PilotIdentity user, Guid familyId, Guid? membershipId, CancellationToken ct)
     {
+        changeActor = user.ObjectId;
         await RequireAccount(user, ct);
         if (!await db.Families.AnyAsync(x => x.Id == familyId && x.DeletedAt == null, ct))
             throw new ApiException(403, "membership_revoked");

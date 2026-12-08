@@ -35,6 +35,7 @@ public sealed class PushTests
     [InlineData("RegistrationEnabled")]
     [InlineData("EventCreationEnabled")]
     [InlineData("DeliveryEnabled")]
+    [InlineData("BackgroundRefreshEnabled")]
     public void EnabledGateRequiresExplicitCohortOrSeparateBroadRolloutConsent(string gate)
     {
         var user = Guid.NewGuid();
@@ -135,5 +136,120 @@ public sealed class PushTests
     {
         var result = ExpoPushGateway.Parse(FullDomainTests.Json(json), receipt);
         Assert.Equal(outcome, result.Outcome);
+    }
+
+    [Fact]
+    public void BackgroundRefreshNeedsTheSenderTokenAndABoundedGap()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["Push:BackgroundRefreshEnabled"] = "true", ["Push:ProjectId"] = Guid.NewGuid().ToString(),
+            ["Push:TokenEncryptionKey"] = Settings().TokenEncryptionKey, ["Push:AllowAllUsers"] = "true"
+        };
+        PushSettings Load() => PushSettings.Load(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+        Assert.Throws<InvalidOperationException>(Load);
+        values["Push:AccessToken"] = "test-only-provider-token";
+        var loaded = Load();
+        Assert.True(loaded.BackgroundRefreshEnabled);
+        Assert.False(loaded.RegistrationEnabled || loaded.EventCreationEnabled || loaded.DeliveryEnabled);
+        Assert.Equal(300, loaded.BackgroundRefreshSeconds);
+        values["Push:BackgroundRefreshSeconds"] = "5";
+        Assert.Throws<InvalidOperationException>(Load);
+        Assert.False(PushSettings.Load(new ConfigurationBuilder().Build()).BackgroundRefreshEnabled);
+    }
+
+    [Fact]
+    public void ARefreshOnlyRegistrationHasNoCategoriesAndIsNeverAVisibleCategory()
+    {
+        var settings = Settings(); var id = Guid.NewGuid();
+        var family = new FamilySummary(Guid.NewGuid(), "Test", "caregiver", Guid.NewGuid(), null, "");
+        var request = Registration(settings, family, Guid.NewGuid(), Secret()) with { Categories = [], BackgroundRefresh = true };
+        PushPolicy.Validate(request, id, settings);
+        Assert.Throws<ApiException>(() => PushPolicy.Validate(request with { Categories = ["feed"] }, id, settings));
+        Assert.Throws<ApiException>(() => PushPolicy.Validate(request with { BackgroundRefresh = false }, id, settings));
+        Assert.Throws<ApiException>(() => PushPolicy.Validate(request with { Enabled = false }, id, settings));
+        Assert.Throws<ApiException>(() => PushPolicy.Validate(request with { Categories = ["refresh"] }, id, settings));
+        Assert.True(PushPolicy.RefreshOnly(true, 0));
+        Assert.False(PushPolicy.RefreshOnly(false, 0));
+        Assert.False(PushPolicy.RefreshOnly(true, 4));
+    }
+
+    [Fact]
+    public void TheSilentPushShowsNothingAndCarriesOnlyIdentifiers()
+    {
+        var now = DateTimeOffset.Parse("2026-12-08T10:00:00Z");
+        var envelope = new PushEnvelope("ExpoPushToken[synthetic-only]", "zh-Hans", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), 3, now.AddHours(1), PushEnvelope.RefreshKind);
+        var json = JsonSerializer.SerializeToElement(ExpoPushGateway.RefreshPayload(envelope, now));
+        Assert.True(json.GetProperty("contentAvailable").GetBoolean());
+        Assert.Equal("normal", json.GetProperty("priority").GetString());
+        Assert.Equal(3600, json.GetProperty("ttl").GetInt32());
+        foreach (var shown in new[] { "title", "body", "sound", "badge", "subtitle", "channelId" })
+            Assert.False(json.TryGetProperty(shown, out _), shown);
+        var data = json.GetProperty("data");
+        Assert.Equal("family-refresh", data.GetProperty("kind").GetString());
+        Assert.Equal(envelope.FamilyId, data.GetProperty("familyId").GetGuid());
+        Assert.Equal(3, data.GetProperty("generation").GetInt32());
+        Assert.Equal(["familyId", "generation", "historyId", "installationId", "kind", "membershipId"],
+            data.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
+    }
+
+    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public void TheRefreshQueueSendsAtOnceThenCoalescesInsideTheGap()
+    {
+        var clock = new ManualClock(DateTimeOffset.Parse("2026-12-08T10:00:00Z"));
+        var settings = Settings(); settings.BackgroundRefreshEnabled = true; settings.BackgroundRefreshSeconds = 300;
+        var queue = new BackgroundRefreshQueue(settings, clock);
+        Guid family = Guid.NewGuid(), other = Guid.NewGuid(), a = Guid.NewGuid(), b = Guid.NewGuid();
+        queue.Changed(family, a);
+        queue.Changed(family, a);
+        Assert.Equal([new BackgroundRefreshQueue.Due(family, a)], queue.TakeDue());
+        Assert.Empty(queue.TakeDue());
+
+        // Inside the gap: one trailing push, and a second author means nobody is skipped.
+        clock.Now += TimeSpan.FromSeconds(60);
+        queue.Changed(family, a);
+        queue.Changed(family, b);
+        queue.Changed(other, null);
+        Assert.Equal([new BackgroundRefreshQueue.Due(other, null)], queue.TakeDue());
+        Assert.Equal(TimeSpan.FromMinutes(1), queue.Delay());
+        clock.Now += TimeSpan.FromSeconds(239);
+        Assert.Empty(queue.TakeDue());
+        Assert.Equal(TimeSpan.FromSeconds(1), queue.Delay());
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.Equal([new BackgroundRefreshQueue.Due(family, null)], queue.TakeDue());
+
+        // After a quiet gap the next change goes out immediately again.
+        clock.Now += TimeSpan.FromSeconds(301);
+        queue.Changed(family, b);
+        Assert.Equal([new BackgroundRefreshQueue.Due(family, b)], queue.TakeDue());
+
+        settings.BackgroundRefreshEnabled = false;
+        clock.Now += TimeSpan.FromHours(1);
+        queue.Changed(family, a);
+        Assert.Empty(queue.TakeDue());
+    }
+
+    [Fact]
+    public void EarlierClientsSeeExactlyTheEarlierRequestAndReplyShapes()
+    {
+        var settings = Settings();
+        var family = new FamilySummary(Guid.NewGuid(), "Test", "caregiver", Guid.NewGuid(), null, "");
+        var request = Registration(settings, family, Guid.NewGuid(), Secret());
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var plain = JsonSerializer.SerializeToElement(request, web);
+        Assert.False(plain.TryGetProperty("backgroundRefresh", out _));
+        Assert.Equal(12, plain.EnumerateObject().Count());
+        var refresh = JsonSerializer.SerializeToElement(request with { Categories = [], BackgroundRefresh = true }, web);
+        Assert.True(refresh.GetProperty("backgroundRefresh").GetBoolean());
+        var reply = new PushRegistrationResult(Guid.NewGuid(), Guid.NewGuid(), 1, true, ["feed"], DateTimeOffset.UnixEpoch);
+        Assert.False(JsonSerializer.SerializeToElement(reply, web).TryGetProperty("backgroundRefresh", out _));
+        Assert.True(JsonSerializer.Deserialize<RegisterPushRequest>(refresh.GetRawText(), web)!.BackgroundRefresh);
     }
 }

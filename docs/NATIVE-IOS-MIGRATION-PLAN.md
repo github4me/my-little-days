@@ -213,6 +213,10 @@ for account/generic fields and normally service `app:no-auth`, with `app:auth` a
 legacy `app` lookup fallbacks. Implement a narrow compatibility reader using the
 exact pinned implementation and signed access group, not a broad Keychain dump.
 Keep `WHEN_UNLOCKED_THIS_DEVICE_ONLY` semantics for the current sensitive keys.
+(Changed 8 December 2026 for the family sign-in, push registration and
+deletion receipt records, which are `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` under
+new item names so silent refresh works while locked; see
+`src/family/keychain.ts` and the API contract.)
 Treat a locked device differently from a missing item. Never weaken protection to
 make background refresh appear reliable.
 

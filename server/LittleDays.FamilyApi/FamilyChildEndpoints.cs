@@ -41,7 +41,7 @@ internal static class FamilyChildEndpoints
         children.MapPost("/{childId:guid}/delete", (Guid familyId, Guid childId, HttpContext context, DeleteFamilyChildRequest request,
             FamilyService service, CancellationToken ct) =>
             service.DeleteChild(PublicIdentityAdmission.Get(context), familyId, childId, request, ct))
-            .RequireRateLimiting("sensitive").WithMetadata(VerifiedSignIn.Required).WithName("DeleteFamilyChild").WithSummary("Permanently delete a child and its records");
+            .RequireRateLimiting("sensitive").WithName("DeleteFamilyChild").WithSummary("Permanently delete a child and its records");
         children.MapGet("/{childId:guid}/snapshot", async (Guid familyId, Guid childId, HttpContext context, FamilyService service, CancellationToken ct) =>
             Conditional(context, await service.ConditionalChildSnapshot(PublicIdentityAdmission.Get(context), familyId, childId,
                 context.Request.Headers.IfNoneMatch.ToString(), ct)))
