@@ -119,4 +119,35 @@ final class SleepActivityModelTests: XCTestCase {
     XCTAssertEqual(SleepActivityModel.minutes(from: now, to: now.addingTimeInterval(3_899)), 64)
     XCTAssertEqual(SleepActivityModel.minutes(from: now, to: now.addingTimeInterval(-10)), 0)
   }
+
+  func testOnePressOnlyAsksAndASecondPressWithinTheWindowStops() {
+    let window = SleepActivityModel.confirmWindow
+    // First press: nothing is ended; the button asks until the deadline.
+    XCTAssertEqual(SleepActivityModel.stopPress(confirmUntil: nil, now: now), .ask(until: now.addingTimeInterval(window)))
+    let until = now.addingTimeInterval(window)
+    XCTAssertTrue(SleepActivityModel.confirming(until, now: now))
+    XCTAssertEqual(window, 5)
+    XCTAssertEqual(SleepActivityModel.confirmInterval(until, now: now.addingTimeInterval(2)), now...until)
+    XCTAssertNil(SleepActivityModel.confirmInterval(until, now: until))
+    XCTAssertNil(SleepActivityModel.confirmInterval(nil, now: now))
+    // The same instant is the same accident.
+    XCTAssertEqual(SleepActivityModel.stopPress(confirmUntil: until, now: now.addingTimeInterval(0.1)), .ignore)
+    // A deliberate second press stops, up to the deadline.
+    XCTAssertEqual(SleepActivityModel.stopPress(confirmUntil: until, now: now.addingTimeInterval(0.5)), .stop)
+    XCTAssertEqual(SleepActivityModel.stopPress(confirmUntil: until, now: until.addingTimeInterval(-0.01)), .stop)
+  }
+
+  func testAnUnansweredConfirmationExpiresAndThenAsksAgain() {
+    let window = SleepActivityModel.confirmWindow
+    let until = now.addingTimeInterval(window)
+    for later in [until, until.addingTimeInterval(1), until.addingTimeInterval(3600)] {
+      XCTAssertFalse(SleepActivityModel.confirming(until, now: later))
+      XCTAssertEqual(SleepActivityModel.stopPress(confirmUntil: until, now: later), .ask(until: later.addingTimeInterval(window)))
+    }
+    // A deadline this code could not have set (clock change, bad data) never confirms.
+    let far = now.addingTimeInterval(window + 60)
+    XCTAssertFalse(SleepActivityModel.confirming(far, now: now))
+    XCTAssertEqual(SleepActivityModel.stopPress(confirmUntil: far, now: now), .ask(until: now.addingTimeInterval(window)))
+    XCTAssertFalse(SleepActivityModel.confirming(nil, now: now))
+  }
 }

@@ -19,6 +19,8 @@ actor SleepActivityCoordinator {
   private static let requestedKey = "LittleDaysSleepActivityRequested"
   private static let retryDelays: [UInt64] = [0, 1_000_000_000, 2_000_000_000, 4_000_000_000]
   private var pendingEnd: Task<Void, Never>?
+  /// Puts the Stop button back after an unanswered "Confirm?".
+  private var confirmExpiry: Task<Void, Never>?
   private var tail: Task<Void, Never>?
 
   /// Actors are reentrant across awaits. Run one operation at a time so two
@@ -102,9 +104,16 @@ actor SleepActivityCoordinator {
       if same, !kept, activity.activityState == .active || activity.activityState == .stale {
         kept = true
         let stale = activity.content.staleDate
-        if activity.content.state != state || stale == nil
+        // The first press of Stop often launches the app, whose first
+        // publication arrives here seconds later. It must not cancel a
+        // "Confirm?" the person is about to answer.
+        var next = state
+        if next.canStop, SleepActivityModel.confirming(activity.content.state.confirmUntil, now: Date()) {
+          next.confirmUntil = activity.content.state.confirmUntil
+        }
+        if activity.content.state != next || stale == nil
           || abs(stale!.timeIntervalSince(plan.staleAt)) > 60 {
-          await activity.update(ActivityContent(state: state, staleDate: plan.staleAt))
+          await activity.update(ActivityContent(state: next, staleDate: plan.staleAt))
         }
       } else if same, activity.activityState == .dismissed {
         dismissedByPerson = true
@@ -139,11 +148,64 @@ actor SleepActivityCoordinator {
   /// Runs in the app's process for the Live Activity's Stop button. The sleep is
   /// ended in the same durable inbox as the Lock Screen control; the app imports
   /// it and syncs with the family when it is next opened.
+  /// The first press only asks "Confirm?"; a second press within a few seconds
+  /// ends the sleep. See `SleepActivityModel.stopPress`.
   func stop(recordId: String) async {
-    await serialized { await self.finish(recordId: recordId) }
+    await serialized { await self.press(recordId: recordId) }
+  }
+
+  private func press(recordId: String) async {
+    let shown = Activity<SleepActivityAttributes>.activities.first {
+      $0.attributes.recordId == recordId && ($0.activityState == .active || $0.activityState == .stale)
+    }
+    // No visible activity to ask on (not expected): keep the earlier behaviour.
+    guard let activity = shown else { return await finish(recordId: recordId) }
+    switch SleepActivityModel.stopPress(confirmUntil: activity.content.state.confirmUntil, now: Date()) {
+    case .stop:
+      await finish(recordId: recordId)
+    case .ignore:
+      return
+    case .ask(let until):
+      var state = activity.content.state
+      state.confirmUntil = until
+      await activity.update(ActivityContent(state: state, staleDate: activity.content.staleDate))
+      expireConfirmation(recordId: recordId, until: until)
+    }
+  }
+
+  /// The press may have launched the app in the background, where it would be
+  /// suspended again at once. Hold a background task for the few seconds until
+  /// the button has been put back.
+  private func expireConfirmation(recordId: String, until: Date) {
+    confirmExpiry?.cancel()
+    confirmExpiry = Task { [weak self] in
+      let background = await MainActor.run {
+        UIApplication.shared.beginBackgroundTask(withName: "LittleDaysSleepConfirm")
+      }
+      let wait = max(0, until.timeIntervalSinceNow) + 0.2
+      try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+      if !Task.isCancelled { await self?.confirmationElapsed(recordId: recordId, until: until) }
+      await MainActor.run { UIApplication.shared.endBackgroundTask(background) }
+    }
+  }
+
+  private func confirmationElapsed(recordId: String, until: Date) async {
+    await serialized { await self.clearConfirmation(recordId: recordId, until: until) }
+  }
+
+  private func clearConfirmation(recordId: String, until: Date) async {
+    for activity in Activity<SleepActivityAttributes>.activities
+    where activity.attributes.recordId == recordId && activity.content.state.confirmUntil == until
+      && (activity.activityState == .active || activity.activityState == .stale) {
+      var state = activity.content.state
+      state.confirmUntil = nil
+      await activity.update(ActivityContent(state: state, staleDate: activity.content.staleDate))
+    }
   }
 
   private func finish(recordId: String) async {
+    confirmExpiry?.cancel()
+    confirmExpiry = nil
     let now = Date()
     var saved: Bool?
     // The button can launch the app, whose startup briefly suspends the stored
@@ -163,6 +225,7 @@ actor SleepActivityCoordinator {
     }
     for activity in Activity<SleepActivityAttributes>.activities where activity.attributes.recordId == recordId {
       var state = activity.content.state
+      state.confirmUntil = nil
       switch saved {
       case .some(true):
         state.endedAt = now

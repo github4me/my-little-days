@@ -67,6 +67,12 @@ struct SleepActivityViewModel {
   /// Out of date, or a Stop that could not be saved: ask for the app.
   var needsApp: Bool { !ended && (state.needsApp || isStale) }
   var canStop: Bool { !ended && !needsApp && state.canStop }
+  /// The first press was made a moment ago: the button now asks "Confirm?".
+  var confirming: Bool { confirmInterval != nil }
+  /// How long the question stays, for the system-drawn countdown bar.
+  var confirmInterval: ClosedRange<Date>? {
+    canStop ? SleepActivityModel.confirmInterval(state.confirmUntil, now: Date()) : nil
+  }
   var symbol: String {
     ended ? "checkmark.circle.fill" : needsApp ? "exclamationmark.circle" : "moon.zzz.fill"
   }
@@ -127,22 +133,46 @@ struct SleepActivityElapsed: View {
   }
 }
 
+/// One button, two presses. A Live Activity allows no slide or hold gesture,
+/// and a single tap is easy to make by accident on the Lock Screen. The first
+/// press turns the button amber and asks "Confirm?"; only a second press within
+/// a few seconds ends the sleep. The words change as well as the colour, and a
+/// thin bar drains to show the time left. Apple caps Live Activity animations
+/// at two seconds, so the bar is a system timer view, which the system keeps
+/// moving without any update from the app.
 struct SleepActivityStopButton: View {
   let model: SleepActivityViewModel
+  /// Fixed rather than the system yellow, whose Increase Contrast variant is
+  /// too dark for black text. Black on this amber is about 12:1.
+  static let confirmTint = Color(red: 1.0, green: 0.75, blue: 0.0)
 
   var body: some View {
     if #available(iOSApplicationExtension 17.0, *), model.canStop {
       Button(intent: EndBabySleepIntent(recordId: model.recordId)) {
-        Label(model.strings.text("control.sleep.wake"), systemImage: "stop.fill")
+        Label(model.strings.text(model.confirming ? "control.sleep.confirm" : "control.sleep.wake"),
+          systemImage: "stop.fill")
           .font(.subheadline.weight(.semibold))
+          .foregroundStyle(model.confirming ? Color.black : Color.white)
           .lineLimit(1)
           .minimumScaleFactor(0.8)
+          // Room for the bar, which takes the label's width, not the row's.
+          .padding(.bottom, model.confirming ? 8 : 0)
+          .overlay(alignment: .bottom) {
+            if let interval = model.confirmInterval {
+              ProgressView(timerInterval: interval, countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
+                .progressViewStyle(.linear)
+                .tint(Color.black.opacity(0.75))
+                .accessibilityHidden(true)
+            }
+          }
           .frame(minHeight: 44)
           .padding(.horizontal, 6)
       }
       .buttonStyle(.borderedProminent)
       .buttonBorderShape(.capsule)
-      .tint(.blue)
+      .tint(model.confirming ? Self.confirmTint : .blue)
+      .accessibilityLabel(model.strings.text(model.confirming
+        ? "control.sleep.confirm.accessibility" : "control.sleep.wake"))
     }
   }
 }

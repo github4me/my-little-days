@@ -14,6 +14,9 @@ struct SleepActivityAttributes: ActivityAttributes {
     var endedAt: Date?
     /// Stop could not be saved here. Ask for the app; never imply it worked.
     var needsApp: Bool
+    /// Set by the first press of Stop: until this moment the button asks
+    /// "Confirm?" and a second press ends the sleep. One press never does.
+    var confirmUntil: Date? = nil
   }
 
   var recordId: String

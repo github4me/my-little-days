@@ -889,6 +889,7 @@ test("sleep Live Activity mirrors the stored control state and never grants or i
       "canStop",
       "endedAt",
       "needsApp",
+      "confirmUntil",
       "recordId",
       "locale",
       "formattingLocale",
@@ -940,6 +941,40 @@ test("sleep Live Activity mirrors the stored control state and never grants or i
     /if #available\(iOSApplicationExtension 17\.0, \*\), model\.canStop \{\s+Button\(intent: EndBabySleepIntent\(recordId: model\.recordId\)\)/,
   );
   assert.match(view, /\.frame\(minHeight: 44\)/);
+  // One press never ends a sleep: it only asks, in words as well as colour,
+  // and an unanswered question expires. The second press is what stops.
+  assert.match(
+    live,
+    /func stop\(recordId: String\) async \{\s+await serialized \{ await self\.press\(recordId: recordId\) \}/,
+  );
+  assert.match(
+    live,
+    /case \.stop:\s+await finish\(recordId: recordId\)\s+case \.ignore:\s+return\s+case \.ask\(let until\):[\s\S]{0,200}state\.confirmUntil = until[\s\S]{0,200}expireConfirmation\(recordId: recordId, until: until\)/,
+  );
+  assert.equal(live.match(/await finish\(recordId: recordId\)/g).length, 2);
+  assert.match(live, /beginBackgroundTask[\s\S]{0,500}endBackgroundTask\(background\)/);
+  // The app's own publication must not cancel a question being answered.
+  assert.match(
+    live,
+    /if next\.canStop, SleepActivityModel\.confirming\(activity\.content\.state\.confirmUntil, now: Date\(\)\)/,
+  );
+  assert.match(model, /static let confirmWindow: TimeInterval = 5/);
+  // The time left is a system timer view: no app update is needed to move it.
+  assert.match(
+    view,
+    /if let interval = model\.confirmInterval \{\s+ProgressView\(timerInterval: interval, countsDown: true\)/,
+  );
+  assert.match(
+    view,
+    /model\.confirming \? "control\.sleep\.confirm" : "control\.sleep\.wake"/,
+  );
+  assert.match(view, /\.tint\(model\.confirming \? Self\.confirmTint : \.blue\)/);
+  assert.match(view, /"control\.sleep\.confirm\.accessibility"/);
+  for (const locale of fs.readdirSync(path.join(root, "widgets")).filter((name) => name.endsWith(".lproj"))) {
+    const strings = read(`widgets/${locale}/Localizable.strings`);
+    assert.match(strings, /^"control\.sleep\.confirm" = ".+";$/m, locale);
+    assert.match(strings, /^"control\.sleep\.confirm\.accessibility" = ".+";$/m, locale);
+  }
   // The system timer needs no app updates; every presentation opens Today.
   assert.match(
     view,

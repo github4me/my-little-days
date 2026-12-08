@@ -29,6 +29,8 @@
 "control.sleep.state" = "正在睡觉";
 "control.sleep.start" = "睡了";
 "control.sleep.wake" = "醒了";
+"control.sleep.confirm" = "确认？";
+"control.sleep.confirm.accessibility" = "确认醒了";
 "control.sleep.pending" = "已存本机·打开App同步";
 "control.sleep.review" = "打开App检查";
 "control.sleep.description" = "记录睡了或醒了。先保存在本机，打开 My Little Days 后同步给家庭成员。";

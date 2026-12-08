@@ -29,6 +29,8 @@
 "control.sleep.state" = "Sleeping";
 "control.sleep.start" = "Fell asleep";
 "control.sleep.wake" = "Woke up";
+"control.sleep.confirm" = "Confirm?";
+"control.sleep.confirm.accessibility" = "Confirm woke up";
 "control.sleep.pending" = "Saved on this iPhone · open app to sync";
 "control.sleep.review" = "Open app to check";
 "control.sleep.description" = "Record falling asleep or waking up. Saved on this iPhone; open My Little Days to sync with your family.";

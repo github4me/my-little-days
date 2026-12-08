@@ -12570,8 +12570,12 @@ application settings, no Key Vault or other paid secret service.
    | `Push__TokenEncryptionKey` | the key from step 2 |
    | `Push__AccessToken` | the Expo robot token `azure-family-api` from the password manager |
    | `Push__AllowAllUsers` | `false` |
-   | `Push__AllowedUserIds__0` | Object ID of the first test account |
-   | `Push__AllowedUserIds__1` | Object ID of the second test account |
+   | `Push__AllowedUserIds__0` | Object ID of the owner's own account |
+
+   Owner decision, 8 December 2026: one test phone only. The cohort limits who
+   **receives** silent pushes (and who may register), not who makes changes,
+   so the owner's iPhone is woken by changes any other family member makes on
+   any app version. Widen later with `Push__AllowAllUsers=true`.
 
    Object IDs: customer tenant `deab2578-7cd3-4152-b5db-f430d6b638f8` →
    **Microsoft Entra ID → Users →** the account → **Object ID**. Not the app
@@ -12617,3 +12621,146 @@ Source only: not committed, pushed, deployed or built. Contract:
   restart (nothing can be read then; the next open refreshes).
 - Turning it off: set `Push__BackgroundRefreshEnabled` to `false`. Phones
   revoke their registration the next time they open.
+
+### Silent push server deployed with the switch off, 8 December 2026
+
+At the owner's request ("放行, deploy"). Times are UTC on 8 December 2026
+(AEDT is 11 hours ahead).
+
+- Verified on a clean worktree `work/silent-refresh-release-20261208` at
+  `3c49c68` plus the 40 changed files, every step of the CI workflow: Watch
+  35 tests, `npm run verify` 1,470 checks, the four browser suites, the two
+  infrastructure Node tests (7), and in Docker 1,014 API and 163 migrator
+  tests, none failed or skipped. A first Docker run hung because Docker
+  Desktop answered 500; it was restarted and the suite rerun. One new test
+  had miscounted the earlier request's fields (12, not 13); the test was
+  corrected, not the code. Receipts: `work/silent-refresh-release-verify-20261208/`.
+- Published: commit `d74a09ced74546dc164675ce470bf47bfcd73c07` (tree
+  `b23cba030b0d5ed4365fc2b16270a7955a49b143`, parent `3c49c68`), pushed to
+  `feature/family-invitations` as a fast-forward with a one-off command-line
+  `git push` (the GitHub plugin is still not enabled). Not published:
+  `.impeccable/`, `.codex/`, `.github/hooks/`. The staged diff was scanned for
+  secrets and private contact details. The main checkout was then moved to
+  this commit with its files unchanged.
+- [Family sharing CI run 47973161901](https://github.com/github4me/my-little-days/actions/runs/47973161901) passed.
+- Deployed: [release run 47973220942](https://github.com/github4me/my-little-days/actions/runs/47973220942),
+  `database_bootstrapped=true`, `adopt_ef=false`, all five jobs succeeded on
+  the first attempt. `Pending database scripts: 0` (no migration). The deploy
+  job finished at 02:56:43.
+- Checked without signing in: `/health/live` and `/health/ready` stayed 200;
+  `/v1/me` answered 503 from 02:57:18 to 02:58:26 while the new container
+  started, then 401 from 02:58:47 onwards, as did `/v2/push/capabilities`.
+  `POST /v1/device-sessions` returns 401 with `WWW-Authenticate: Bearer`.
+- Not observable from outside: the silent refresh code path. It stays
+  inactive until `Push__BackgroundRefreshEnabled=true`; no app setting was
+  changed. The child deletion endpoint no longer requires a recent email
+  verification from now on, for every app version.
+- Next: the owner saves the Azure push settings (section "Azure push sender
+  settings for silent push"), then build 112 with the new native code.
+
+### Silent push rollout decision, 8 December 2026
+
+Owner decision: roll out to every account directly instead of a test cohort.
+This replaces the cohort rows in "Azure push sender settings for silent push".
+
+- Save in one Apply, at **App Services → little-days-api-522fpstfbtds2 →
+  Settings → Environment variables → App settings**: `Push__ProjectId`,
+  `Push__Environment`, `Push__TokenEncryptionKey`, `Push__AccessToken`,
+  `Push__AllowAllUsers` = `true`, `Push__BackgroundRefreshEnabled` = `true`.
+  No `Push__AllowedUserIds__*`. `Push__RegistrationEnabled`,
+  `Push__EventCreationEnabled` and `Push__DeliveryEnabled` stay off.
+- Why it is safe before any app release: only builds containing commit
+  `d74a09c` (112 or later) register for silent refresh. Earlier builds only
+  revoke, and old alert registrations (category mask above 0) are never sent
+  a silent push. Until such a build is public, only TestFlight phones running
+  it can receive anything.
+- Expected result: one restart of about a minute; health 200; signed-in
+  requests 401 without a token. `GET /v2/push/capabilities` for a signed-in
+  account then reports `backgroundRefreshEnabled: true`.
+- Gates before the App Store release: a device check of build 112 on the
+  iPhone 11 (still signed in after the update and after a restart, sign-out
+  while locked stays signed out, refresh while locked), and an owner-approved
+  privacy policy sentence (the policy says family push is disabled; it would
+  now cover every family member's iPhone push address, sent through Expo and
+  Apple, with no record content).
+- Off switch: `Push__BackgroundRefreshEnabled` = `false`; phones revoke on the
+  next open.
+- Applied 8 December 2026 at 03:39:39 UTC by
+  `work/silent-push-settings-20261208/apply.cjs` (device code approved by the
+  owner): `Push__ProjectId`, `Push__Environment=production`,
+  `Push__AllowAllUsers=true`. 32 settings before, 34 after; every other name
+  and value read back unchanged; all push switches were off before and after.
+  Afterwards `/health/ready` 200 and `/v1/me` 401. Still to be entered by the
+  owner in the portal, in one Apply: `Push__TokenEncryptionKey`,
+  `Push__AccessToken`, `Push__BackgroundRefreshEnabled=true`.
+- Owner entered the two secrets and `Push__BackgroundRefreshEnabled=true` in
+  the portal on 8 December 2026. Read-only check at 03:55 UTC (names and
+  switches only, no secret values read out): 37 settings;
+  `Push__TokenEncryptionKey` and `Push__AccessToken` present;
+  `Push__BackgroundRefreshEnabled=true`, `Push__AllowAllUsers=true`,
+  `Push__RegistrationEnabled`, `Push__EventCreationEnabled` and
+  `Push__DeliveryEnabled` false. `/health/ready` 200 and `/v1/me` 401 from
+  03:53:47 UTC. Silent refresh is on in production; no phone receives it
+  until a build containing `d74a09c` (112 or later) registers.
+
+### TestFlight 0.2.20 (112): silent refresh build, 8 December 2026
+
+Evidence: `work/silent-refresh-testflight-112/`.
+
+- 0.2.19 (111) passed App Review and is `READY_FOR_SALE` (checked 04:10 UTC
+  on 8 December 2026), so the device session release is public.
+- A first attempt as 0.2.19 (112) built and passed inspection but Apple's
+  validation refused it (90062: 0.2.19 is already approved). Nothing was
+  uploaded; its files are kept in `attempt-0.2.19-rejected-version/` and must
+  not be distributed.
+- Frozen source: tree `e189d48a1faa284d161cb720adc48d49310a8c2b`, the 111
+  tree `925175d` plus the 22 reviewed app files of commit `d74a09c` and the
+  three version files (590 files, 25 changed). Tested on that tree: `npm ci`,
+  `npm run verify` with 1,470 checks, 20 widget tests and 11 Swift tests,
+  none failed or skipped.
+- Built locally with `eas build --local` (eas-cli 24.8.0), production profile;
+  no Expo cloud build. IPA `artifacts/MyLittleDays-0.2.20-112.ipa`, SHA-256
+  `04395f34241555f564adfdb436af0024c9c93701136fdb849c82b1019eefeb93`.
+- Inspected before upload: three targets at 0.2.20 (112), store signed,
+  entitlements identical to the released 110 IPA, production configuration,
+  OTA and demo off, `UIBackgroundModes` exactly `remote-notification`,
+  expo-task-manager 57.0.24 autolinked, silent refresh and after-first-unlock
+  markers present. Temporary signing copies removed; managed credentials
+  unchanged.
+- Apple validation: no errors, the known 90725 SDK notice. Uploaded as
+  delivery `b6bf0ad7-f53a-4663-a27a-589536587efb`; VALID and IN_BETA_TESTING
+  by 04:27:58 UTC in Early Birds and Team (Expo). "What to Test" written in
+  en-AU and zh-Hans and read back. No external testing, no App Review.
+- Not yet device-verified: still signed in after updating and after a
+  restart, refresh while locked, sign-out while locked staying signed out.
+  Not yet done: the privacy policy sentence (owner decision) before any App
+  Review submission.
+
+### Lock Screen "Woke up" two-press confirmation, implemented locally, 8 December 2026
+
+Owner request: the sleep Live Activity's Stop button is too easy to press by
+mistake. Apple allows only buttons and toggles in a Live Activity (no slide or
+hold), so the first press now only turns the button amber with "Confirm?" for
+5 seconds, with a thin bar that drains to show the time left (a system timer
+view: Apple caps Live Activity animations at 2 seconds, so a slow colour fade
+is not possible). A second press at least half a second later ends the sleep;
+an unanswered question goes back to the blue button. Owner approved the
+countdown design on 8 December 2026.
+
+- Files: `modules/watch-bridge/ios/SleepActivityAttributes.swift` (optional
+  `confirmUntil`), `SleepActivityModel.swift` (press decision),
+  `SleepLiveActivity.swift` (ask, expire with a short background task, keep
+  the question across the app's own publication), `widgets/SleepActivityWidget.swift`
+  and the 12 `Localizable.strings` files.
+- Tested: Swift model tests (two new), 20 widget tests, `npm run verify` with
+  1,470 checks, and a type-check of the bridge and widget sources against the
+  iOS simulator SDK. Design drawings: `artifacts/previews/sleep-confirm-design.png`
+  and `artifacts/previews/sleep-confirm-countdown-design.png`.
+- A development device build 0.2.20 (112.1) was built
+  (`work/sleep-confirm-device-20261208/`) but not installed: the iPhone 11
+  was locked (CoreDevice 12040, developer disk image not mounted). The owner
+  then asked for TestFlight instead.
+- Not verified on a device: the real banner in both appearances, the time the
+  system takes to redraw after the first press, the button going back after
+  6 seconds when the app was not running, VoiceOver ("Confirm woke up"),
+  Dynamic Island, Always-On display and Night Mode tinting.
