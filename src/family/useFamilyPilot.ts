@@ -150,6 +150,10 @@ import {
   setBackgroundRefreshHandler,
   type BackgroundRefreshOutcome,
 } from "./backgroundRefreshBridge";
+import {
+  loadLastBackgroundRefresh,
+  saveLastBackgroundRefresh,
+} from "./backgroundRefreshLog";
 
 const errorCode = (error: unknown) =>
   error instanceof Error && /^[a-z_]+$/.test(error.message)
@@ -282,6 +286,10 @@ export function useFamilyPilot(
   const [busy, setBusy] = useState(false),
     [syncing, setSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  // When a silent push last refreshed the family in the background (Today).
+  const [lastBackgroundRefreshAt, setLastBackgroundRefreshAt] = useState<
+    number | null
+  >(null);
   const [error, setError] = useState<string | null>(null),
     [notice, setNoticeValue] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2536,7 +2544,11 @@ export function useFamilyPilot(
     }
     // A failed read is not reported as an error in the background; the next
     // foreground refresh retries it as usual.
-    return isCurrent(e) && verifiedSnapshots.current > before ? "new" : "none";
+    if (!isCurrent(e) || verifiedSnapshots.current <= before) return "none";
+    const at = Date.now();
+    setLastBackgroundRefreshAt(at);
+    await saveLastBackgroundRefresh(at);
+    return "new";
   };
   async function refreshNow(
     scope: SyncScope = "family",
@@ -2936,10 +2948,20 @@ export function useFamilyPilot(
       void stopNotificationDelivery().catch(() => {});
     };
   }, [start]);
-  useEffect(
-    () => setBackgroundRefreshHandler(() => backgroundRefresh.current()),
-    [],
-  );
+  useEffect(() => {
+    let alive = true;
+    void loadLastBackgroundRefresh().then((at) => {
+      if (alive && at !== null)
+        setLastBackgroundRefreshAt((current) => current ?? at);
+    });
+    const release = setBackgroundRefreshHandler(() =>
+      backgroundRefresh.current(),
+    );
+    return () => {
+      alive = false;
+      release();
+    };
+  }, []);
   useEffect(() => {
     sharingScreen.current = familyScreenVisible;
     if (
@@ -4375,6 +4397,8 @@ export function useFamilyPilot(
     // When this phone last confirmed the complete family data with the
     // service in this session; null before the first confirmation.
     lastSyncedAt: state.snapshot && !state.transition ? lastSyncedAt : null,
+    lastBackgroundRefreshAt:
+      state.snapshot && !state.transition ? lastBackgroundRefreshAt : null,
     error,
     notice,
     dismissedFeedback: currentFeedback.dismissedKey,

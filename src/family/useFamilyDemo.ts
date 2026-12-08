@@ -148,6 +148,7 @@ export function useFamilyDemo(scenario: FamilyDemoScenario): ReturnType<
     busy: false,
     syncing: false,
     lastSyncedAt: null,
+    lastBackgroundRefreshAt: null,
     error,
     notice: state.notice,
     dismissedFeedback: null,

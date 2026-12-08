@@ -39,6 +39,8 @@ if (string.IsNullOrWhiteSpace(connection))
 builder.Services.AddScoped<FamilySyncDiagnostics>();
 builder.Services.AddScoped<FamilySyncCommandInterceptor>();
 builder.Logging.AddFilter("LittleDays.FamilyApi.FamilySyncDiagnostics", LogLevel.Information);
+// Counts only (see BackgroundRefreshSender); visible in the App Service log stream.
+builder.Logging.AddFilter("LittleDays.FamilyApi.BackgroundRefreshSender", LogLevel.Information);
 builder.Services.AddDbContext<PilotDatabase>((services, options) => options.UseSqlServer(connection, sql => sql.CommandTimeout(20))
     .AddInterceptors(services.GetRequiredService<FamilySyncCommandInterceptor>()));
 

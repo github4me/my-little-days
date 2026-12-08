@@ -568,6 +568,17 @@ the controller's ordinary verified family read within 22 seconds. Queued
 writes still wait for the foreground. The widget and Watch update through
 their existing record-change publication.
 
+**Seeing whether it works (owner request, 8 December 2026).** Each send
+round logs one Information line, counts and fixed error codes only: "Silent
+refresh push: N devices, N accepted by the provider, N no longer installed, N
+failed". Fifteen minutes later the provider receipts are looked up (once more
+if not ready) and logged the same way ("N accepted by Apple"); a
+`DeviceNotRegistered` receipt switches the installation off. Tickets are held
+in memory like the queue. Whether iOS then woke the app is not visible to the
+server: Today shows "Background update HH:MM" beside the ordinary updated time
+for a day after a silent push let the phone refresh (time stored in the app's
+SQLite key-value store, no family or record data).
+
 **Locked phone (owner decision, 8 December 2026).** The family sign-in records
 (Microsoft tokens, identity, sign-out marker, cache guard, device session), the
 push registration and the account deletion receipt move from

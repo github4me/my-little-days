@@ -265,12 +265,26 @@ export function FamilyFreshness({ pilot }: { pilot: Pilot }) {
     pilot.syncing && (at === null || Date.now() - at > freshnessSpinnerAfterMs);
   if (at === null && !refreshing) return null;
   const refreshingLabel = fullFamilyMessage(locale, "refreshing");
+  const background = pilot.lastBackgroundRefreshAt ?? null;
+  // Shown for a day after a silent push refreshed the family while the app was
+  // not open, so the owner can see that background refresh works.
+  const backgroundLabel =
+    background !== null && Date.now() - background < 24 * 3600_000
+      ? fullFamilyMessage(locale, "lastBackgroundUpdate", {
+          time: formatTime(new Date(background).toISOString()),
+        })
+      : null;
   const updated =
     at === null
       ? null
-      : fullFamilyMessage(locale, "lastUpdated", {
-          time: formatTime(new Date(at).toISOString()),
-        });
+      : [
+          fullFamilyMessage(locale, "lastUpdated", {
+            time: formatTime(new Date(at).toISOString()),
+          }),
+          backgroundLabel,
+        ]
+          .filter(Boolean)
+          .join(" · ");
   return (
     <View
       testID="family-freshness"

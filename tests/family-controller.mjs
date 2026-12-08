@@ -299,6 +299,13 @@ function makeWorld({ offline = true, queued = false, userId = "user-a" } = {}) {
         ]
       : []);
   const overrides = {
+    "./backgroundRefreshLog": {
+      loadLastBackgroundRefresh: async () =>
+        world.lastBackgroundRefresh ?? null,
+      saveLastBackgroundRefresh: async (at) => {
+        world.lastBackgroundRefresh = at;
+      },
+    },
     "./backgroundRefreshBridge": {
       setBackgroundRefreshHandler: (handler) => {
         world.backgroundRefresh = handler;
@@ -3370,10 +3377,17 @@ test("a silent refresh push reads the family in the background through the ordin
     await tick();
     assert.equal(world.http.length, 0);
 
+    assert.equal(c.result().lastBackgroundRefreshAt, null);
     assert.equal(await world.backgroundRefresh(), "new");
     assert.deepEqual(
       world.http.map(({ url, etag }) => [url, etag]),
       [["/v2/families/family-a/snapshot", '"full-0"']],
+    );
+    // Today can show when this happened, and it survives a restart.
+    assert.equal(typeof world.lastBackgroundRefresh, "number");
+    await until(
+      () => c.result().lastBackgroundRefreshAt === world.lastBackgroundRefresh,
+      "background refresh time",
     );
     assert.deepEqual(
       Array.from(c.result().sharedState.entries, ({ id }) => id),

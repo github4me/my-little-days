@@ -5,6 +5,7 @@ import { sharedReminderEnglish } from "./locales/sharedReminderOverrides";
 import { routineTimelineEnglish } from "./locales/routineTimelineOverrides";
 import { sleepGuidanceEnglish } from "./locales/sleepGuidanceOverrides";
 import { feedDiscardEnglish } from "./locales/feedDiscardOverrides";
+import { silentRefreshEnglish } from "./locales/silentRefreshOverrides";
 import { recordPreferencesEnglish } from "./locales/recordPreferencesOverrides";
 import {
   MANUAL_OVERRIDE_KEYS,
@@ -192,5 +193,20 @@ test("care acknowledgement action is localized in every additional locale", () =
 test("short care date label is localized in every additional locale", () => {
   for (const locale of locales) {
     assert.ok(manualEnglishOverride(locale, "Date")?.trim(), locale);
+  }
+});
+
+test("the background update line is translated and keeps its time", () => {
+  for (const locale of locales) {
+    const translated = manualEnglishOverride(
+      locale,
+      silentRefreshEnglish["后台更新 {time}"],
+    );
+    assert.ok(translated?.includes("{time}"), `${locale}: time placeholder`);
+    assert.notEqual(
+      translated,
+      "Background update {time}",
+      `${locale}: English fallback`,
+    );
   }
 });

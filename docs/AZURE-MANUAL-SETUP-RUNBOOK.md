@@ -12764,3 +12764,52 @@ countdown design on 8 December 2026.
   system takes to redraw after the first press, the button going back after
   6 seconds when the app was not running, VoiceOver ("Confirm woke up"),
   Dynamic Island, Always-On display and Night Mode tinting.
+
+### TestFlight 0.2.20 (113): two-press Woke up, 8 December 2026
+
+At the owner's request ("push to testflight"). Evidence:
+`work/sleep-confirm-testflight-113/`.
+
+- Source commit `5fef6999be3a6c953f4c14fb51d841148c7785c5` (parent
+  `d74a09c`), made on the clean worktree `work/sleep-confirm-release-20261208`.
+  Committed locally only; not pushed to GitHub at the time of this build, so
+  CI has not run on it.
+- Frozen tree `e70eb862fefc6dc3742bc8285a129dedaae385b8`: build 112's tree plus
+  the 18 reviewed files and the staged build number (590 files, 19 changed).
+  Tested on that tree: `npm ci`, `npm run verify` with 1,470 checks, 20 widget
+  tests and 13 Swift tests, none failed or skipped.
+- Built locally (`eas build --local`, no Expo cloud build). IPA
+  `artifacts/MyLittleDays-0.2.20-113.ipa`, SHA-256
+  `b326ce6aa3427f76f7e35dfa34ddfd0e6e865803e5f4ece8aeac670326420cd1`.
+  Inspected: three targets at 0.2.20 (113), store signed, entitlements
+  identical to the released 110 IPA, `UIBackgroundModes` exactly
+  `remote-notification`, the confirmation state in the phone and widget
+  executables, and both confirm strings in all 12 widget languages. Temporary
+  signing copies removed; managed credentials unchanged.
+- Apple validation: no errors, the known 90725 notice. Delivery
+  `bfb44575-1236-42e3-81cc-1a35db1cf2f4`; VALID and IN_BETA_TESTING by
+  06:59:17 UTC in Early Birds and Team (Expo); "What to Test" in en-AU and
+  zh-Hans read back. No external testing, no App Review.
+- Not device-verified: the amber state and countdown bar on a real Lock
+  Screen, the return to blue after 5 seconds when the app was not running,
+  VoiceOver, Always-On display and Night Mode, plus everything listed for 112.
+
+### Silent push visibility: logs, receipts and the Today line, implemented locally, 8 December 2026
+
+Owner chose all three. Source only: not committed, deployed or built.
+
+- **Server log (needs the API deployed):** one line per send round and one per
+  receipt check, counts only, category `LittleDays.FamilyApi.BackgroundRefreshSender`.
+  To read it: Azure portal, infrastructure tenant →
+  **little-days-api-522fpstfbtds2 → Monitoring → App Service logs** →
+  Application logging **File System**, Level **Information**, Quota 35 MB,
+  Retention 3 days → Save (restarts nothing). Then **Monitoring → Log stream**.
+  Expected after a family change: `Silent refresh push: 1 devices, 1 accepted
+  by the provider, 0 no longer installed, 0 failed.` and about 15 minutes later
+  `Silent refresh receipts: 1 checked, 1 accepted by Apple, ...`. The last
+  recorded state of Application logging was Off; check it before relying on
+  the stream. Turn it back off when testing ends if preferred.
+- **Today line (needs a new app build):** "后台更新 HH:MM" / "Background update
+  HH:MM" beside the updated time, for a day after a background refresh.
+- Tested: 1,471 app checks; in Docker 1,015 API and 163 migrator tests; none
+  failed or skipped.

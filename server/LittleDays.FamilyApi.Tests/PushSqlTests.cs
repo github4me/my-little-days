@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace LittleDays.FamilyApi.Tests;
 
@@ -19,7 +20,9 @@ public sealed class PushSqlTests(SqlFixture sql) : IClassFixture<SqlFixture>
         public Func<Task>? BeforeResult { get; set; }
         public async Task<PushGatewayResult> Send(PushEnvelope value, CancellationToken ct)
         { Sent.Add(value); if (BeforeResult is not null) await BeforeResult(); return Result; }
-        public Task<PushGatewayResult> Receipt(string id, CancellationToken ct) => Task.FromResult(new PushGatewayResult("sent"));
+        public PushGatewayResult ReceiptResult { get; set; } = new("sent");
+        public List<string> Receipts { get; } = [];
+        public Task<PushGatewayResult> Receipt(string id, CancellationToken ct) { Receipts.Add(id); return Task.FromResult(ReceiptResult); }
     }
     private sealed class Setup(SqlFixture sql)
     {
@@ -40,10 +43,17 @@ public sealed class PushSqlTests(SqlFixture sql) : IClassFixture<SqlFixture>
             await using var db = sql.Open();
             return await action(new FamilyService(db, Config, Clock, null, null, queue));
         }
-        public async Task<int> SendRefresh(BackgroundRefreshQueue.Due due)
+        public async Task<int> SendRefresh(BackgroundRefreshQueue.Due due, BackgroundRefreshQueue? queue = null,
+            ILogger<BackgroundRefreshSender>? logger = null)
         {
             await using var db = sql.Open();
-            return await new BackgroundRefreshSender(db, Config, Clock, new RecoveryGate(Maintenance), Gateway).Send(due, default);
+            return await new BackgroundRefreshSender(db, Config, Clock, new RecoveryGate(Maintenance), Gateway, queue, logger).Send(due, default);
+        }
+        public async Task<int> CheckReceipts(BackgroundRefreshQueue queue, ILogger<BackgroundRefreshSender>? logger = null)
+        {
+            await using var db = sql.Open();
+            return await new BackgroundRefreshSender(db, Config, Clock, new RecoveryGate(Maintenance), Gateway, queue, logger)
+                .CheckReceipts(queue.TakeDueReceipts(), default);
         }
         public async Task Initialize()
         {
@@ -466,5 +476,59 @@ public sealed class PushSqlTests(SqlFixture sql) : IClassFixture<SqlFixture>
         // With the switch off nothing is sent, even for a queued family.
         push.BackgroundRefreshEnabled = false;
         Assert.Equal(0, await s.SendRefresh(new(s.OwnerGrant.Id, null)));
+    }
+
+    private sealed class Lines : ILogger<BackgroundRefreshSender>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? error, Func<TState, Exception?, string> format) =>
+            Messages.Add(format(state, error));
+    }
+
+    [SqlFact]
+    public async Task SilentRefreshLogsCountsOnlyAndChecksReceiptsLater()
+    {
+        var s = new Setup(sql); await s.Initialize();
+        var push = PushTests.Settings();
+        push.ProjectId = s.Config.Push.ProjectId; push.TokenEncryptionKey = s.Config.Push.TokenEncryptionKey;
+        push.RegistrationEnabled = false; push.EventCreationEnabled = false; push.DeliveryEnabled = false;
+        push.BackgroundRefreshEnabled = true;
+        s.UsePush(push);
+        var queue = new BackgroundRefreshQueue(push, s.Clock);
+        var lines = new Lines();
+        var phone = Guid.NewGuid();
+        await s.Call(x => x.RegisterPush(s.Scenario.Caregiver, phone,
+            PushTests.Registration(push, s.MemberGrant, s.Config.Family.HistoryId, PushTests.Secret()) with { Categories = [], BackgroundRefresh = true }, default));
+
+        Assert.Equal(1, await s.SendRefresh(new(s.OwnerGrant.Id, null), queue, lines));
+        var sent = Assert.Single(lines.Messages);
+        Assert.Equal("Silent refresh push: 1 devices, 1 accepted by the provider, 0 no longer installed, 0 failed.", sent);
+        foreach (var id in new[] { s.OwnerGrant.Id, s.MemberGrant.MembershipId, phone, s.Scenario.Caregiver.ObjectId })
+            Assert.DoesNotContain(id.ToString(), sent, StringComparison.OrdinalIgnoreCase);
+
+        // Not before 15 minutes; then Apple's answer is looked up once.
+        Assert.Equal(0, await s.CheckReceipts(queue, lines));
+        Assert.Empty(s.Gateway.Receipts);
+        s.Clock.Now += BackgroundRefreshQueue.ReceiptDelay;
+        Assert.Equal(1, await s.CheckReceipts(queue, lines));
+        Assert.Equal(["synthetic-ticket"], s.Gateway.Receipts);
+        Assert.Equal("Silent refresh receipts: 1 checked, 1 accepted by Apple, 0 no longer installed, 0 failed, 0 not ready yet.",
+            lines.Messages[^1]);
+
+        // A receipt not ready is asked once more; an uninstalled app is switched off.
+        await s.SendRefresh(new(s.OwnerGrant.Id, null), queue, lines);
+        s.Clock.Now += BackgroundRefreshQueue.ReceiptDelay;
+        s.Gateway.ReceiptResult = new("retry", Error: "receipt_pending");
+        Assert.Equal(0, await s.CheckReceipts(queue, lines));
+        Assert.EndsWith("1 not ready yet.", lines.Messages[^1]);
+        s.Clock.Now += BackgroundRefreshQueue.ReceiptDelay;
+        s.Gateway.ReceiptResult = new("unregistered", Error: "device_not_registered");
+        Assert.Equal(0, await s.CheckReceipts(queue, lines));
+        Assert.Contains("1 no longer installed", lines.Messages[^1]);
+        s.Gateway.Sent.Clear();
+        Assert.Equal(0, await s.SendRefresh(new(s.OwnerGrant.Id, null), queue, lines));
+        Assert.Empty(s.Gateway.Sent);
     }
 }

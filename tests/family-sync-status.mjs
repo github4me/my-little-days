@@ -748,6 +748,25 @@ test("Today freshness shows the last confirmation time and a spinner only when t
     assert.equal(spinner(idle), 0);
     assert.equal(label(idle), "Updated 03:41");
 
+    // A silent push refreshed the family in the background within a day:
+    // shown beside the ordinary time, for both sight and VoiceOver.
+    const background = fixture({
+      lastSyncedAt: at,
+      syncing: false,
+      lastBackgroundRefreshAt: at - 30 * 60_000,
+    });
+    background.render("FamilyFreshness");
+    assert.equal(background.text(), "Updated 03:41 · Background update 03:11");
+    assert.equal(label(background), "Updated 03:41 · Background update 03:11");
+    // Older than a day: not shown.
+    const dayOld = fixture({
+      lastSyncedAt: at,
+      syncing: false,
+      lastBackgroundRefreshAt: at - 25 * 3600_000,
+    });
+    dayOld.render("FamilyFreshness");
+    assert.equal(dayOld.text(), "Updated 03:41");
+
     // The routine check a few seconds after a confirmation must not flicker.
     const routine = fixture({ lastSyncedAt: at, syncing: true });
     routine.render("FamilyFreshness");

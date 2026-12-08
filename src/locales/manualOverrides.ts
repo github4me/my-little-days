@@ -10,6 +10,7 @@ import { sleepDialEnglishOverride } from "./sleepDialOverrides";
 import { aiSleepEnglishOverride } from "./aiSleepOverrides";
 import { recordPreferencesEnglishOverride } from "./recordPreferencesOverrides";
 import { feedDiscardEnglishOverride } from "./feedDiscardOverrides";
+import { silentRefreshEnglishOverride } from "./silentRefreshOverrides";
 import { milkAmountEnglishOverride } from "./milkAmountOverrides";
 import { bottleCapacityEnglishOverride } from "./bottleCapacityOverrides";
 import { supportEnglishOverride } from "./supportOverrides";
@@ -634,6 +635,7 @@ export function manualEnglishOverride(
     aiSleepEnglishOverride(locale, template) ??
     recordPreferencesEnglishOverride(locale, template) ??
     feedDiscardEnglishOverride(locale, template) ??
+    silentRefreshEnglishOverride(locale, template) ??
     milkAmountEnglishOverride(locale, template) ??
     bottleCapacityEnglishOverride(locale, template) ??
     supportEnglishOverride(locale, template) ??

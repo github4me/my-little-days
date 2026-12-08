@@ -123,6 +123,7 @@ const messages = {
   refresh: ["刷新", "Refresh"],
   refreshing: ["正在刷新…", "Refreshing…"],
   lastUpdated: ["上次更新 {time}", "Updated {time}"],
+  lastBackgroundUpdate: ["后台更新 {time}", "Background update {time}"],
   localCache: [
     "显示此设备上次保存的试点内容。",
     "Showing the pilot data last saved on this device.",
