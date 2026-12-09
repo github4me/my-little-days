@@ -3,6 +3,7 @@ import {
   watchSleepRanges,
   widgetLastFeedAt,
   widgetSleepTiming,
+  widgetUsualSleep,
 } from "./src/watchSummary";
 import {
   View,
@@ -1417,6 +1418,7 @@ function BabyApp({
                 },
                 widgetLastFeedAt: widgetLastFeedAt(widgetState.entries),
                 ...sleepTiming,
+                ...widgetUsualSleep(widgetState.entries, widgetNow.getTime()),
                 ...(sleepTiming.widgetSleepStartedAt
                   ? {
                       widgetSleepTotalAnchor: new Date(

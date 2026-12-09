@@ -33,4 +33,6 @@
 "control.sleep.confirm.accessibility" = "确认醒了";
 "control.sleep.pending" = "已存本机·打开App同步";
 "control.sleep.review" = "打开App检查";
+"control.sleep.since" = "%@ 入睡";
+"control.sleep.usual" = "平时 %@";
 "control.sleep.description" = "记录睡了或醒了。先保存在本机，打开 My Little Days 后同步给家庭成员。";

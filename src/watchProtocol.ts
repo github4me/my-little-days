@@ -91,6 +91,9 @@ export type WatchContext = {
   /** Widget-only sleep anchors; never included in the Watch transport. */
   widgetLastSleepEndedAt?: string;
   widgetSleepStartedAt?: string;
+  /** Median recorded sleep length (minutes) for the Lock Screen sleep card. */
+  widgetUsualDaySleepMinutes?: number;
+  widgetUsualNightSleepMinutes?: number;
   /** Stable elapsed-time origin for today's total while a sleep is ongoing. */
   widgetSleepTotalAnchor?: string;
   /** Dedicated iPhone projection. A null projection clears native surfaces. */
@@ -115,6 +118,8 @@ export type PhoneCompanionContext = Pick<
   | "widgetLastFeedAt"
   | "widgetLastSleepEndedAt"
   | "widgetSleepStartedAt"
+  | "widgetUsualDaySleepMinutes"
+  | "widgetUsualNightSleepMinutes"
   | "widgetSleepTotalAnchor"
 >;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

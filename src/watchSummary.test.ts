@@ -5,6 +5,7 @@ import {
   watchSleepRanges,
   widgetLastFeedAt,
   widgetSleepTiming,
+  widgetUsualSleep,
 } from "./watchSummary";
 
 const from = new Date("2026-09-19T00:00:00Z");
@@ -156,4 +157,61 @@ test("Watch metadata stays bounded for large histories", () => {
     [+from / 1000, +from / 1000 + 60],
   ]);
   assert.deepEqual(watchSleepRanges([], from, to), []);
+});
+
+test("usual sleep is the median of recent finished day and night sleeps, never a guess", () => {
+  const now = new Date(2026, 11, 9, 15, 0).getTime();
+  const at = (day: number, hour: number, minute = 0) =>
+    new Date(2026, 11, day, hour, minute).toISOString();
+  const nap = (day: number, hour: number, minutes: number) =>
+    sleep(
+      at(day, hour),
+      new Date(Date.parse(at(day, hour)) + minutes * 60_000).toISOString(),
+    );
+  // Two day sleeps are not enough to call anything usual.
+  assert.deepEqual(widgetUsualSleep([nap(8, 9, 60), nap(8, 13, 120)], now), {});
+  const days = [
+    nap(8, 9, 60),
+    nap(8, 13, 128),
+    nap(7, 10, 133),
+    nap(6, 18, 59),
+    nap(5, 7, 140),
+  ];
+  // Median 128 minutes, in five-minute steps: 130.
+  assert.deepEqual(widgetUsualSleep(days, now), {
+    widgetUsualDaySleepMinutes: 130,
+  });
+  // 19:00 and 06:59 starts count as night; an even count uses the middle pair.
+  const nights = [
+    nap(8, 19, 600),
+    nap(7, 22, 540),
+    nap(6, 6, 59 + 600),
+    nap(5, 23, 480),
+  ];
+  assert.deepEqual(widgetUsualSleep([...days, ...nights], now), {
+    widgetUsualDaySleepMinutes: 130,
+    widgetUsualNightSleepMinutes: 570,
+  });
+  // Ignored: running, too short, implausibly long, older than 14 days,
+  // ending in the future, malformed, and other record types.
+  const ignored: Entry[] = [
+    sleep(at(9, 14)),
+    nap(8, 11, 5),
+    nap(8, 20, 17 * 60),
+    nap(24 - 30, 10, 90),
+    nap(9, 14, 120),
+    sleep("bad", at(8, 12)),
+    {
+      id: "feed",
+      type: "feed",
+      start: at(8, 12),
+      note: "",
+      feedKind: "formula",
+      amount: 90,
+    },
+  ];
+  assert.deepEqual(widgetUsualSleep([...ignored, nap(8, 9, 60)], now), {});
+  assert.deepEqual(widgetUsualSleep([...ignored, ...days], now), {
+    widgetUsualDaySleepMinutes: 130,
+  });
 });

@@ -86,6 +86,30 @@ struct SleepActivityViewModel {
     if ended { return strings.text("control.sleep.pending") }
     return nil
   }
+  /// Running with a clock to show: neither ended nor waiting for the app.
+  var running: Bool { !ended && !needsApp }
+  /// "12:11 入睡" in the band while the sleep runs.
+  var since: String? {
+    guard running else { return nil }
+    let time = state.startedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+    return strings.text("control.sleep.since", time)
+  }
+  var trackHours: Int {
+    SleepActivityModel.trackHours(usualMinutes: state.usualMinutes, startedAt: state.startedAt)
+  }
+  /// Where the usual-sleep mark sits on the track, or nil to leave it out.
+  var usualShare: Double? {
+    guard let usual = state.usualMinutes, usual.isFinite, usual > 0 else { return nil }
+    return min(1, usual / Double(trackHours * 60))
+  }
+  var usualText: String? {
+    state.usualMinutes.map { strings.text("control.sleep.usual",
+      TodayWidgetSnapshot.formattedDuration(minutes: $0, locale: locale)) }
+  }
+  var usualAccessibilityText: String? {
+    state.usualMinutes.map { strings.text("control.sleep.usual",
+      TodayWidgetSnapshot.formattedDuration(minutes: $0, locale: locale, wide: true)) }
+  }
   var recordedMinutes: Double? {
     state.endedAt.map { SleepActivityModel.minutes(from: state.startedAt, to: $0) }
   }
@@ -195,24 +219,25 @@ struct SleepActivityFooter: View {
   }
 }
 
+/// The Lock Screen card. A night-sky band names the state and when the sleep
+/// began; below it the running time, the one action and a sleep track. Apple
+/// caps this card at 160 points, so larger text sizes drop the track's caption
+/// and then the track before anything else is clipped.
 struct SleepActivityLockScreenView: View {
   let model: SleepActivityViewModel
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    HStack(alignment: .center, spacing: 12) {
-      Image(systemName: model.symbol)
-        .font(.title2)
-        .foregroundStyle(.tint)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(model.title)
-          .font(.subheadline.weight(.semibold))
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-          .minimumScaleFactor(0.8)
-        SleepActivityElapsed(model: model, placeholder: "0:00:00", alignment: .leading)
-          .font(model.needsApp ? .title3.weight(.semibold)
-            : .system(.title, design: .rounded).weight(.semibold))
+    VStack(alignment: .leading, spacing: 0) {
+      SleepActivityHeader(model: model)
+      VStack(alignment: .leading, spacing: 10) {
+        HStack(alignment: .center, spacing: 12) {
+          SleepActivityElapsed(model: model, placeholder: "0:00:00", alignment: .leading)
+            .font(model.needsApp ? .title3.weight(.semibold)
+              : .system(.largeTitle, design: .rounded).weight(.semibold))
+          Spacer(minLength: 8)
+          SleepActivityStopButton(model: model)
+        }
         if let detail = model.detail {
           Text(detail)
             .font(.footnote)
@@ -220,16 +245,157 @@ struct SleepActivityLockScreenView: View {
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
         }
+        if model.running, typeSize < .xxLarge {
+          SleepActivityTrack(model: model, caption: typeSize < .xLarge)
+        }
       }
-      Spacer(minLength: 8)
-      SleepActivityStopButton(model: model)
+      // The Lock Screen surface adds no margin of its own; Apple's standard is 14.
+      .padding(.horizontal, 16)
+      .padding(.top, 6)
+      .padding(.bottom, 12)
     }
-    // The Lock Screen surface adds no margin of its own; Apple's standard is 14.
-    .padding(.horizontal, 16)
-    .padding(.vertical, 14)
     .tint(.blue)
     .environment(\.locale, model.locale)
     // A system-height surface: larger sizes would clip the one action.
     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+  }
+}
+
+enum SleepActivityStyle {
+  static let nightTop = Color(red: 0.11, green: 0.13, blue: 0.33)
+  static let nightBottom = Color(red: 0.20, green: 0.25, blue: 0.56)
+  /// The usual-sleep mark and the moon. On the indigo band and on black it is
+  /// drawn as is; light text uses a darker amber for contrast.
+  static let amber = SleepActivityStopButton.confirmTint
+  static let amberText = Color(red: 0.55, green: 0.36, blue: 0.0)
+}
+
+/// The band's lower edge is a row of small hanging clouds.
+struct SleepActivityCloudEdge: Shape {
+  var bump: CGFloat = 8
+  func path(in rect: CGRect) -> Path {
+    var path = Path()
+    let base = rect.maxY - bump
+    path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+    path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+    path.addLine(to: CGPoint(x: rect.maxX, y: base))
+    let count = max(1, Int((rect.width / (bump * 2.6)).rounded()))
+    let width = rect.width / CGFloat(count)
+    for index in 0..<count {
+      let right = rect.maxX - CGFloat(index) * width
+      let left = right - width
+      let depth = index % 2 == 0 ? bump : bump * 0.6
+      path.addQuadCurve(to: CGPoint(x: left, y: base),
+        control: CGPoint(x: (left + right) / 2, y: base + depth * 2))
+    }
+    path.closeSubpath()
+    return path
+  }
+}
+
+struct SleepActivityHeader: View {
+  let model: SleepActivityViewModel
+  private let edge: CGFloat = 8
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Image(systemName: model.symbol)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(SleepActivityStyle.amber)
+        .accessibilityHidden(true)
+      Text(model.title)
+        .font(.subheadline.weight(.bold))
+        .foregroundStyle(.white)
+      if let since = model.since {
+        Text("·").foregroundStyle(.white.opacity(0.6)).accessibilityHidden(true)
+        Text(since)
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(.white.opacity(0.88))
+      }
+      Spacer(minLength: 0)
+    }
+    .lineLimit(1)
+    .minimumScaleFactor(0.75)
+    .padding(.leading, 16)
+    .padding(.trailing, 64)
+    .padding(.top, 10)
+    .padding(.bottom, 10 + edge)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(alignment: .trailing) { SleepActivityStars().padding(.bottom, edge) }
+    .background(SleepActivityCloudEdge(bump: edge).fill(LinearGradient(
+      colors: [SleepActivityStyle.nightTop, SleepActivityStyle.nightBottom],
+      startPoint: .leading, endPoint: .trailing)))
+    .accessibilityElement(children: .combine)
+  }
+}
+
+/// Decoration only: a few sparkles at the band's trailing end.
+struct SleepActivityStars: View {
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      ForEach(Array([(0, 4, 7.0), (14, 16, 5.0), (26, 0, 10.0), (40, 13, 6.0), (50, 2, 5.0)].enumerated()),
+        id: \.offset) { _, star in
+        Image(systemName: "sparkle")
+          .font(.system(size: star.2, weight: .bold))
+          .foregroundStyle(.white.opacity(0.75))
+          .offset(x: CGFloat(star.0), y: CGFloat(star.1))
+      }
+    }
+    .frame(width: 60, height: 24, alignment: .topLeading)
+    .padding(.trailing, 10)
+    .accessibilityHidden(true)
+  }
+}
+
+/// A bar that fills by itself from when the child fell asleep, one tick per
+/// hour, with an amber mark at their usual length for a comparable sleep. The
+/// system keeps the bar moving; the app sends no updates for it.
+struct SleepActivityTrack: View {
+  let model: SleepActivityViewModel
+  let caption: Bool
+  @Environment(\.colorScheme) private var colorScheme
+
+  var body: some View {
+    let hours = model.trackHours
+    let start = model.state.startedAt
+    VStack(alignment: .leading, spacing: 6) {
+      ProgressView(timerInterval: start...start.addingTimeInterval(Double(hours) * 3600),
+        countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+        .progressViewStyle(.linear)
+        .tint(.blue)
+        // The system bar is 4 points; draw it at 8 like the rest of the card.
+        .scaleEffect(x: 1, y: 2)
+        .overlay {
+          GeometryReader { proxy in
+            ForEach(1..<hours, id: \.self) { hour in
+              Rectangle()
+                .fill(Color(uiColor: .systemBackground))
+                .frame(width: 2, height: 10)
+                .position(x: proxy.size.width * CGFloat(hour) / CGFloat(hours), y: proxy.size.height / 2)
+            }
+            if let share = model.usualShare {
+              Capsule()
+                .fill(SleepActivityStyle.amber)
+                .frame(width: 4, height: 14)
+                .position(x: proxy.size.width * share, y: proxy.size.height / 2)
+            }
+          }
+        }
+      if caption, let usual = model.usualText {
+        HStack(spacing: 6) {
+          Spacer(minLength: 0)
+          Capsule().fill(SleepActivityStyle.amber).frame(width: 4, height: 11)
+          Text(usual)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(colorScheme == .dark ? SleepActivityStyle.amber : SleepActivityStyle.amberText)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        }
+      }
+    }
+    .padding(.top, 4)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(model.usualAccessibilityText ?? "")
+    .accessibilityHidden(model.usualAccessibilityText == nil)
   }
 }

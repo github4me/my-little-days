@@ -148,6 +148,8 @@ private final class WatchBridgeTransport: NSObject, WCSessionDelegate {
       context.removeValue(forKey: "widgetLastSleepEndedAt")
       context.removeValue(forKey: "widgetSleepStartedAt")
       context.removeValue(forKey: "widgetSleepTotalAnchor")
+      context.removeValue(forKey: "widgetUsualDaySleepMinutes")
+      context.removeValue(forKey: "widgetUsualNightSleepMinutes")
       value.context = try stringify(context)
       try save(value)
       try SleepControlStore.shared().publish(widgetContext)

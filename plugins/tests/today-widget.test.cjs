@@ -881,7 +881,22 @@ test("sleep Live Activity mirrors the stored control state and never grants or i
   assert.doesNotMatch(live, /pushTokenUpdates|pushToStartToken/);
   assert.match(model, /context\.enabled, context\.expiresAt > now/);
   assert.match(model, /staleAt: context\.expiresAt/);
-  // Only timing and an opaque record ID reach the Lock Screen.
+  assert.match(
+    model,
+    /usualMinutes: daytime\(start\) \? context\.usualDayMinutes : context\.usualNightMinutes/,
+  );
+  // The card: a night-sky band, then the clock, the action and a sleep track
+  // that the system fills by itself (no updates from the app).
+  assert.match(view, /SleepActivityHeader\(model: model\)/);
+  assert.match(
+    view,
+    /ProgressView\(timerInterval: start\.\.\.start\.addingTimeInterval/,
+  );
+  assert.match(view, /if model\.running, typeSize < \.xxLarge \{/);
+  assert.match(view, /control\.sleep\.since/);
+  assert.match(view, /control\.sleep\.usual/);
+  // Only timing and an opaque record ID reach the Lock Screen. The usual
+  // sleep length is a duration from this child's own records, nothing more.
   assert.deepEqual(
     [...attributes.matchAll(/^\s+var (\w+):/gm)].map((match) => match[1]),
     [
@@ -890,6 +905,7 @@ test("sleep Live Activity mirrors the stored control state and never grants or i
       "endedAt",
       "needsApp",
       "confirmUntil",
+      "usualMinutes",
       "recordId",
       "locale",
       "formattingLocale",
@@ -952,7 +968,10 @@ test("sleep Live Activity mirrors the stored control state and never grants or i
     /case \.stop:\s+await finish\(recordId: recordId\)\s+case \.ignore:\s+return\s+case \.ask\(let until\):[\s\S]{0,200}state\.confirmUntil = until[\s\S]{0,200}expireConfirmation\(recordId: recordId, until: until\)/,
   );
   assert.equal(live.match(/await finish\(recordId: recordId\)/g).length, 2);
-  assert.match(live, /beginBackgroundTask[\s\S]{0,500}endBackgroundTask\(background\)/);
+  assert.match(
+    live,
+    /beginBackgroundTask[\s\S]{0,500}endBackgroundTask\(background\)/,
+  );
   // The app's own publication must not cancel a question being answered.
   assert.match(
     live,
@@ -968,12 +987,21 @@ test("sleep Live Activity mirrors the stored control state and never grants or i
     view,
     /model\.confirming \? "control\.sleep\.confirm" : "control\.sleep\.wake"/,
   );
-  assert.match(view, /\.tint\(model\.confirming \? Self\.confirmTint : \.blue\)/);
+  assert.match(
+    view,
+    /\.tint\(model\.confirming \? Self\.confirmTint : \.blue\)/,
+  );
   assert.match(view, /"control\.sleep\.confirm\.accessibility"/);
-  for (const locale of fs.readdirSync(path.join(root, "widgets")).filter((name) => name.endsWith(".lproj"))) {
+  for (const locale of fs
+    .readdirSync(path.join(root, "widgets"))
+    .filter((name) => name.endsWith(".lproj"))) {
     const strings = read(`widgets/${locale}/Localizable.strings`);
     assert.match(strings, /^"control\.sleep\.confirm" = ".+";$/m, locale);
-    assert.match(strings, /^"control\.sleep\.confirm\.accessibility" = ".+";$/m, locale);
+    assert.match(
+      strings,
+      /^"control\.sleep\.confirm\.accessibility" = ".+";$/m,
+      locale,
+    );
   }
   // The system timer needs no app updates; every presentation opens Today.
   assert.match(

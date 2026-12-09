@@ -96,7 +96,7 @@ actor SleepActivityCoordinator {
 
   private func show(_ plan: SleepActivityPlan) async {
     let state = SleepActivityAttributes.ContentState(startedAt: plan.startedAt,
-      canStop: plan.canStop, endedAt: nil, needsApp: false)
+      canStop: plan.canStop, endedAt: nil, needsApp: false, usualMinutes: plan.usualMinutes)
     var kept = false
     var dismissedByPerson = false
     for activity in Activity<SleepActivityAttributes>.activities {

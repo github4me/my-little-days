@@ -17,6 +17,9 @@ struct SleepActivityAttributes: ActivityAttributes {
     /// Set by the first press of Stop: until this moment the button asks
     /// "Confirm?" and a second press ends the sleep. One press never does.
     var confirmUntil: Date? = nil
+    /// This child's usual length for a comparable sleep, in minutes, from their
+    /// own records. Drawn as a mark on the sleep track; nil hides the mark.
+    var usualMinutes: Double? = nil
   }
 
   var recordId: String

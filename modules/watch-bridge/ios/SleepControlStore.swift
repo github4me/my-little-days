@@ -31,6 +31,10 @@ struct SleepControlContext: Codable, Equatable {
   var expiresAt: Date
   var locale: String
   var timer: SleepControlTimer?
+  /// This child's median recorded sleep, in minutes, for sleeps that start in
+  /// the day and at night. Display only: never a target, never an access input.
+  var usualDayMinutes: Double? = nil
+  var usualNightMinutes: Double? = nil
 }
 
 struct SleepControlCommand: Codable {
@@ -185,7 +189,9 @@ final class SleepControlStore {
     }
     let next = SleepControlContext(scope: SleepControlScope(workspaceKey: workspace, generation: generation, bridgeId: bridge),
       enabled: json["status"] as? String == "ready" && json["recordingEnabled"] as? Bool == true && entries.count <= 1,
-      expiresAt: expires, locale: json["locale"] as? String ?? "en", timer: timer)
+      expiresAt: expires, locale: json["locale"] as? String ?? "en", timer: timer,
+      usualDayMinutes: Self.usualMinutes(json["widgetUsualDaySleepMinutes"]),
+      usualNightMinutes: Self.usualMinutes(json["widgetUsualNightSleepMinutes"]))
     try transaction { disk in
       // Expiry renewal alone must not invalidate the displayed button or wake it.
       if disk.context?.scope != next.scope || disk.context?.enabled != next.enabled || disk.context?.timer != next.timer {
@@ -194,6 +200,14 @@ final class SleepControlStore {
       if disk.context?.scope != next.scope { disk.needsReview = false }
       disk.context = next
     }
+  }
+
+  /// A whole number of minutes between 5 and 16 hours, or nothing.
+  static func usualMinutes(_ value: Any?) -> Double? {
+    guard let number = value as? NSNumber, !(number is Bool) else { return nil }
+    let minutes = number.doubleValue
+    guard minutes.isFinite, minutes >= 5, minutes <= 16 * 60 else { return nil }
+    return minutes.rounded()
   }
 
   func suspend() throws {

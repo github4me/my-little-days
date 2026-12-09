@@ -1,4 +1,5 @@
 import type { Entry } from "./domain";
+import { DAYTIME_END_HOUR, DAYTIME_START_HOUR } from "./sleepGuidance";
 
 // Use the same start-time semantics as Today. Include yesterday's last feed,
 // ignore malformed/future dates, and export no record body to the widget.
@@ -50,6 +51,62 @@ export function widgetSleepTiming(
     ...(Number.isFinite(runningStart)
       ? { widgetSleepStartedAt: new Date(runningStart).toISOString() }
       : {}),
+  };
+}
+
+// The Lock Screen sleep card marks how long this child's sleeps usually last,
+// from their own finished records only: the median of the last 14 days,
+// separately for sleeps that start in the day (07:00 to 19:00 local) and at
+// night. It describes what was recorded, never a recommended length, so it is
+// left out until there are at least three comparable sleeps.
+export const USUAL_SLEEP_DAYS = 14;
+export const USUAL_SLEEP_MIN_COUNT = 3;
+const USUAL_SLEEP_SHORTEST = 10;
+const USUAL_SLEEP_LONGEST = 16 * 60;
+export function widgetUsualSleep(
+  entries: Entry[],
+  now = Date.now(),
+): {
+  widgetUsualDaySleepMinutes?: number;
+  widgetUsualNightSleepMinutes?: number;
+} {
+  const since = now - USUAL_SLEEP_DAYS * 24 * 60 * 60_000;
+  const day: number[] = [];
+  const night: number[] = [];
+  for (const entry of entries) {
+    if (entry.type !== "sleep" || !entry.end) continue;
+    const start = Date.parse(entry.start);
+    const end = Date.parse(entry.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    if (start < since || end > now) continue;
+    const minutes = (end - start) / 60_000;
+    if (minutes < USUAL_SLEEP_SHORTEST || minutes > USUAL_SLEEP_LONGEST)
+      continue;
+    const hour = new Date(start).getHours();
+    (hour >= DAYTIME_START_HOUR && hour < DAYTIME_END_HOUR ? day : night).push(
+      minutes,
+    );
+  }
+  const usual = (values: number[]) => {
+    if (values.length < USUAL_SLEEP_MIN_COUNT) return undefined;
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    const median =
+      sorted.length % 2
+        ? sorted[middle]
+        : (sorted[middle - 1] + sorted[middle]) / 2;
+    // Five-minute steps: a reference mark, not a measurement.
+    return Math.max(5, Math.round(median / 5) * 5);
+  };
+  const dayMinutes = usual(day);
+  const nightMinutes = usual(night);
+  return {
+    ...(dayMinutes === undefined
+      ? {}
+      : { widgetUsualDaySleepMinutes: dayMinutes }),
+    ...(nightMinutes === undefined
+      ? {}
+      : { widgetUsualNightSleepMinutes: nightMinutes }),
   };
 }
 

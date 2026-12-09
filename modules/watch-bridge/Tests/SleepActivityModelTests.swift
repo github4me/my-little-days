@@ -39,6 +39,54 @@ final class SleepActivityModelTests: XCTestCase {
     XCTAssertEqual(plan.staleAt, now.addingTimeInterval(86400))
   }
 
+  func testUsualSleepFollowsTheStartTimeAndIsOptional() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Australia/Melbourne")!
+    let s = try store()
+    try s.publish(context(timers: [timer()]))
+    XCTAssertNil(SleepActivityModel.plan(for: try s.read(), now: now)?.usualMinutes)
+    var c = context(timers: [timer()])
+    c["widgetUsualDaySleepMinutes"] = 130
+    c["widgetUsualNightSleepMinutes"] = 600
+    try s.publish(c)
+    let disk = try s.read()
+    XCTAssertEqual(disk.context?.usualDayMinutes, 130)
+    XCTAssertEqual(disk.context?.usualNightMinutes, 600)
+    let plan = try XCTUnwrap(SleepActivityModel.plan(for: disk, now: now))
+    XCTAssertEqual(plan.usualMinutes,
+      SleepActivityModel.daytime(plan.startedAt) ? 130 : 600)
+    // Malformed values are dropped, never shown.
+    for bad: Any in ["130", true, -5, 0, 2, 17 * 60, Double.nan] {
+      XCTAssertNil(SleepControlStore.usualMinutes(bad), "\(bad)")
+    }
+    XCTAssertEqual(SleepControlStore.usualMinutes(129.6), 130)
+    // 06:59 is night, 07:00 and 18:59 are day, 19:00 is night.
+    func at(_ hour: Int, _ minute: Int) -> Date {
+      calendar.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: hour, minute: minute))!
+    }
+    XCTAssertFalse(SleepActivityModel.daytime(at(6, 59), calendar: calendar))
+    XCTAssertTrue(SleepActivityModel.daytime(at(7, 0), calendar: calendar))
+    XCTAssertTrue(SleepActivityModel.daytime(at(18, 59), calendar: calendar))
+    XCTAssertFalse(SleepActivityModel.daytime(at(19, 0), calendar: calendar))
+  }
+
+  func testTrackLengthCoversTheUsualSleepWithinThreeToTwelveHours() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Australia/Melbourne")!
+    let noon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 12))!
+    let night = calendar.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 20))!
+    let hours = { (usual: Double?, start: Date) in
+      SleepActivityModel.trackHours(usualMinutes: usual, startedAt: start, calendar: calendar)
+    }
+    XCTAssertEqual(hours(nil, noon), 3)
+    XCTAssertEqual(hours(nil, night), 12)
+    XCTAssertEqual(hours(45, noon), 3)
+    XCTAssertEqual(hours(130, noon), 3)
+    XCTAssertEqual(hours(150, noon), 4)
+    XCTAssertEqual(hours(600, night), 12)
+    XCTAssertEqual(hours(16 * 60, night), 12)
+  }
+
   func testSleepThisMemberMayNotEndIsShownWithoutStop() throws {
     let s = try store(); try s.publish(context(timers: [timer(canControl: false)]))
     XCTAssertEqual(SleepActivityModel.plan(for: try s.read(), now: now)?.canStop, false)

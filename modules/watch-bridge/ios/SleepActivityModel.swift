@@ -10,6 +10,8 @@ struct SleepActivityPlan: Equatable {
   var formattingLocale: String
   /// The phone's existing access lease. A Live Activity never extends it.
   var staleAt: Date
+  /// How long this child's comparable sleeps usually last, when known.
+  var usualMinutes: Double? = nil
 }
 
 enum SleepActivityModel {
@@ -25,7 +27,23 @@ enum SleepActivityModel {
       // The control context carries the app language only. The bridge prefers
       // the widget snapshot's formatting region when it is the same language.
       formattingLocale: TodayWidgetSnapshot.defaultFormattingLocales[locale] ?? "en-AU",
-      staleAt: context.expiresAt)
+      staleAt: context.expiresAt,
+      usualMinutes: daytime(start) ? context.usualDayMinutes : context.usualNightMinutes)
+  }
+
+  /// The app's day for sleep: starts from 07:00 until 19:00 local time.
+  static let daytimeHours = 7..<19
+  static func daytime(_ start: Date, calendar: Calendar = .current) -> Bool {
+    daytimeHours.contains(calendar.component(.hour, from: start))
+  }
+
+  /// The sleep track's length in whole hours: three for a day sleep, twelve at
+  /// night, longer than the usual sleep when that is known, at most twelve.
+  static func trackHours(usualMinutes: Double?, startedAt: Date, calendar: Calendar = .current) -> Int {
+    guard let usual = usualMinutes, usual.isFinite, usual > 0 else {
+      return daytime(startedAt, calendar: calendar) ? 3 : 12
+    }
+    return min(12, max(3, Int((usual * 1.25 / 60).rounded(.up))))
   }
 
   /// A Lock Screen button is easy to touch by accident (a pocket, a child), and
