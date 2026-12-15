@@ -13028,3 +13028,29 @@ Package vulnerabilities fixed in the same change, 15 December 2026:
   versions are ESM-only and react-native-svg cannot load them; the code is only used by
   `react-native-svg/css`, which the app never imports. The iOS bundle's source map
   contains neither package.
+
+### TestFlight 0.2.22 (116): seasonal icons and package fixes, 15 December 2026
+
+At the owner's request ("once all done, push to testflight with xmas one turned on").
+Times UTC. 0.2.21 (115) was READY_FOR_SALE, so this build uses 0.2.22.
+
+- Source, evidence `work/seasonal-icon-testflight-116/`: frozen tree
+  `aadcbe95689a1cbad8653d279ab3d52afc55f466`, the released 115 tree plus 20 reviewed
+  files from local commit `34942b58ff0e4ba31f07bb26d85ac6a453a53b87` (608 files; 15
+  new). The release contract checks that `app.json` only gains the seasonal icons
+  plugin and that `package.json` changes only versions and dependencies.
+- Verified in the frozen copy after a clean `npm ci`: 1,476 checks, 20 widget and 15
+  Swift tests. Built locally (`eas build --local`); IPA SHA-256
+  `660325532dad9b99e8371319633d2599de7de0f10ee95e7dd67ee03b1dc2b3f8`. Inspection
+  passed: store signed, entitlements equal to released 110, runtime 0.2.22, Expo
+  57.0.34, the three alternate icons on the phone app only (Info.plist and
+  Assets.car), `SeasonalIconModule` autolinked, `/app/appearance` in the bundle, every
+  `minimatch` and `glob` patched. Temporary signing copies removed. Validation: the
+  known 90725 notice only. Delivery `bc5a444e-fbfb-4bf1-9c22-5d126e5728cd`.
+- Apple: VALID and IN_BETA_TESTING by 05:13 in Early Birds and Team (Expo); "What to
+  Test" in en-AU and zh-Hans read back. No external testing, no App Review.
+- The Christmas icon is not on yet: the API with `/app/appearance` is committed
+  locally only. Until it is deployed and `Appearance__SeasonalIcon` is `christmas`,
+  the request returns 404 and build 116 keeps the normal icon.
+- Not device-verified: the icon change and the iOS alert, switching back, and
+  behaviour after the Expo 57.0.34 update on a real phone.
