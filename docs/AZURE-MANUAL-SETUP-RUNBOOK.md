@@ -13140,3 +13140,29 @@ At the owner's request ("use main"), new features are developed and deployed fro
 - `feature/family-invitations` is left on GitHub at `0341e9a`, unused; delete it once
   no longer wanted. Local checkouts: `git fetch --prune`, then
   `git branch -f main origin/main && git checkout main`.
+
+### "Chinese New Year" wording, build 0.2.22 (118), review resubmitted, 15 to 16 December 2026
+
+At the owner's request ("update wording from lunar new year to chinese new year,
+including the one in review, if can't, cancel the review and resubmit"). The wording is
+compiled into the app, so build 117 could not be edited in review.
+
+- Change (commit `8cd5c5c779f16fe28ad78cbd3fec3dead44f9182` on `main`): the third
+  icon is "Chinese New Year" (English), "Nouvel An chinois", "Chinesisches Neujahr",
+  "चीनी नव वर्ष", "Capodanno cinese", "春節" (Japanese), "춘절", "Año Nuevo chino" and
+  "Năm mới Trung Quốc". Chinese (春节 / 春節) and Thai (ตรุษจีน) already said Chinese
+  New Year. Internal names and the server value `lunar` are unchanged.
+- TestFlight 0.2.22 (118), evidence `work/chinese-new-year-testflight-118/`: frozen
+  tree `8d0a1ea21fe6ae39010db84d4e5b79c90a64b046` (117's tree plus that file and the
+  build number); 1,480 checks, 20 widget and 15 Swift tests; IPA SHA-256
+  `eb2f3f8daa913c3001ced549dc2f2c05a5e164a843bc0e0f7b8db76288b70086`; inspection passed,
+  including the new wording present and the old wording absent from the bundle;
+  validation 90725 notice only; delivery `4b8c3ca8-b04f-4c36-8311-b8f467278e00`; VALID
+  and IN_BETA_TESTING in Early Birds and Team (Expo), notes in en-AU and zh-Hans.
+- App Review, evidence `work/chinese-new-year-review118/`: once 118 was VALID, review
+  submission `8cc240b2-c288-48ad-8c74-6d545396121d` (build 117) was cancelled and the
+  version became DEVELOPER_REJECTED. Build 118 was selected on the same version
+  (`3cdd8eb3-04c0-47ff-ac8c-bb4c12b4dae8`), What's New and the review notes updated to
+  "Chinese New Year", and new submission `75062310-7dd6-44a9-8093-ab4f528a9bc3` read
+  back as WAITING_FOR_REVIEW, release type AFTER_APPROVAL. Listing, screenshots and
+  contacts unchanged. Not checked on a physical iPhone.
