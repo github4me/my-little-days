@@ -13049,8 +13049,19 @@ Times UTC. 0.2.21 (115) was READY_FOR_SALE, so this build uses 0.2.22.
   known 90725 notice only. Delivery `bc5a444e-fbfb-4bf1-9c22-5d126e5728cd`.
 - Apple: VALID and IN_BETA_TESTING by 05:13 in Early Birds and Team (Expo); "What to
   Test" in en-AU and zh-Hans read back. No external testing, no App Review.
-- The Christmas icon is not on yet: the API with `/app/appearance` is committed
-  locally only. Until it is deployed and `Appearance__SeasonalIcon` is `christmas`,
-  the request returns 404 and build 116 keeps the normal icon.
+- Christmas turned on, same day, at the owner's request ("do all"; pushed with git
+  and the signed-in GitHub CLI because the GitHub plugin was not enabled, "use git"):
+  - Pushed `489de43..6240c10` to `feature/family-invitations` (the trusted release
+    branch; `489de43` is the already released 0.2.21 sleep card, not pushed before).
+  - "Deploy family API and database" run `49469868983` from `6240c10`
+    (database_bootstrapped true, adopt_ef false; no SQL, infrastructure or workflow
+    change since the 8 December 2026 deploy): validate, both CI suites, migrate and
+    deploy all succeeded. `/app/appearance` then returned `{"seasonalIcon":null}`.
+  - Azure portal, App Service `little-days-api-522fpstfbtds2`, Environment variables,
+    App settings: added `Appearance__SeasonalIcon` = `christmas` (not a slot
+    setting), Apply, Confirm. About 05:33 UTC the API returned
+    `{"seasonalIcon":"christmas"}`; `/health/ready` 200.
+  - To switch back after the season: delete the setting (or set `newyear` /
+    `lunar`), Apply, Confirm, and check the endpoint as above.
 - Not device-verified: the icon change and the iOS alert, switching back, and
   behaviour after the Expo 57.0.34 update on a real phone.
