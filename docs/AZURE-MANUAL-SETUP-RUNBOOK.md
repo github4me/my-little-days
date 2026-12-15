@@ -12996,7 +12996,7 @@ Settings > Environment variables > App settings):
 | --- | --- | --- |
 | Christmas | `Appearance__SeasonalIcon` | `christmas` |
 | New Year | `Appearance__SeasonalIcon` | `newyear` |
-| Lunar New Year | `Appearance__SeasonalIcon` | `lunar` |
+| Chinese New Year (shown as "Lunar New Year" before build 118) | `Appearance__SeasonalIcon` | `lunar` |
 | Normal icon | `Appearance__SeasonalIcon` | delete the setting, or leave it empty |
 
 Apply restarts the API. Expected result: `GET https://little-days-api-522fpstfbtds2.azurewebsites.net/app/appearance`
