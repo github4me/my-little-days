@@ -13088,3 +13088,15 @@ submitted for review. From build 117:
   the card; it never changes anyone's icon back. Build 116 on TestFlight still
   switches automatically while the setting is `christmas`.
 - New text is translated into all 12 languages (`src/locales/seasonalIconOverrides.ts`).
+- TestFlight 0.2.22 (117), evidence `work/seasonal-icon-choice-testflight-117/`: frozen
+  tree `ca88f22436dc8c1cb64794cd2e09cd7850a9f861`, build 116's tree plus 14 reviewed
+  files from local commit `bb279f3300ccd8cf4be3e7979cb6ecc259171c79` and the build
+  number (614 files; package files unchanged). Verified in the frozen copy: 1,480
+  checks, 20 widget and 15 Swift tests. IPA SHA-256
+  `0622499fe0a5d2db552b231e0e77ae83342531eeb66c9fe44a7baef2b36cdd88`; inspection
+  passed (store signed, entitlements equal to released 110, the three alternate icons,
+  the picker, suggestion and dismissal markers in English, Chinese and French).
+  Temporary signing copies removed. Validation: the 90725 notice only. Delivery
+  `5951c8dc-fd8a-462f-a5b5-1fef570beec4`. VALID and IN_BETA_TESTING by 07:18 UTC in
+  Early Birds and Team (Expo); "What to Test" in en-AU and zh-Hans read back. Not yet
+  submitted for App Review; not yet checked on a physical iPhone.
