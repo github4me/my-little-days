@@ -11,42 +11,59 @@ type Native = {
   current(): Promise<string | null>;
   set(name: SeasonalIconName | null): Promise<boolean>;
 };
-// Android and older iOS builds have no bridge and keep the normal icon.
+// Android and older iOS builds have no bridge: no picker and no suggestion.
 const native =
   Platform.OS === "ios"
     ? requireOptionalNativeModule<Native>("LittleDaysSeasonalIcon")
     : null;
-let lastCheckedAt: number | null = null;
-let running = false;
+export const appIconChoiceAvailable = !!native;
 
-// Called when the app starts and comes to the foreground. It asks the server at
-// most every 30 minutes, needs no sign-in and sends nothing about the person.
-// Offline, a server error or a refused change all leave the icon as it is.
-export async function syncSeasonalIcon(now = Date.now()): Promise<void> {
-  if (
-    !native ||
-    !familyConfig ||
-    running ||
-    !shouldCheckSeasonalIcon(lastCheckedAt, now)
-  )
-    return;
-  running = true;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    const response = await fetch(`${familyConfig.apiUrl}/app/appearance`, {
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-    });
-    if (!response.ok) return;
-    const wanted = parseAppearance(await response.json());
-    if (wanted === undefined) return;
-    if ((await native.current()) !== wanted) await native.set(wanted);
-    lastCheckedAt = now;
-  } catch {
-    // Try again at the next start or return to the foreground.
-  } finally {
-    clearTimeout(timer);
-    running = false;
-  }
+export async function currentAppIcon(): Promise<string | null> {
+  return native ? native.current() : null;
+}
+
+// Only ever called from the person's own tap (App icon or "Use this icon").
+export async function setAppIcon(
+  name: SeasonalIconName | null,
+): Promise<boolean> {
+  return native ? native.set(name) : false;
+}
+
+let lastCheckedAt: number | null = null;
+let lastOffered: SeasonalIconName | null = null;
+let pending: Promise<SeasonalIconName | null> | null = null;
+
+// Which holiday icon Today may suggest. Asks the API at most every 30 minutes,
+// with no sign-in and nothing about the person. Offline or on any error the
+// last answer stands (none at first).
+export function offeredSeasonalIcon(
+  now = Date.now(),
+): Promise<SeasonalIconName | null> {
+  if (!native || !familyConfig) return Promise.resolve(null);
+  if (!shouldCheckSeasonalIcon(lastCheckedAt, now))
+    return Promise.resolve(lastOffered);
+  if (pending) return pending;
+  const apiUrl = familyConfig.apiUrl;
+  pending = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(`${apiUrl}/app/appearance`, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (!response.ok) return lastOffered;
+      const offered = parseAppearance(await response.json());
+      if (offered === undefined) return lastOffered;
+      lastOffered = offered;
+      lastCheckedAt = now;
+      return offered;
+    } catch {
+      return lastOffered;
+    } finally {
+      clearTimeout(timer);
+      pending = null;
+    }
+  })();
+  return pending;
 }

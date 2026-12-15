@@ -13065,3 +13065,26 @@ Times UTC. 0.2.21 (115) was READY_FOR_SALE, so this build uses 0.2.22.
     `lunar`), Apply, Confirm, and check the endpoint as above.
 - Not device-verified: the icon change and the iOS alert, switching back, and
   behaviour after the Expo 57.0.34 update on a real phone.
+
+### Holiday icons become the person's choice (App Review 4.6), build 0.2.22 (117), 15 December 2026
+
+Build 116 switched the icon automatically from the server. App Review guideline 4.6
+allows alternate icons only when each change is started by the user, with a setting to
+switch back, and rules out "dynamic, automatic, or serial changes", so 116 was not
+submitted for review. From build 117:
+
+- More > App icon (iOS only): Default, Christmas, New Year, Lunar New Year, with
+  previews. The icon changes only when the person picks one; iOS confirms each change.
+- Today: when `Appearance__SeasonalIcon` names a holiday icon the phone is not using,
+  a card suggests it ("Try the Christmas icon?") with "Use this icon" and "Not now".
+  Nothing changes unless the person taps "Use this icon". Either answer hides that
+  icon's card until the same holiday next year (stored on the phone as icon name and
+  year only, key `my-little-days.seasonal-icon.dismissed`).
+- Checked in the iOS Simulator (iPhone 17e, iOS 26.5, Release build, live API with
+  `christmas`): the card showed on Today, "Use this icon" changed the icon with the
+  iOS message and the card went away; More > App icon showed Christmas ticked, and
+  Default switched back with the iOS message.
+- The setting therefore only chooses which icon Today suggests. Clearing it removes
+  the card; it never changes anyone's icon back. Build 116 on TestFlight still
+  switches automatically while the setting is `christmas`.
+- New text is translated into all 12 languages (`src/locales/seasonalIconOverrides.ts`).

@@ -11,6 +11,7 @@ import { aiSleepEnglishOverride } from "./aiSleepOverrides";
 import { recordPreferencesEnglishOverride } from "./recordPreferencesOverrides";
 import { feedDiscardEnglishOverride } from "./feedDiscardOverrides";
 import { silentRefreshEnglishOverride } from "./silentRefreshOverrides";
+import { seasonalIconEnglishOverride } from "./seasonalIconOverrides";
 import { milkAmountEnglishOverride } from "./milkAmountOverrides";
 import { bottleCapacityEnglishOverride } from "./bottleCapacityOverrides";
 import { supportEnglishOverride } from "./supportOverrides";
@@ -636,6 +637,7 @@ export function manualEnglishOverride(
     recordPreferencesEnglishOverride(locale, template) ??
     feedDiscardEnglishOverride(locale, template) ??
     silentRefreshEnglishOverride(locale, template) ??
+    seasonalIconEnglishOverride(locale, template) ??
     milkAmountEnglishOverride(locale, template) ??
     bottleCapacityEnglishOverride(locale, template) ??
     supportEnglishOverride(locale, template) ??

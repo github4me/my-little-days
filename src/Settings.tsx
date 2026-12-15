@@ -41,6 +41,8 @@ import type { RecordExpansionDefaults } from "./recordPreferences";
 import NativeDateTimeField from "./NativeDateTimeField";
 import RecordActionButton from "./RecordActionButton";
 import SettingsSection from "./SettingsSection";
+import AppIconSection from "./AppIconSection";
+import { appIconChoiceAvailable } from "./seasonalIconSync";
 import Modal from "./AccessibleModal";
 import { DEFAULT_BOTTLE_CAPACITY, isBottleCapacity } from "./bottleCapacity";
 import { formatEditableNumber, parseLocalizedNumber } from "./localeNumbers";
@@ -616,6 +618,7 @@ export default function Settings({
           自动跟随设备的系统外观，选择后立即保存。
         </T>
       </SettingsSection>
+      {appIconChoiceAvailable ? <AppIconSection busy={busy} /> : null}
       <SettingsSection title="奶瓶容量" busy={busy}>
         {bottleCapacityLoadFailed ? (
           <>

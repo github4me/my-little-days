@@ -12,7 +12,6 @@ import {
   Pressable,
   ActivityIndicator,
   Appearance,
-  AppState,
   Image,
   Keyboard,
   Platform,
@@ -29,7 +28,7 @@ import {
   useAccessibilityPreferences,
 } from "./src/accessibilityPreferences";
 import { selectPalette } from "./src/palette";
-import { syncSeasonalIcon } from "./src/seasonalIconSync";
+import SeasonalIconSuggestion from "./src/SeasonalIconSuggestion";
 import {
   AppTabBar,
   appTabs,
@@ -252,13 +251,6 @@ export default function App() {
     catalogLocale: ReturnType<typeof resolveAppLocalization>["catalogLocale"];
     formattingLocale: string;
   } | null>(null);
-  useEffect(() => {
-    void syncSeasonalIcon();
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void syncSeasonalIcon();
-    });
-    return () => subscription.remove();
-  }, []);
   useEffect(() => {
     let mounted = true;
     void (async () => {
@@ -2105,6 +2097,7 @@ function BabyApp({
             />
             <FamilyConflictPrompt pilot={family} />
             {tab === "today" ? <FamilyFreshness pilot={family} /> : null}
+            {tab === "today" ? <SeasonalIconSuggestion /> : null}
             {deleting ? (
               <Modal
                 transparent

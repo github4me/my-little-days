@@ -29,6 +29,7 @@ import { recordPreferencesEnglish } from "./locales/recordPreferencesOverrides";
 import { feedDiscardEnglish } from "./locales/feedDiscardOverrides";
 import { milkAmountEnglish } from "./locales/milkAmountOverrides";
 import { bottleCapacityEnglish } from "./locales/bottleCapacityOverrides";
+import { seasonalIconEnglish } from "./locales/seasonalIconOverrides";
 import { localizeAppBrand } from "./appBrand";
 
 export {
@@ -63,6 +64,7 @@ const english: Record<string, string> = {
   ...feedDiscardEnglish,
   ...milkAmountEnglish,
   ...bottleCapacityEnglish,
+  ...seasonalIconEnglish,
   "已保存，等待家庭同步": "Saved; waiting for family sync",
   家庭邀请试点: "Family invitation pilot",
   打开家庭邀请试点: "Open family invitation pilot",

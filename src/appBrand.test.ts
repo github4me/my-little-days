@@ -18,6 +18,7 @@ import * as recordPreferencesOverrides from "./locales/recordPreferencesOverride
 import * as feedDiscardOverrides from "./locales/feedDiscardOverrides";
 import * as milkAmountOverrides from "./locales/milkAmountOverrides";
 import * as bottleCapacityOverrides from "./locales/bottleCapacityOverrides";
+import * as seasonalIconOverrides from "./locales/seasonalIconOverrides";
 import { createSupportTranslator } from "./support/messages";
 
 function loadI18n() {
@@ -38,6 +39,7 @@ function loadI18n() {
     "./locales/feedDiscardOverrides": feedDiscardOverrides,
     "./locales/milkAmountOverrides": milkAmountOverrides,
     "./locales/bottleCapacityOverrides": bottleCapacityOverrides,
+    "./locales/seasonalIconOverrides": seasonalIconOverrides,
   };
   const module = { exports: {} };
   vm.runInNewContext(
@@ -390,5 +392,26 @@ test("native app names use the chosen Chinese scripts and keep the English name"
   ]) {
     assert.equal(expo.locales[locale].ios.CFBundleDisplayName, brand);
     assert.equal(expo.locales[locale].android.app_name, brand);
+  }
+});
+
+test("app icon picker and holiday suggestion text resolve in every locale", async () => {
+  const i18n = loadI18n();
+  for (const locale of locales.SUPPORTED_LOCALES) {
+    await i18n.hydrateLocaleCatalog(locale);
+    for (const [source, english] of Object.entries(
+      seasonalIconOverrides.seasonalIconEnglish,
+    )) {
+      const translated = i18n.translate(source, locale);
+      if (locale === "zh-Hans") assert.equal(translated, source);
+      else if (locale === "en") assert.equal(translated, english);
+      else {
+        assert.equal(
+          translated,
+          seasonalIconOverrides.seasonalIconEnglishOverride(locale, english),
+        );
+        if (locale !== "zh-Hant") assert.notEqual(translated, source);
+      }
+    }
   }
 });
