@@ -13100,3 +13100,16 @@ submitted for review. From build 117:
   `5951c8dc-fd8a-462f-a5b5-1fef570beec4`. VALID and IN_BETA_TESTING by 07:18 UTC in
   Early Birds and Team (Expo); "What to Test" in en-AU and zh-Hans read back. Not yet
   submitted for App Review; not yet checked on a physical iPhone.
+- App Review, 15 December 2026, at the owner's request ("push for app review"),
+  evidence `work/seasonal-icon-review117/`: preflight matched build 117 to the frozen
+  tree, IPA hash, 1,480 checks and Apple's VALID, app-store-eligible build. Version
+  0.2.22 (`3cdd8eb3-04c0-47ff-ac8c-bb4c12b4dae8`) created with the en-AU listing, 13
+  screenshots and review contacts copied unchanged from public 0.2.21; only What's New
+  and the review notes are new. The notes describe the picker, the Today suggestion and
+  the unauthenticated `/app/appearance` request, and that every icon change is the
+  user's (guideline 4.6). Build 117 selected, release type AFTER_APPROVAL (goes public
+  automatically once approved), review submission
+  `8cc240b2-c288-48ad-8c74-6d545396121d` read back as WAITING_FOR_REVIEW. Keep
+  `Appearance__SeasonalIcon` = `christmas` during review: the notes tell the reviewer
+  that Today shows the Christmas suggestion. Build 116 (automatic switching) was never
+  submitted.
