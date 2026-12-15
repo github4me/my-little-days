@@ -92,17 +92,24 @@ test("native backup exclusion protects existing SQLite files and future sidecars
   );
 });
 
-test("patched xcode UUID dependency retains its CommonJS v4 PBX identifier contract", () => {
+test("xcode PBX identifiers never come from an unpatched uuid", () => {
   const require = createRequire(import.meta.url);
-  const fromXcode = createRequire(require.resolve("xcode"));
-  assert.equal(fromXcode("uuid/package.json").version, "11.1.1");
+  const xcodeEntry = require.resolve("xcode");
+  const fromXcode = createRequire(xcodeEntry);
+  // xcode 4 generates identifiers itself; older versions used uuid, which the
+  // package.json override pins to the patched 11.1.1.
+  const { dependencies = {} } = fromXcode("./package.json");
+  if ("uuid" in dependencies) {
+    assert.equal(fromXcode("uuid/package.json").version, "11.1.1");
+    const uuid = fromXcode("uuid");
+    assert.throws(() => uuid.v5("x", uuid.v5.DNS, new Uint8Array(8), 4));
+  }
   const xcode = require("xcode");
   const project = xcode.project("synthetic.xcodeproj/project.pbxproj");
   project.hash = { project: { objects: {} } };
-  const id = project.generateUuid();
-  assert.match(id, /^[0-9A-F]{24}$/);
-  const uuid = fromXcode("uuid");
-  assert.throws(() => uuid.v5("x", uuid.v5.DNS, new Uint8Array(8), 4));
+  const ids = new Set(Array.from({ length: 50 }, () => project.generateUuid()));
+  assert.equal(ids.size, 50);
+  for (const id of ids) assert.match(id, /^[0-9A-F]{24}$/);
 });
 
 test("native candidate cannot accept unsigned OTA updates", () => {
