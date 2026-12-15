@@ -13113,3 +13113,30 @@ submitted for review. From build 117:
   `Appearance__SeasonalIcon` = `christmas` during review: the notes tell the reviewer
   that Today shows the Christmas suggestion. Build 116 (automatic switching) was never
   submitted.
+
+### Deployments move to `main`, 15 December 2026
+
+At the owner's request ("use main"), new features are developed and deployed from
+`main`. Earlier entries in this runbook and in `docs/` that name
+`feature/family-invitations` describe how things were at the time.
+
+- `master` had nothing beyond `feature/family-invitations`, so it was fast-forwarded to
+  `0341e9a` and renamed to `main` (GitHub: Settings > Branches, or
+  `POST /repos/github4me/my-little-days/branches/master/rename`). `main` is the default
+  branch.
+- Repository variable `FAMILY_INFRA_BRANCH` = `main` (Settings > Secrets and variables >
+  Actions > Variables). Both deploy workflows run only from that branch.
+- Environments `family-database`, `family-pilot`, `family-infra` and
+  `family-infra-preview` (Settings > Environments > Deployment branches and tags) allow
+  only `main`.
+- Branch protection on `main`: force-push and deletion blocked, also for admins. No
+  required reviews or status checks, so direct pushes still work.
+- Azure needed no change: the workflows sign in with OIDC subjects tied to the
+  environment (for example `...:environment:family-database`), not to a branch.
+- Proven by "Deploy family API and database" run `49496895899` from `main` at
+  `0341e9a`: validate, both CI suites, migrate and deploy succeeded; afterwards
+  `/health/ready` 200 and `/app/appearance` `{"seasonalIcon":"christmas"}`. Server code
+  was identical to the previous deploy.
+- `feature/family-invitations` is left on GitHub at `0341e9a`, unused; delete it once
+  no longer wanted. Local checkouts: `git fetch --prune`, then
+  `git branch -f main origin/main && git checkout main`.
