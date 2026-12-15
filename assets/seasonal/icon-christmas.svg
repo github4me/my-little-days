@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><clipPath id="face"><circle cx="512" cy="515" r="292"/></clipPath></defs>
+<rect width="1024" height="1024" fill="#C9E6FA"/>
+<circle cx="512" cy="515" r="292" fill="#FFF5E6"/>
+<path d="M365 540q44 48 87 0M572 540q44 48 87 0" fill="none" stroke="#294E6B" stroke-width="24" stroke-linecap="round"/>
+<path d="M455 640q57 60 114 0" fill="none" stroke="#294E6B" stroke-width="20" stroke-linecap="round"/>
+<circle cx="342" cy="609" r="30" fill="#F4CBBB"/><circle cx="682" cy="609" r="30" fill="#F4CBBB"/>
+<path d="M300 352q212-60 424 0" fill="none" stroke="#F0E2CC" stroke-width="30" stroke-linecap="round" transform="translate(0 34)" clip-path="url(#face)"/>
+<path d="M292 336C322 196 450 104 590 108C702 112 776 176 806 252L772 268C744 222 700 198 650 202C690 246 716 292 732 336Z" fill="#E0565B"/>
+<path d="M650 202C690 246 716 292 732 336L664 330C656 290 640 246 616 206C628 203 639 202 650 202Z" fill="#C4434A"/>
+<path d="M272 354q240-78 480 0" fill="none" stroke="#FFFFFF" stroke-width="80" stroke-linecap="round"/>
+<circle cx="806" cy="262" r="48" fill="#FFFFFF"/>
+</svg>

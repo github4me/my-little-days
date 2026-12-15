@@ -12,6 +12,7 @@ import {
   Pressable,
   ActivityIndicator,
   Appearance,
+  AppState,
   Image,
   Keyboard,
   Platform,
@@ -28,6 +29,7 @@ import {
   useAccessibilityPreferences,
 } from "./src/accessibilityPreferences";
 import { selectPalette } from "./src/palette";
+import { syncSeasonalIcon } from "./src/seasonalIconSync";
 import {
   AppTabBar,
   appTabs,
@@ -250,6 +252,13 @@ export default function App() {
     catalogLocale: ReturnType<typeof resolveAppLocalization>["catalogLocale"];
     formattingLocale: string;
   } | null>(null);
+  useEffect(() => {
+    void syncSeasonalIcon();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void syncSeasonalIcon();
+    });
+    return () => subscription.remove();
+  }, []);
   useEffect(() => {
     let mounted = true;
     void (async () => {

@@ -189,6 +189,11 @@ app.MapGet("/health/live", () => Results.Json(new { status = "ok" })).DisableRat
 app.MapGet("/health/ready", (RecoveryGate gate) => gate.Blocked
     ? Results.Json(new { code = "recovery_blocked" }, statusCode: 503)
     : Results.Json(new { status = "ready" })).DisableRateLimiting();
+// Public and constant, so every copy of the app, signed in or not, can pick its seasonal
+// icon without SQL or identity. Exempt from the shared anonymous budget so app starts
+// can never use up the invitation landing page's allowance.
+app.MapGet("/app/appearance", () => Results.Json(new { seasonalIcon = config.Appearance.SeasonalIconOrNull }))
+    .DisableRateLimiting();
 // Keep outside the directory-admitted groups: recognize the validated token without
 // waking SQL or contacting Graph. An unexpired token can belong to a disabled/deleted
 // account; only /me and the guarded family endpoints can establish current access.

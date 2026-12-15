@@ -12813,3 +12813,218 @@ Owner chose all three. Source only: not committed, deployed or built.
   HH:MM" beside the updated time, for a day after a background refresh.
 - Tested: 1,471 app checks; in Docker 1,015 API and 163 migrator tests; none
   failed or skipped.
+
+### Published, deployed and TestFlight 0.2.20 (114), 8 December 2026
+
+At the owner's request ("放行": push, deploy and build 114). Times UTC.
+
+- Verified on the clean worktree `work/sleep-confirm-release-20261208` (commits
+  `5fef699` and `d7356c0` on `d74a09c`), every CI step: Watch 35 tests,
+  `npm run verify` 1,471 checks, the four browser suites, the two
+  infrastructure Node tests (7), and in Docker 1,015 API and 163 migrator
+  tests, none failed or skipped. Docker Desktop answered HTTP 500 once again
+  and was restarted; the interrupted run was discarded and rerun from scratch.
+  Receipts: `work/sleep-confirm-release-verify-20261208/`.
+- Published: `d74a09c..d7356c0` to `feature/family-invitations` as a
+  fast-forward with a one-off command-line `git push` (GitHub plugin still not
+  enabled). [CI run 48013836939](https://github.com/github4me/my-little-days/actions/runs/48013836939) passed.
+- Deployed: [release run 48013869063](https://github.com/github4me/my-little-days/actions/runs/48013869063),
+  all five jobs succeeded on the first attempt; `Pending database scripts: 0`;
+  deploy job finished 07:57:49. `/health/ready` 200 and `/v1/me` 401 from
+  08:02:41. The new log lines appear only once Application logging is on (see
+  "Silent push visibility" above); not yet observed.
+- TestFlight 0.2.20 (114), evidence `work/background-line-testflight-114/`:
+  frozen tree `4f7adf435159056d22a3bf19d852a8b4b0f6466a` (113's tree plus the
+  11 app files of `d7356c0` and the build number; 593 files, 12 changed),
+  verified with 1,471 checks, 20 widget and 13 Swift tests. Built locally; IPA
+  SHA-256 `5bb13fab7c904a5ee972c3983fd4e2e13adb22a401849ead3e601e95631dc0de`;
+  inspection passed (store signed, entitlements as released, background mode
+  `remote-notification` only, confirm button and background-line markers).
+  Validation: the known 90725 notice only. Delivery
+  `2a0114a3-330c-47bb-97ae-52cdbee14a60`.
+- Apple: VALID and IN_BETA_TESTING by 08:16:40 in Early Birds and Team
+  (Expo); "What to Test" in en-AU and zh-Hans read back. No external testing,
+  no App Review. Not device-verified: the Today "Background update" line, the
+  two-press Woke up, silent refresh while locked, staying signed in.
+
+### Privacy policy published and 0.2.20 (114) submitted to App Review, 8 December 2026
+
+At the owner's request ("publish then submit"). Times UTC.
+
+- Privacy policy: `github4me/my-little-days-privacy` commit
+  `0ba78c91ca731bd43569a67cba6a8bbc328de75e` (parent `facc9b3`), pushed to
+  `main` with a one-off command-line push. Only `docs/privacy/index.html`
+  changed: effective date 8 December 2026; "Visible family-entry
+  notifications are currently disabled"; new paragraphs "Background updates for
+  family sharing (iPhone)" and "Staying signed in"; Expo (650 Industries, Inc.,
+  United States) added as the push relay and to the provider links. Pages run
+  48035573294 succeeded; the live page returned 200 with the new text and
+  without the old "push-notification feature is currently disabled" sentence.
+  The same text is in this repository's `docs/app-store/privacy-policy.md`.
+  App Store privacy labels unchanged (Device ID for app functionality already
+  declared).
+- App Review: operator `work/background-refresh-review114/`, version
+  `46d91217-1fdb-4a81-b3de-b0526ed4d39f`, build 114
+  (`2a0114a3-330c-47bb-97ae-52cdbee14a60`), release AFTER_APPROVAL (automatic
+  release), listing, screenshots and contacts copied from 0.2.19. Submission
+  `bd72b678-2a05-4553-a70e-cb57b09d448c` submitted at 10:05:14 as
+  WAITING_FOR_REVIEW. 0.2.19 (111) stays public until approval.
+- Still not device-verified before submission: the Keychain move (staying
+  signed in after the update), silent refresh while locked, the two-press
+  Woke up and the Today background line.
+
+### 0.2.20 approved; sleep card night-sky band and track, TestFlight 0.2.21 (115), 9 December 2026
+
+At the owner's request ("do a and b and push to test flight"), after design
+options A (night-sky header) and B (sleep track) were shown as drawings
+(`artifacts/previews/sleep-card-fancy-options.png`). Times UTC.
+
+- App Store at 04:23: 0.2.20 READY_FOR_SALE (approved and released
+  automatically), so this build uses 0.2.21. 0.2.20 (114) is public.
+- Change (local commit `489de437b671cd858c90ec9d2a0630aa2804f47b`, not pushed):
+  the Lock Screen sleep Live Activity gains an indigo band with a cloud edge
+  ("正在睡觉 · 12:11 入睡"), a larger timer beside the unchanged two-press Woke
+  up button, and a system-filled bar (one tick per hour, 3 hours by day and 12
+  at night, longer than the usual sleep when known, at most 12). An amber mark
+  shows the child's usual sleep length: the median of the last 14 days of their
+  own finished sleeps (10 minutes to 16 hours), separately for day (07:00 to
+  19:00 local) and night starts, rounded to 5 minutes, shown only with at least
+  three. The app publishes it as `widgetUsualDaySleepMinutes` /
+  `widgetUsualNightSleepMinutes` in the phone widget context only (never the
+  Watch); the Live Activity state gains `usualMinutes`. Text sizes xLarge and
+  above drop the caption, xxLarge and above the track. Non-Chinese languages
+  keep the existing English sleep-card wording.
+- Checked: the real widget code rendered on the Mac in both appearances, at 371
+  and 392 points, for running, confirming, no-history, night, ended, needs-app
+  and larger-text states (system timer bars drawn as static stand-ins).
+- TestFlight 0.2.21 (115), evidence `work/sleep-card-testflight-115/`: frozen
+  tree `774df73dab7812fd58275db4e087b3d14a63cdde` (114's tree plus 24 reviewed
+  files and the three version files; 593 files, 27 changed), verified with
+  1,472 checks, 20 widget and the sleep-card Swift tests. Built locally; IPA
+  SHA-256 `9e74d810c59dfd78545c247fe9867e61af301f28f49d4a0ecb1f0961bfd584c2`;
+  inspection passed (store signed, entitlements as released, runtime 0.2.21,
+  sleep-card markers). Temporary signing copies removed; managed Expo
+  credentials unchanged. Validation: the known 90725 notice only. Delivery
+  `f339c564-59af-4679-ac8d-bc5f91550b94`.
+- Apple: VALID and IN_BETA_TESTING by 04:42:51 in Early Birds and Team (Expo);
+  "What to Test" in en-AU and zh-Hans read back. No external testing, no App
+  Review. Not device-verified: the new card on the Lock Screen, Always-On,
+  StandBy (including Night Mode), Dynamic Island, VoiceOver, the usual-sleep
+  mark with real records, and the Live Activity's height limit at larger text
+  sizes.
+- App Review, 10 December 2026 (09:11 AEDT, 22:11 UTC on 9 December), evidence
+  `work/sleep-card-review115/`: preflight matched build 115 to the frozen tree,
+  IPA hash, 1,472 checks and Apple's VALID, app-store-eligible build. Version
+  0.2.21 (`5ee865c3-f2ba-444f-8dd3-645bc6931da4`) created with the en-AU
+  listing, 13 screenshots and review contacts copied unchanged from public
+  0.2.20; only What's New and the review notes are new. Build 115 selected,
+  release type AFTER_APPROVAL (goes public automatically once approved), review
+  submission `5f022781-59b7-48e3-b432-0637c0895ce4` read back as
+  WAITING_FOR_REVIEW. The device checks listed above are still outstanding and
+  would ship to the public on approval.
+
+### Silent push never reaches Expo: `Push__AccessToken` has one extra character, found 10 December 2026
+
+Diagnosis only; nothing was changed on Azure, Expo or the API.
+
+- Symptom: no background updates on the owner's phone, and **expo.dev →
+  expo4chao → My Little Days → Push notifications** shows no pushes sent.
+- Evidence, App Service `little-days-api-522fpstfbtds2` container logs (Kudu
+  `/api/vfs/LogFiles/*_default_docker.log`, 8 to 10 December 2026): the sender
+  runs, and every attempt that has a device ends
+  `Silent refresh push: 1 devices, 0 accepted by the provider, 0 no longer
+  installed, 1 failed (provider_rejected)`. Lines with `0 devices` are changes
+  made by the only registered account itself, which is never woken for its own
+  change (by design).
+- `provider_rejected` is any refused HTTP answer from Expo. Expo answers an
+  unknown bearer token with HTTP 401 (`The bearer token is invalid`), checked
+  with a made-up token.
+- **expo.dev → expo4chao → Account settings → Access tokens**: robot
+  `family-push-sender`, token `azure-family-api`, Active, value shown as
+  `wIENy*****`, **Last used: Not used yet**. Enhanced security is on.
+- The app setting `Push__AccessToken` (shape only, value not displayed or
+  copied): 41 characters, no spaces or quotes, and the Expo prefix starts at
+  the second character. The real token is 40 characters, so one stray
+  character sits in front of it.
+- The message format is not the problem: Expo documents `contentAvailable` as
+  the current field (`_contentAvailable` is the deprecated spelling).
+- Fix (owner, secret entry): **Azure portal → App Services →
+  little-days-api-522fpstfbtds2 → Settings → Environment variables → App
+  settings → `Push__AccessToken`**: delete the first character, or paste the
+  token again from the password manager (40 characters, begins `wIENy`),
+  then **Apply** and **Confirm**. This restarts the API.
+- Verify: after another family member records something, the log shows
+  `1 accepted by the provider`, about 15 minutes later
+  `Silent refresh receipts: 1 checked, 1 accepted by Apple`, the token's
+  **Last used** on expo.dev is no longer "Not used yet", and Today shows
+  "Background update HH:MM". A phone is not woken for changes made by its own
+  account, and a silent push shows no banner.
+- Follow-up worth doing in code: log the HTTP status class (401 or 403 as
+  `provider_unauthorized`) so a wrong token is named in the log.
+- 10 December 2026, 21:31 AEDT (10:31 UTC): the owner corrected
+  `Push__AccessToken`. Read back by shape only: 40 characters, Expo prefix at
+  the start. The API restarted; `/health/ready` 200 and `/v1/me` 401 at
+  10:32:59 UTC. Not yet confirmed: no silent push has been attempted since the
+  restart (no other family member has recorded anything), so the log has no
+  `accepted by the provider` line yet and the Expo token still reads "Not used
+  yet".
+
+### Seasonal app icons switched by `Appearance__SeasonalIcon`, implemented locally, 15 December 2026
+
+Three seasonal icons ship inside the app as iOS alternate icons: Christmas (Santa hat),
+New Year (party hat) and Lunar New Year (red cap and lantern). Sources are in
+`assets/seasonal/`; `plugins/with-seasonal-icons.js` adds them to the phone target at
+prebuild, and `modules/seasonal-icon` switches them. Apple does not let an app download
+icons, so a new season needs an app release; choosing between the bundled ones does not.
+
+How it works:
+
+- The API serves `GET /app/appearance` with no sign-in, SQL or identity:
+  `{"seasonalIcon":"christmas"}` or `{"seasonalIcon":null}`. It is exempt from the
+  shared anonymous rate limit so app starts cannot use up the invitation page's budget.
+- The app asks when it starts and when it returns to the foreground, at most every
+  30 minutes, and sends nothing about the person. Offline or on any error it keeps the
+  icon it has.
+- iOS shows its own "You have changed the icon" alert each time the icon changes. It
+  cannot be hidden.
+- Android and app builds before this change keep the normal icon.
+
+To change the icon (Azure portal, App Service `little-days-api-522fpstfbtds2`,
+Settings > Environment variables > App settings):
+
+| Season | Name | Value |
+| --- | --- | --- |
+| Christmas | `Appearance__SeasonalIcon` | `christmas` |
+| New Year | `Appearance__SeasonalIcon` | `newyear` |
+| Lunar New Year | `Appearance__SeasonalIcon` | `lunar` |
+| Normal icon | `Appearance__SeasonalIcon` | delete the setting, or leave it empty |
+
+Apply restarts the API. Expected result: `GET https://little-days-api-522fpstfbtds2.azurewebsites.net/app/appearance`
+returns the new value after the restart; each phone switches the next time the app opens
+(or within 30 minutes of returning to it). An unknown or malformed value serves
+`null`, so the normal icon, rather than stopping the API.
+
+Status: implemented and tested locally (app unit tests, plugin tests, API settings
+tests). Not yet deployed, not yet in an App Store build.
+
+Package vulnerabilities fixed in the same change, 15 December 2026:
+
+- API: NuGet audit error NU1903 on `Microsoft.Bcl.Cryptography` 10.0.2, pulled in by
+  `Microsoft.IdentityModel.Tokens` 8.19.2 (GHSA-jhxf-6qff-p2jg, CVE-2026-128145, .NET
+  denial of service, published 10 December 2026), failed every restore, so CI and API
+  deploys. Pinned 10.0.16 in `LittleDays.FamilyApi.csproj`. `dotnet list package
+  --vulnerable --include-transitive` reports none in all four projects; 818 API and
+  migrator tests pass locally (SQL tests skipped without a database). The same
+  advisory covers the .NET runtime itself (fixed in 10.0.16): the App Service runtime
+  is managed by Azure and was not checked here.
+- App: `npm audit` went from 27 findings (3 critical, 11 high, 13 moderate) to 3
+  moderate. `npm audit fix` moved Expo 57.0.20 to 57.0.34 with its tools; the other
+  Expo packages were aligned to match (`npx expo install --check` clean); `expo-mcp`
+  (dev only) went to 0.3.1 and is excluded from Expo's version check; overrides pin
+  `minimatch` 11 for `@expo/fingerprint` and `glob` 14 for `expo-updates`. `xcode` is
+  now 4.0.0, which no longer uses `uuid`; `tests/native-security.mjs` now checks that
+  instead.
+- Left: `css-what` / `css-select` under `react-native-svg` (moderate). The fixed
+  versions are ESM-only and react-native-svg cannot load them; the code is only used by
+  `react-native-svg/css`, which the app never imports. The iOS bundle's source map
+  contains neither package.

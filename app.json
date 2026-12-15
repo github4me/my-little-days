@@ -187,7 +187,8 @@
       "expo-web-browser",
       "expo-secure-store",
       "./plugins/with-watch-companion",
-      "./plugins/with-today-widget"
+      "./plugins/with-today-widget",
+      "./plugins/with-seasonal-icons"
     ],
     "web": {
       "bundler": "metro"
