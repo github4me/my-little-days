@@ -33,13 +33,14 @@ let lastCheckedAt: number | null = null;
 let lastOffered: SeasonalIconName | null = null;
 let pending: Promise<SeasonalIconName | null> | null = null;
 
-// Which holiday icon Today may suggest. Asks the API at most every 30 minutes,
-// with no sign-in and nothing about the person. Offline or on any error the
-// last answer stands (none at first).
+// Which holiday the API names: the icon Today may suggest (iOS) and the Today
+// card's holiday look (every platform). Asks at most every 30 minutes, with no
+// sign-in and nothing about the person. Offline or on any error the last
+// answer stands (none at first).
 export function offeredSeasonalIcon(
   now = Date.now(),
 ): Promise<SeasonalIconName | null> {
-  if (!native || !familyConfig) return Promise.resolve(null);
+  if (!familyConfig) return Promise.resolve(null);
   if (!shouldCheckSeasonalIcon(lastCheckedAt, now))
     return Promise.resolve(lastOffered);
   if (pending) return pending;

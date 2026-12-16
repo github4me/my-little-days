@@ -29,6 +29,11 @@ import {
 } from "./src/accessibilityPreferences";
 import { selectPalette } from "./src/palette";
 import SeasonalIconSuggestion from "./src/SeasonalIconSuggestion";
+import SeasonalHeroDecor, {
+  SEASONAL_DECOR_HEIGHT,
+} from "./src/SeasonalHeroDecor";
+import { heroColours } from "./src/seasonalTheme";
+import { useSeason } from "./src/useSeason";
 import {
   AppTabBar,
   appTabs,
@@ -375,6 +380,11 @@ function BabyApp({
   const [activeRecordView, setActiveRecordView] = useState<RecordView>("bars");
   const darkMode = themePreference ?? systemTheme === "dark";
   const c = selectPalette(darkMode, highContrast);
+  // Today's card only: the holiday look named by the API, else the palette.
+  const season = useSeason();
+  const heroC = season
+    ? { ...c, ...heroColours(season, c.isDark, c.isHighContrast) }
+    : { ...c, ring: c.card };
   useEffect(() => {
     if (Platform.OS === "web") return;
     Appearance.setColorScheme(
@@ -2171,14 +2181,21 @@ function BabyApp({
               <>
                 <View
                   style={{
-                    backgroundColor: c.hero,
+                    backgroundColor: heroC.hero,
                     borderRadius: 28,
                     paddingHorizontal: 24,
                     paddingVertical: 20,
+                    paddingBottom: season ? 20 + SEASONAL_DECOR_HEIGHT : 20,
                     gap: 14,
                     overflow: "hidden",
                   }}
                 >
+                  {season ? (
+                    <SeasonalHeroDecor
+                      season={season}
+                      showTop={!childAvatarArcOpen}
+                    />
+                  ) : null}
                   <View style={row}>
                     <View
                       style={{
@@ -2188,7 +2205,7 @@ function BabyApp({
                     >
                       <T
                         style={{
-                          color: c.heroMuted,
+                          color: heroC.heroMuted,
                           fontSize: 12,
                           lineHeight: 18,
                         }}
@@ -2203,7 +2220,7 @@ function BabyApp({
                       >
                         <T
                           style={{
-                            color: c.heroMuted,
+                            color: heroC.heroMuted,
                             fontSize: 13,
                             lineHeight: 20,
                             marginTop: 5,
@@ -2239,8 +2256,12 @@ function BabyApp({
                         width: 64,
                         height: 64,
                         borderRadius: 32,
-                        borderWidth: childAvatarArcOpen ? 2 : 0,
-                        borderColor: c.isDark ? c.controlLine : c.card,
+                        borderWidth: childAvatarArcOpen ? 2 : season ? 3 : 0,
+                        borderColor: childAvatarArcOpen
+                          ? c.isDark
+                            ? c.controlLine
+                            : c.card
+                          : heroC.ring,
                         backgroundColor: c.avatar,
                         alignItems: "center",
                         alignSelf: childAvatarArcOpen
@@ -2267,7 +2288,7 @@ function BabyApp({
                           style={{
                             fontSize: 34,
                             lineHeight: 42,
-                            color: c.heroText,
+                            color: heroC.heroText,
                           }}
                         >
                           ☘
@@ -2275,10 +2296,12 @@ function BabyApp({
                       )}
                     </Pressable>
                   </View>
-                  <View style={{ height: 1, backgroundColor: c.heroLine }} />
+                  <View
+                    style={{ height: 1, backgroundColor: heroC.heroLine }}
+                  />
                   <T
                     style={{
-                      color: c.heroMuted,
+                      color: heroC.heroMuted,
                       fontSize: 11,
                       fontWeight: "600",
                     }}
@@ -2315,7 +2338,7 @@ function BabyApp({
                       <View key={l} style={{ flexShrink: 1, minWidth: 0 }}>
                         <T
                           style={{
-                            color: c.heroText,
+                            color: heroC.heroText,
                             fontSize: 25,
                             fontWeight: "600",
                             lineHeight: 32,
@@ -2325,7 +2348,7 @@ function BabyApp({
                         </T>
                         <T
                           testID={`today-total-label-${index}`}
-                          style={{ color: c.heroMuted, fontSize: 11 }}
+                          style={{ color: heroC.heroMuted, fontSize: 11 }}
                         >
                           {l}
                         </T>
@@ -2401,7 +2424,7 @@ function BabyApp({
                                 <T
                                   raw
                                   style={{
-                                    color: c.heroText,
+                                    color: heroC.heroText,
                                     fontSize: 20,
                                     fontWeight: "600",
                                   }}
