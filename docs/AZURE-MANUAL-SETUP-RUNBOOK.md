@@ -13203,3 +13203,16 @@ finished, push to testflight"). Design previews: `work/today-themes/today-themes
   `my-little-days.seasonal-icon.choice`). Android and web always follow the setting.
   1,485 checks pass. Installed on the owner's iPhone 14 Pro Max as a development copy;
   not in TestFlight 119.
+- TestFlight 0.2.23 (120), evidence `work/icon-follow-testflight-120/`: frozen tree
+  `927c4afa3f32668dfe018da1b8e42fc678a14004` (119's tree plus 6 app files from
+  `32654c83df9b918f23c2dfc979cb8f441f918951` and the build number); 1,485 checks, 20
+  widget and 15 Swift tests (3 minutes); IPA SHA-256
+  `1ab14b205f9ae982c7e24ba687c1136d29842bc3c9e6085001b20c7c91b775a4`; inspection passed
+  (icon choice record in the bundle); validation 90725 notice only; delivery
+  `52d9b1b2-312a-4aba-b514-5a9e1435aff3`. Apple returned 422 when the script tried to
+  add the internal groups because Apple had already attached them; a re-run found
+  VALID and IN_BETA_TESTING in Early Birds and Team (Expo) by 09:33 UTC. Notes in en-AU
+  and zh-Hans. Not submitted for review.
+- Timing note: a release normally takes about 15 to 20 minutes (checks 1 to 3, build
+  6 to 9, Apple 3 to 4). Builds 118 and 119 took over 2 hours because the Mac kept
+  sleeping (macOS power log); keep the Mac awake and the lid open during a release.
