@@ -13216,3 +13216,14 @@ finished, push to testflight"). Design previews: `work/today-themes/today-themes
 - Timing note: a release normally takes about 15 to 20 minutes (checks 1 to 3, build
   6 to 9, Apple 3 to 4). Builds 118 and 119 took over 2 hours because the Mac kept
   sleeping (macOS power log); keep the Mac awake and the lid open during a release.
+- App Review, 16 December 2026, at the owner's request ("push for apple review"),
+  evidence `work/today-themes-review120/`: preflight matched build 120 to the frozen
+  tree, IPA hash, 1,485 checks and Apple's VALID, app-store-eligible build. Version
+  0.2.23 (`68214f8c-8700-4142-9344-2a45fe1f098c`) created with the en-AU listing, 13
+  screenshots and review contacts copied unchanged from public 0.2.22; only What's New
+  and the review notes are new. The notes describe the Today card's holiday looks, that
+  they follow the chosen icon or else the existing `/app/appearance` holiday, and that
+  icons still change only on the user's tap. Build 120 selected, release type
+  AFTER_APPROVAL, review submission `3091a8fc-148e-413f-b27b-a7d53ec50f29` read back as
+  WAITING_FOR_REVIEW. Keep `Appearance__SeasonalIcon` = `christmas` during review (the
+  notes say Today shows the Christmas card).
