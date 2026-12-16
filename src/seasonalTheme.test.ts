@@ -5,6 +5,7 @@ import {
   heroColours,
   newYearNumber,
   seasonFor,
+  todaySeason,
   type Season,
 } from "./seasonalTheme";
 
@@ -38,4 +39,23 @@ test("the New Year card shows the coming year in December", () => {
 test("contrast matches the WCAG formula", () => {
   assert.equal(contrast("#FFFFFF", "#000000").toFixed(0), "21");
   assert.equal(contrast("#777777", "#777777"), 1);
+});
+
+test("once an icon is chosen, the Today card follows the icon in use", () => {
+  // Never chose: the API's holiday.
+  assert.equal(todaySeason(null, null, "AppIconChristmas"), "christmas");
+  assert.equal(todaySeason(null, null, null), null);
+  // Chose a holiday icon: that holiday, whatever the API says.
+  assert.equal(
+    todaySeason("AppIconNewYear", "AppIconNewYear", "AppIconChristmas"),
+    "newyear",
+  );
+  assert.equal(todaySeason("AppIconLunar", "AppIconLunar", null), "lunar");
+  // Chose Default: the normal card, even during a holiday.
+  assert.equal(todaySeason("default", null, "AppIconChristmas"), null);
+  // An unknown name never themes the card.
+  assert.equal(
+    todaySeason("AppIconChristmas", "Something", "AppIconChristmas"),
+    null,
+  );
 });

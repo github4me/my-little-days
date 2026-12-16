@@ -6,6 +6,7 @@ import {
   shouldCheckSeasonalIcon,
   type SeasonalIconName,
 } from "./seasonalIcon";
+import { saveIconChoice } from "./seasonalIconStore";
 
 type Native = {
   current(): Promise<string | null>;
@@ -22,11 +23,26 @@ export async function currentAppIcon(): Promise<string | null> {
   return native ? native.current() : null;
 }
 
+const listeners = new Set<() => void>();
+
+// Tells the Today card that the person chose another icon.
+export function onAppIconChange(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 // Only ever called from the person's own tap (App icon or "Use this icon").
+// A successful change is remembered as their choice, which the Today card
+// follows from then on.
 export async function setAppIcon(
   name: SeasonalIconName | null,
 ): Promise<boolean> {
-  return native ? native.set(name) : false;
+  if (!native || !(await native.set(name))) return false;
+  await saveIconChoice(name).catch(() => {});
+  listeners.forEach((listener) => listener());
+  return true;
 }
 
 let lastCheckedAt: number | null = null;

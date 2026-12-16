@@ -13166,3 +13166,40 @@ compiled into the app, so build 117 could not be edited in review.
   "Chinese New Year", and new submission `75062310-7dd6-44a9-8093-ab4f528a9bc3` read
   back as WAITING_FOR_REVIEW, release type AFTER_APPROVAL. Listing, screenshots and
   contacts unchanged. Not checked on a physical iPhone.
+
+### Holiday looks for the Today card, TestFlight 0.2.23 (119), 16 December 2026
+
+At the owner's request ("增加圣诞，新年，和中国年的theme，只在主页就行", then "once
+finished, push to testflight"). Design previews: `work/today-themes/today-themes.png`.
+
+- App Store: 0.2.22 (118) was approved and is READY_FOR_SALE (released automatically),
+  so App Store users now have the App icon picker and the Today icon suggestion.
+- Change (commit `f8378381a69d1ef514e988d60161720cc38473cf` on `main`): only the
+  Today card changes. Christmas: pine green, a garland of baubles under the totals,
+  snowflakes beside the avatar, red avatar ring. New Year: midnight blue, confetti and
+  sparkles, the coming year in faint gold. Chinese New Year: red with cream text, two
+  lanterns beside the avatar, faint gold clouds. Text keeps at least 4.5:1 contrast in
+  light, dark and increased contrast (tested); decorations are hidden from VoiceOver
+  and touch, and sit only in empty space. The look follows `Appearance__SeasonalIcon`,
+  now read on every platform.
+- Checked in the iOS Simulator (iPhone 17e, Release, live API `christmas`) in light and
+  dark: `work/today-themes/simulator-christmas-*.png`. New Year and Chinese New Year
+  were not seen on a device (the server only names Christmas); they are covered by the
+  palette tests and the bundle markers.
+- TestFlight 0.2.23 (119), evidence `work/today-themes-testflight-119/`: frozen tree
+  `536d4e802ac51329fbb523bdfde8ecbccefda919` (118's tree plus 6 app files and the
+  version); 1,484 checks, 20 widget and 15 Swift tests; IPA SHA-256
+  `ecaad39a62d813feb27769100eb30542086a16dda45b3228e30561cbf3e38fc3`; inspection passed
+  (holiday colours in the bundle); validation 90725 notice only; delivery
+  `cba88232-044a-493b-a231-3cf860e8e3e4`; VALID and IN_BETA_TESTING by 09:02 UTC in
+  Early Birds and Team (Expo), notes in en-AU and zh-Hans. Not submitted for review.
+- At the owner's request, a development-signed copy of `main` was installed on the
+  owner's iPhone 14 Pro Max (over the App Store app, data kept); it reports 0.2.3 (73).
+- Follow-up, same day ("the theme should update when user choose different system
+  icons"): once the person chooses an icon under App icon or with "Use this icon", the
+  Today card follows the icon in use (a holiday icon gives that holiday's look,
+  Default gives the normal card) and updates at once. Until they choose, it follows
+  `Appearance__SeasonalIcon`. The choice is stored on the phone only (key
+  `my-little-days.seasonal-icon.choice`). Android and web always follow the setting.
+  1,485 checks pass. Installed on the owner's iPhone 14 Pro Max as a development copy;
+  not in TestFlight 119.

@@ -20,3 +20,20 @@ export async function saveDismissedSuggestion(entry: string): Promise<void> {
   if (current.includes(entry)) return;
   await Storage.setItem(key, JSON.stringify([...current, entry].slice(-20)));
 }
+
+// The icon the person last chose under App icon or with "Use this icon":
+// "default" or an icon name. Absent until they choose; the Today card then
+// follows the API's holiday instead.
+const choiceKey = "my-little-days.seasonal-icon.choice";
+
+export async function loadIconChoice(): Promise<string | null> {
+  try {
+    return await Storage.getItem(choiceKey);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveIconChoice(name: string | null): Promise<void> {
+  await Storage.setItem(choiceKey, name ?? "default");
+}

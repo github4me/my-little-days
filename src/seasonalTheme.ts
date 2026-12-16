@@ -15,6 +15,20 @@ export function seasonFor(icon: SeasonalIconName | null): Season | null {
   return icon ? SEASON_BY_ICON[icon] : null;
 }
 
+// Which look the Today card takes. Once the person has chosen an icon (under
+// App icon or with "Use this icon"), the card follows the icon in use:
+// Default means the normal card. Until then it follows the API's holiday.
+export function todaySeason(
+  choice: string | null,
+  currentIcon: string | null,
+  offered: SeasonalIconName | null,
+): Season | null {
+  if (choice === null) return seasonFor(offered);
+  return currentIcon && Object.hasOwn(SEASON_BY_ICON, currentIcon)
+    ? SEASON_BY_ICON[currentIcon as SeasonalIconName]
+    : null;
+}
+
 export type HeroColours = {
   hero: string;
   heroText: string;
